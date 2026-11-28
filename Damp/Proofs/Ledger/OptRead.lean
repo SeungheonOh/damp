@@ -158,9 +158,13 @@ theorem ledgerOracle_read2 (H : Hooks) (p1 p2 : List (Aligned Fr)) (c : Bool) (a
 
 /-! ## A map insert, then a read of the same key -/
 
+/-- The program of `Map.insert` parameterized by cache flag `c` on the outer `ins`. -/
+def mapInsOpsC (c : Bool) (k₁ k₂ v : Aligned Fr) : List (Op Fr) :=
+  [.idx false true [k₁], .push false k₂, .push true v, .ins false 1, .ins c 1]
+
 /-- The program of `Map.insert` on a top-level map (and of a write of a cell nested one level). -/
 def mapInsOps (k₁ k₂ v : Aligned Fr) : List (Op Fr) :=
-  [.idx false true [k₁], .push false k₂, .push true v, .ins false 1, .ins true 1]
+  mapInsOpsC true k₁ k₂ v
 
 theorem insNext_not_cell {cv : SV} {k : AV} {x : SV} {c : AV} : insNext cv k x ≠ some (.cell c) := by
   intro h
@@ -245,10 +249,11 @@ theorem insLoop_one {c : Bool} {s : VmState} {curr : Entry} {cc : CTree} {s' : V
     obtain ⟨hs2, _⟩ := pop_stack h2
     exact ⟨key, cont, by rw [hs1, hs2], k, hk, hn⟩
 
-/-- After a successful map insert of `v` at `[k₁, k₂]`, a read of the contract
-    state along `[k₁, k₂]` answers what `v` holds, under the read's alignment. -/
-theorem ledgerOracle_mapInsert_read {H : Hooks} {k₁ k₂ v : Aligned Fr} {q q' : LedgerState} {xs : List Fr}
-    (h : ledgerOracle H (mapInsOps k₁ k₂ v) q = some (xs, q')) (a : List Zkir.AlignAtom) :
+/-- After a successful map insert of `v` at `[k₁, k₂]` (with either cache flag `c`
+    on the outer `ins`), a read of the contract state along `[k₁, k₂]` answers what `v` holds,
+    under the read's alignment. -/
+theorem ledgerOracle_mapInsert_read_c {c : Bool} {H : Hooks} {k₁ k₂ v : Aligned Fr} {q q' : LedgerState}
+    {xs : List Fr} (h : ledgerOracle H (mapInsOpsC c k₁ k₂ v) q = some (xs, q')) (a : List Zkir.AlignAtom) :
     readSpec 0 [k₁, k₂] a q' = (AV.ofAligned v).bind fun w => fieldsOf a w.atoms := by
   unfold ledgerOracle at h
   simp only [Option.bind_eq_bind] at h
@@ -258,15 +263,15 @@ theorem ledgerOracle_mapInsert_read {H : Hooks} {k₁ k₂ v : Aligned Fr} {q q'
   simp at h; obtain ⟨_, rfl⟩ := h
   -- the instructions
   cases hk1v : AV.ofAligned k₁ with
-  | none => simp [mapInsOps, Op.toR, hk1v] at hrops
+  | none => simp [mapInsOpsC, Op.toR, hk1v] at hrops
   | some k1v =>
   cases hk2v : AV.ofAligned k₂ with
-  | none => simp [mapInsOps, Op.toR, hk1v, hk2v] at hrops
+  | none => simp [mapInsOpsC, Op.toR, hk1v, hk2v] at hrops
   | some k2v =>
   cases hvv : AV.ofAligned v with
-  | none => simp [mapInsOps, Op.toR, hk1v, hk2v, hvv] at hrops
+  | none => simp [mapInsOpsC, Op.toR, hk1v, hk2v, hvv] at hrops
   | some vv =>
-  simp [mapInsOps, Op.toR, hk1v, hk2v, hvv] at hrops
+  simp [mapInsOpsC, Op.toR, hk1v, hk2v, hvv] at hrops
   subst hrops
   -- the run
   unfold query at hq
@@ -349,5 +354,11 @@ theorem ledgerOracle_mapInsert_read {H : Hooks} {k₁ k₂ v : Aligned Fr} {q q'
     · simp at hc; subst hc
       simp [SV.asCell, AV.ofHash, toHash_atoms hch]
   · simp at hq
+
+/-- Specialization of `ledgerOracle_mapInsert_read_c` for `c = true` (`mapInsOps`). -/
+theorem ledgerOracle_mapInsert_read {H : Hooks} {k₁ k₂ v : Aligned Fr} {q q' : LedgerState} {xs : List Fr}
+    (h : ledgerOracle H (mapInsOps k₁ k₂ v) q = some (xs, q')) (a : List Zkir.AlignAtom) :
+    readSpec 0 [k₁, k₂] a q' = (AV.ofAligned v).bind fun w => fieldsOf a w.atoms :=
+  ledgerOracle_mapInsert_read_c h a
 
 end Damp.Ledger

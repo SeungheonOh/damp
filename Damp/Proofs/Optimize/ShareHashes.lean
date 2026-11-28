@@ -454,9 +454,9 @@ theorem shareSel_phash_eval (env : Env) (c : Expr) (h : Bool) (al : List AlignAt
           cases cb <;> cases hpx : phashOf Crypto.prims h al xs <;> cases hpy : phashOf Crypto.prims h al ys <;>
             simp_all
 
-theorem shareSelRoot_eval (env : Env) (e : Expr) :
-    (shareSelRoot e).eval Crypto.prims env = e.eval Crypto.prims env := by
-  unfold shareSelRoot
+theorem shareSelHash_eval (env : Env) (e : Expr) :
+    (shareSelHash e).eval Crypto.prims env = e.eval Crypto.prims env := by
+  unfold shareSelHash
   split
   · rename_i c as bs
     split
@@ -472,6 +472,35 @@ theorem shareSelRoot_eval (env : Env) (e : Expr) :
       exact shareSel_phash_eval env c h al as bs hm
     · rfl
   · rfl
+
+theorem shareSel_divmod_eval (p : Prims) (env : Env) (c : Expr) (q : Bool) (b : Nat) (a1 a2 : Expr) :
+    (Expr.divmod q b (.select c a1 a2)).eval p env =
+      (Expr.select c (.divmod q b a1) (.divmod q b a2)).eval p env := by
+  by_cases hb : b ≤ 248
+  · simp only [Expr.eval, hb, ↓reduceIte, Option.bind_eq_bind]
+    cases hc : c.eval p env <;> cases h1 : a1.eval p env <;> cases h2 : a2.eval p env <;> simp
+    rename_i cv v1 v2
+    cases has : asBool cv with
+    | none => simp
+    | some cb => cases cb <;> simp
+  · simp only [Expr.eval, hb, ↓reduceIte, Option.bind_eq_bind]
+    cases hc : c.eval p env <;> cases h1 : a1.eval p env <;> cases h2 : a2.eval p env <;> simp
+
+theorem shareSelRoot_eval (env : Env) (e : Expr) :
+    (shareSelRoot e).eval Crypto.prims env = e.eval Crypto.prims env := by
+  unfold shareSelRoot
+  split
+  · rename_i c q b a1 q' b' a2
+    split
+    · rename_i hc
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨⟨rfl, rfl⟩, _⟩ := hc
+      have hdm : (Expr.divmod q b (shareSelHash (.select c a1 a2))).eval Crypto.prims env =
+          (Expr.divmod q b (.select c a1 a2)).eval Crypto.prims env := by
+        simp only [Expr.eval, shareSelHash_eval]
+      exact hdm.trans (shareSel_divmod_eval Crypto.prims env c q b a1 a2)
+    · rfl
+  · exact shareSelHash_eval env _
 
 mutual
 theorem Expr.shareSel_eval (env : Env) : ∀ e : Expr, e.shareSel.eval Crypto.prims env = e.eval Crypto.prims env

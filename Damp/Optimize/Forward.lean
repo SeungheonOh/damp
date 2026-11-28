@@ -121,6 +121,14 @@ def Circuit.forward (c : Circuit) : Circuit := c.forwardWith (Forward.elig c)
     at every level. Soundness does not depend on it. -/
 def Circuit.forwardAll (c : Circuit) : Circuit := c.forwardWith fun _ e => Algebra.cost e ≤ 64
 
+/-- Forward-substitute small, low-fanout `phash` bindings into their uses so
+    downstream guarded-hash passes (`shareBranchPhash`, `deadPhash`) see them directly. -/
+def Circuit.forwardPhash (c : Circuit) : Circuit :=
+  let occ := Forward.occurrences c
+  c.forwardWith fun v e => match e with
+    | .phash .. => occ.count v ≤ 2 && Algebra.cost e ≤ 32
+    | _ => false
+
 /-- Number of instructions emitted for a circuit, if it can be emitted. -/
 def Circuit.emittedSize (c : Circuit) : Option Nat :=
   match Emit.circuit c with

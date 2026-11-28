@@ -36,11 +36,11 @@ def OptLevel.pass : OptLevel → IR.Pass
 
 /-- The pass the flags select: the level's (`--no-opt`: none; default;
     `--O2`; `--O3`), then, with `--ledger-opt` (`ledgerOpt`), the ledger
-    passes (`IR.ledgerPasses`). -/
+    passes (`IR.ledgerMaxPasses` at `--O3`, `IR.ledgerPasses` otherwise). -/
 def buildPassWith (level : OptLevel) (ledgerOpt : Bool) : IR.Pass :=
   match ledgerOpt with
   | false => level.pass
-  | true => fun c => IR.runPasses IR.ledgerPasses (level.pass c)
+  | true => fun c => IR.runPasses (if level == .max then IR.ledgerMaxPasses else IR.ledgerPasses) (level.pass c)
 
 /-- The pass the level selects, without `--ledger-opt`. -/
 def buildPass (level : OptLevel) : IR.Pass := buildPassWith level false

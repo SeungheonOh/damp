@@ -482,6 +482,11 @@ theorem Circuit.forward_sound : Pass.Sound Circuit.forward :=
 theorem Circuit.forwardAll_sound : Pass.Sound Circuit.forwardAll :=
   Circuit.forwardWith_sound _
 
+/-- Forward-substituting small `phash` bindings is sound. -/
+theorem Circuit.forwardPhash_sound : Pass.Sound Circuit.forwardPhash :=
+  ⟨fun p c i pr pu => by simp only [Circuit.forwardPhash, Circuit.forwardWith_run],
+   fun p O c i w l => by simp only [Circuit.forwardPhash, Circuit.forwardWith_exec]⟩
+
 /-- `forward` keeps a circuit's ledger statements well formed. -/
 theorem Circuit.forward_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) :
     (Circuit.forward c).checkLedger = .ok () :=

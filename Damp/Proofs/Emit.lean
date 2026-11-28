@@ -1317,6 +1317,74 @@ theorem stmt_constrain_shift {p : Prims} {a : Expr} {k : Int} {s s' : State} {is
         simp [exec_single, Zkir.Instr.step, hres, hn, hx']
       rw [e₂]; trivial
 
+theorem zeroDiff_spec {e : Expr} {r : Range} {a b : Expr} (h : zeroDiff e r = some (a, b)) :
+    e = .add a (.neg b) ∧ r = .zero := by
+  unfold zeroDiff at h
+  split at h
+  · cases h; exact ⟨rfl, rfl⟩
+  · cases h
+
+/-- `x + -y = 0` exactly when `x = y`. -/
+theorem add_neg_eq_zero_iff (x y : Fr) : x + -y = 0 ↔ x = y := by
+  rw [add_eq_zero_iff_eq_neg, Fr.neg_neg]
+
+/-- `constrain (a + -b) zero`, emitted as `constrain_eq a b`. -/
+theorem stmt_constrain_diff {p : Prims} {a b : Expr} {s s' : State} {is : List Instr}
+    {ρ : RunState} {σ : Zkir.State}
+    (h : (match expr "t" a s with
+          | .error m => .error m
+          | .ok (oa, is1, s1) =>
+            match expr "t" b s1 with
+            | .error m => .error m
+            | .ok (ob, is2, s2) => .ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2) : Res Unit) = .ok ((), is, s'))
+    (hr : Rel p s ρ σ) :
+    Sim p s' ((Stmt.constrain (.add a (.neg b)) .zero).exec p ρ) (exec p is σ) := by
+  split at h
+  · cases h
+  next oa is₁ s₁ ha =>
+  split at h
+  · cases h
+  next ob is₂ s₂ hb =>
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h
+  obtain ⟨-, rfl, rfl⟩ := h
+  obtain ⟨fa, ka⟩ := expr_spec p a "t" s oa is₁ s₁ ha ρ.env σ hr.inv
+  rw [exec_append, exec_append]
+  cases hxa : a.eval p ρ.env with
+  | none =>
+    have e₁ : (Stmt.constrain (.add a (.neg b)) .zero).exec p ρ = none := by simp [Stmt.exec, Expr.eval, hxa]
+    rw [e₁, fa hxa]; simp [Sim]
+  | some xa =>
+    obtain ⟨m₁, he₁, -, hi₁, ho₁, -⟩ := ka xa hxa
+    obtain ⟨fb, kb⟩ := expr_spec p b "t" s₁ ob is₂ s₂ hb ρ.env { σ with mem := m₁ } hi₁
+    rw [he₁, Option.bind_some]
+    cases hxb : b.eval p ρ.env with
+    | none =>
+      have e₁ : (Stmt.constrain (.add a (.neg b)) .zero).exec p ρ = none := by
+        simp [Stmt.exec, Expr.eval, hxa, hxb]
+      rw [e₁, fb hxb]; simp [Sim]
+    | some xb =>
+      obtain ⟨m₂, he₂, hm₂, hi₂, ho₂, -⟩ := kb xb hxb
+      rw [he₂, Option.bind_some]
+      have ho₁' : native m₂ oa = some xa := native_stable ho₁ hi₁.fresh hm₂
+      have hres₁ := resolve_of_native ho₁'
+      have hres₂ := resolve_of_native ho₂
+      by_cases hz : xa + -xb = 0
+      · have heq := (add_neg_eq_zero_iff xa xb).mp hz
+        have e₁ : (Stmt.constrain (.add a (.neg b)) .zero).exec p ρ = some ρ := by
+          simp [Stmt.exec, Expr.eval, hxa, hxb, Range.holds, hz]
+        rw [e₁]
+        have e₂ : exec p [.constrainEq oa ob] { σ with mem := m₂ } = some { σ with mem := m₂ } := by
+          simp [exec_single, Zkir.Instr.step, hres₁, hres₂, heq]
+        rw [e₂]
+        exact ⟨hi₂, hr.priv, hr.pub, hr.groups, hr.outputs⟩
+      · have hne : ¬ xa = xb := fun h' => hz ((add_neg_eq_zero_iff xa xb).mpr h')
+        have e₁ : (Stmt.constrain (.add a (.neg b)) .zero).exec p ρ = none := by
+          simp [Stmt.exec, Expr.eval, hxa, hxb, Range.holds, hz]
+        rw [e₁]
+        have e₂ : exec p [.constrainEq oa ob] { σ with mem := m₂ } = none := by
+          simp [exec_single, Zkir.Instr.step, hres₁, hres₂, hne]
+        rw [e₂]; trivial
+
 /-- `constrain`: the range check on the expression's register. -/
 theorem stmt_constrain {p : Prims} {e : Expr} {r : Range} {s s' : State} {is : List Instr}
     {ρ : RunState} {σ : Zkir.State} (h : stmt (.constrain e r) s = .ok ((), is, s'))
@@ -1326,6 +1394,10 @@ theorem stmt_constrain {p : Prims} {e : Expr} {r : Range} {s s' : State} {is : L
   · rename_i a k hz
     obtain ⟨rfl, rfl⟩ := zeroShift_spec hz
     exact stmt_constrain_shift h hr
+  split at h
+  · rename_i a b hd
+    obtain ⟨rfl, rfl⟩ := zeroDiff_spec hd
+    exact stmt_constrain_diff h hr
   split at h
   · cases h
   next o is₁ s₁ he =>
@@ -1803,6 +1875,17 @@ theorem stmt_noOut {st : Stmt} {s s' : State} {is : List Instr}
       simp only [Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨-, rfl, -⟩ := h
       exact (expr_noOut _ _ _ _ _ _ he).append (NoOut.cons (by simp) NoOut.nil)
+    split at h
+    · split at h
+      · cases h
+      next oa is₁ s₁ ha =>
+      split at h
+      · cases h
+      next ob is₂ s₂ hb =>
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨-, rfl, -⟩ := h
+      exact ((expr_noOut _ _ _ _ _ _ ha).append (expr_noOut _ _ _ _ _ _ hb)).append
+        (NoOut.cons (by simp) NoOut.nil)
     split at h
     · cases h
     next o is₁ s₁ he =>

@@ -24,6 +24,19 @@ import Damp.Proofs.Optimize.LedgerDeadStore
 import Damp.Proofs.Optimize.LedgerReuseCheck
 import Damp.Proofs.Optimize.LedgerMerge
 import Damp.Proofs.Optimize.LedgerHoist
+import Damp.Proofs.Optimize.LedgerInterleave
+import Damp.Proofs.Optimize.LedgerCompMerge
+import Damp.Proofs.Optimize.LedgerBatchPath
+import Damp.Proofs.Optimize.LedgerSink
+import Damp.Proofs.Optimize.LedgerEffectsMerge
+import Damp.Proofs.Optimize.LedgerEffectsBatch
+import Damp.Proofs.Optimize.LedgerPeephole
+import Damp.Proofs.Optimize.LedgerDupRead
+import Damp.Proofs.Optimize.LedgerIntraDeadStore
+import Damp.Proofs.Optimize.LedgerIdxFuse
+import Damp.Proofs.Optimize.LedgerIfMerge
+import Damp.Proofs.Optimize.WitnessIfMerge
+import Damp.Proofs.Optimize.LedgerQueryReuse
 
 namespace Damp.IR
 open Damp.Zkir (Prims)
@@ -101,10 +114,104 @@ theorem Circuit.optimizeFull_ledger_soundLedger :
     Pass.SoundLedger (fun c => runPasses ledgerPasses c.optimizeFull) :=
   Pass.SoundLedger.after_sound Circuit.optimizeFull_sound ledgerPasses_soundLedger
 
+/-- Identity pass is sound against the modelled ledger for `p`. -/
+theorem Pass.SoundLedgerFor.id (p : Prims) : Pass.SoundLedgerFor p (fun c => c) :=
+  ⟨fun _ _ _ _ _ _ _ _ => rfl⟩
+
+/-- A list of passes sound against the modelled ledger for `p`, applied in order, is sound for `p`. -/
+theorem runPasses_soundLedgerFor (p : Prims) (ps : List Pass) (h : ∀ f ∈ ps, Pass.SoundLedgerFor p f) :
+    Pass.SoundLedgerFor p (runPasses ps) := by
+  induction ps with
+  | nil => exact Pass.SoundLedgerFor.id p
+  | cons f ps ih =>
+      have hf := h f (List.mem_cons_self ..)
+      have hps := ih fun g hg => h g (List.mem_cons_of_mem _ hg)
+      exact hf.comp (f := f) (g := runPasses ps) hps
+
+/-- Every pass in `ledgerMaxPasses` is sound against the modelled ledger for `Crypto.prims`. -/
+theorem ledgerMaxPasses_soundLedgerFor : Pass.SoundLedgerFor Crypto.prims (runPasses ledgerMaxPasses) := by
+  refine runPasses_soundLedgerFor Crypto.prims _ ?_
+  intro f hf
+  simp only [ledgerMaxPasses, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
+  · exact Circuit.ledgerNormPushCell_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerQueryReuse_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerReuseMax_soundLedger.soundLedgerFor _
+  · exact Circuit.witnessIfMergeLedger_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerInterleave_soundLedger.soundLedgerFor _
+  · exact Circuit.optimizeMax_soundFor.soundLedgerFor
+  · exact Circuit.ledgerQueryReuse_soundLedger.soundLedgerFor _
+  · exact Circuit.deadZeroLedger_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerReuseMax_soundLedger.soundLedgerFor _
+  · exact Circuit.simplify_sound.soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerDeadStore_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerSink_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerEffectsMerge_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerHoist_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerMerge_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerEffectsMerge_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerCompMerge_soundLedger.soundLedgerFor _
+  · exact Circuit.witnessIfMergeLedger_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerIfMerge_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerSink_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerMerge_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerEffectsMerge_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerPeephole_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerEffectsBatch_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerIntraDeadStore_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerBatchPath_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerDupRead_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerPeephole_soundLedger.soundLedgerFor _
+  · exact Circuit.ledgerIdxFuse_soundLedger.soundLedgerFor _
+  · exact Circuit.witnessIfMergeLedger_soundLedger.soundLedgerFor _
+  · exact Circuit.optimizeMax_soundFor.soundLedgerFor
+  · exact Circuit.simpGuardedEq_sound.soundLedger.soundLedgerFor _
+  · exact Circuit.simplify_sound.soundLedger.soundLedgerFor _
+
+/-- `ledgerMaxPasses` keeps ledger statements well formed. -/
+theorem ledgerMaxPasses_keepsLedger : Pass.KeepsLedger (runPasses ledgerMaxPasses) := by
+  refine runPasses_keepsLedger _ ?_
+  intro f hf
+  simp only [ledgerMaxPasses, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
+  · exact Circuit.ledgerNormPushCell_checkLedger
+  · exact Circuit.ledgerQueryReuse_checkLedger
+  · exact Circuit.ledgerReuseMax_checkLedger
+  · exact Circuit.witnessIfMergeLedger_checkLedger
+  · exact Circuit.ledgerInterleave_checkLedger
+  · exact Circuit.optimizeMax_checkLedger
+  · exact Circuit.ledgerQueryReuse_checkLedger
+  · exact Circuit.deadZeroLedger_checkLedger
+  · exact Circuit.ledgerReuseMax_checkLedger
+  · exact Circuit.simplify_checkLedger
+  · exact Circuit.ledgerDeadStore_checkLedger
+  · exact Circuit.ledgerSink_checkLedger
+  · exact Circuit.ledgerEffectsMerge_checkLedger
+  · exact Circuit.ledgerHoist_checkLedger
+  · exact Circuit.ledgerMerge_checkLedger
+  · exact Circuit.ledgerEffectsMerge_checkLedger
+  · exact Circuit.ledgerCompMerge_checkLedger
+  · exact Circuit.witnessIfMergeLedger_checkLedger
+  · exact Circuit.ledgerIfMerge_checkLedger
+  · exact Circuit.ledgerSink_checkLedger
+  · exact Circuit.ledgerMerge_checkLedger
+  · exact Circuit.ledgerEffectsMerge_checkLedger
+  · exact Circuit.ledgerPeephole_checkLedger
+  · exact Circuit.ledgerEffectsBatch_checkLedger
+  · exact Circuit.ledgerIntraDeadStore_checkLedger
+  · exact Circuit.ledgerBatchPath_checkLedger
+  · exact Circuit.ledgerDupRead_checkLedger
+  · exact Circuit.ledgerPeephole_checkLedger
+  · exact Circuit.ledgerIdxFuse_checkLedger
+  · exact Circuit.witnessIfMergeLedger_checkLedger
+  · exact Circuit.optimizeMax_checkLedger
+  · exact Circuit.simpGuardedEq_checkLedger
+  · exact Circuit.simplify_checkLedger
+
 /-- `--O3`, then the ledger passes, is sound against the modelled ledger when
     the hash functions are `Damp.Crypto.prims`. -/
 theorem Circuit.optimizeMax_ledger_soundLedgerFor :
-    Pass.SoundLedgerFor Crypto.prims (fun c => runPasses ledgerPasses c.optimizeMax) :=
-  Pass.SoundLedgerFor.after_soundFor Circuit.optimizeMax_soundFor ledgerPasses_soundLedger
+    Pass.SoundLedgerFor Crypto.prims (fun c => runPasses ledgerMaxPasses c.optimizeMax) :=
+  Circuit.optimizeMax_soundFor.soundLedgerFor.comp ledgerMaxPasses_soundLedgerFor
 
 end Damp.IR

@@ -18,6 +18,16 @@ Three things keep the statement well formed:
 * `simp` and `boolSimp` never introduce a variable.
 -/
 import Damp.Proofs.Optimize.Pipeline
+import Damp.Proofs.Optimize.ShareBranchPhash
+import Damp.Proofs.Optimize.ShareDivmod
+import Damp.Proofs.Optimize.DeadPhashExpr
+import Damp.Proofs.Optimize.BackwardCheck
+import Damp.Proofs.Optimize.RangeOr
+import Damp.Proofs.Optimize.GuardSelect
+import Damp.Proofs.Optimize.GuardImply
+import Damp.Proofs.Optimize.BoolFold
+import Damp.Proofs.Optimize.ShareBranchOp
+import Damp.Proofs.Optimize.WitnessIfMerge
 import Damp.IR.LedgerCheck
 
 namespace Damp.IR
@@ -548,7 +558,7 @@ theorem defaultPasses_keepsLedger : ∀ f ∈ defaultPasses, Pass.KeepsLedger f 
 theorem fullPasses_keepsLedger : ∀ f ∈ fullPasses, Pass.KeepsLedger f := by
   intro f hf
   simp only [fullPasses, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
   · exact Circuit.simplify_checkLedger
   · exact Circuit.foldDivmod_checkLedger
   · exact Circuit.assertEq_checkLedger
@@ -560,6 +570,10 @@ theorem fullPasses_keepsLedger : ∀ f ∈ fullPasses, Pass.KeepsLedger f := by
   · exact Circuit.algebra_checkLedger
   · exact Circuit.forwardOpt_checkLedger
   · exact Circuit.forwardAllOpt_checkLedger
+  · exact Circuit.boolNorm_checkLedger
+  · exact Circuit.assertSplit_checkLedger
+  · exact Circuit.assertEq_checkLedger
+  · exact Circuit.simplify_checkLedger
   · exact Circuit.commuteOpt_checkLedger
   · exact Circuit.assertZero_checkLedger
 
@@ -597,20 +611,100 @@ theorem Circuit.shareGuarded_checkLedger : Pass.KeepsLedger Circuit.shareGuarded
   rw [Circuit.checkLedger_ok_iff] at h ⊢
   simpa [Circuit.shareGuarded] using shareGo_ledgerProblem _ _ _ _ h
 
+/-- `Circuit.forwardPhash` keeps a circuit's ledger statements well formed. -/
+theorem Circuit.forwardPhash_checkLedger : Pass.KeepsLedger Circuit.forwardPhash := fun c h =>
+  Circuit.forwardWith_checkLedger _ c h
+
+/-- `Circuit.shareBranchPhash` keeps a circuit's ledger statements well formed. -/
+theorem Circuit.shareBranchPhash_checkLedger : Pass.KeepsLedger Circuit.shareBranchPhash := fun c h => by
+  rw [Circuit.checkLedger_ok_iff] at h ⊢
+  exact Circuit.shareBranchPhash_ledgerProblem c h
+
+/-- `Circuit.shareBranchOp` keeps a circuit's ledger statements well formed. -/
+theorem Circuit.shareBranchOp_checkLedger : Pass.KeepsLedger Circuit.shareBranchOp := fun c h => by
+  rw [Circuit.checkLedger_ok_iff] at h ⊢
+  exact Circuit.shareBranchOp_ledgerProblem c h
+
+/-- `Circuit.guardPhash` keeps a circuit's ledger statements well formed. -/
+theorem Circuit.guardPhash_checkLedger : Pass.KeepsLedger Circuit.guardPhash := fun c h => by
+  rw [Circuit.checkLedger_ok_iff] at h ⊢
+  exact guardPhash_ledgerProblem c h
+
+/-- `Circuit.deadPhash` keeps a circuit's ledger statements well formed: it
+    changes no ledger statement. -/
+theorem Circuit.deadPhash_checkLedger : Pass.KeepsLedger Circuit.deadPhash := fun c h => by
+  rw [Circuit.checkLedger_ok_iff] at h ⊢
+  exact deadPhash_ledgerProblem c h
+
+/-- `Circuit.shareDivmodOpt` keeps a circuit's ledger statements well formed. -/
+theorem Circuit.shareDivmodOpt_checkLedger : Pass.KeepsLedger Circuit.shareDivmodOpt :=
+  Pass.KeepsLedger.choose
+    (fun c h => Circuit.simplify_checkLedger _ (Circuit.shareDivmod_checkLedger c h))
+    (fun _ h => h) _
+
+/-- `Circuit.guardSelect` keeps ledger statements well formed (`Pass.KeepsLedger`). -/
+theorem Circuit.guardSelect_checkLedger : Pass.KeepsLedger Circuit.guardSelect := fun c h => by
+  simp only [Circuit.checkLedger, Circuit.guardSelect, GuardSelect.mergeGuardedEq,
+    GuardSelect.guardSimp, List.toList_toArray] at h ⊢
+  rw [Bounds.checkLedgerFrom_ok] at h ⊢
+  exact GuardSelect.mergeGo_ledgerProblem _ [] [] _ (GuardSelect.simpStmts_ledgerProblem [] [] [] _ h)
+
+/-- `Circuit.simpGuardedEq` keeps ledger statements well formed (`Pass.KeepsLedger`). -/
+theorem Circuit.simpGuardedEq_checkLedger : Pass.KeepsLedger Circuit.simpGuardedEq := fun c h => by
+  simp only [Circuit.checkLedger, Circuit.simpGuardedEq, GuardSelect.simpGuardedEq,
+    List.toList_toArray] at h ⊢
+  rw [Bounds.checkLedgerFrom_ok] at h ⊢
+  exact GuardSelect.simpGuardedGo_ledgerProblem false _ [] [] _ h
+
+/-- `Circuit.simpGuardedEqNoHash` keeps ledger statements well formed (`Pass.KeepsLedger`). -/
+theorem Circuit.simpGuardedEqNoHash_checkLedger : Pass.KeepsLedger Circuit.simpGuardedEqNoHash := fun c h => by
+  simp only [Circuit.checkLedger, Circuit.simpGuardedEqNoHash, GuardSelect.simpGuardedEq,
+    List.toList_toArray] at h ⊢
+  rw [Bounds.checkLedgerFrom_ok] at h ⊢
+  exact GuardSelect.simpGuardedGo_ledgerProblem true _ [] [] _ h
+
+/-- `Circuit.shareDivmodFwdOpt` keeps a circuit's ledger statements well formed. -/
+theorem Circuit.shareDivmodFwdOpt_checkLedger : Pass.KeepsLedger Circuit.shareDivmodFwdOpt :=
+  Pass.KeepsLedger.choose
+    (fun c h => Circuit.simplify_checkLedger _ (Circuit.forward_checkLedger _ (Circuit.shareDivmod_checkLedger c h)))
+    (fun _ h => h) _
+
 theorem Circuit.optimizeMax_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) :
     c.optimizeMax.checkLedger = .ok () := by
   refine runPasses_keepsLedger _ ?_ c h
   intro f hf
   simp only [maxPasses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with h | h | h | h
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   · intro c hc
     simp only [maxPassesWith, List.mem_cons] at h
     rcases h with h | h | h
     · subst h; exact Circuit.simplify_checkLedger c hc
     · subst h; exact Circuit.foldHashes_checkLedger Crypto.prims c hc
     · exact fullPasses_keepsLedger f h c hc
+  · subst h; exact Circuit.witnessIfMerge_checkLedger
+  · subst h; exact Circuit.assertSplitMax_checkLedger
+  · subst h; exact Circuit.boolFold_checkLedger
   · subst h; exact Circuit.shareSelects_checkLedger
   · subst h; exact Circuit.shareGuarded_checkLedger
+  · subst h; exact Circuit.forwardPhash_checkLedger
+  · subst h; exact Circuit.shareBranchPhash_checkLedger
+  · subst h; exact Circuit.shareBranchOp_checkLedger
+  · subst h; exact Circuit.guardSelect_checkLedger
+  · subst h; exact Circuit.guardImply_checkLedger
+  · subst h; exact Circuit.witnessIfMerge_checkLedger
+  · subst h; exact Circuit.shareDivmodFwdOpt_checkLedger
+  · subst h; exact Circuit.shareSelects_checkLedger
+  · subst h; exact Circuit.guardPhash_checkLedger
+  · subst h; exact Circuit.zeroLedgerPhash_checkLedger
+  · subst h; exact Circuit.deadPhash_checkLedger
+  · subst h; exact Circuit.deadPhashExpr_checkLedger
+  · subst h; exact Circuit.hashBounds_checkLedger
+  · subst h; exact Circuit.bounds2_checkLedger
+  · subst h; exact Circuit.rangeOr_checkLedger
+  · subst h; exact Circuit.simplify_checkLedger
   · subst h; exact Circuit.hashRanges_checkLedger
+  · subst h; exact Circuit.backwardCheck_checkLedger
+  · subst h; exact Circuit.simpGuardedEqNoHash_checkLedger
+  · subst h; exact Circuit.simplify_checkLedger
 
 end Damp.IR

@@ -88,12 +88,21 @@ theorem buildPass_soundFor : ∀ (level : OptLevel) (p : Prims), level.SoundAt p
     sound against the modelled ledger for the hash functions the level is
     sound at. -/
 theorem buildPass_soundLedgerFor (level : OptLevel) (p : Prims) (h : level.SoundAt p) :
-    Pass.SoundLedgerFor p (buildPassWith level true) :=
-  Pass.SoundLedgerFor.after_soundFor (f := buildPass level) (buildPass_soundFor level p h) ledgerPasses_soundLedger
+    Pass.SoundLedgerFor p (buildPassWith level true) := by
+  cases level
+  · exact Pass.SoundLedgerFor.after_soundFor (f := buildPass .none) (buildPass_soundFor .none p h) ledgerPasses_soundLedger
+  · exact Pass.SoundLedgerFor.after_soundFor (f := buildPass .default) (buildPass_soundFor .default p h) ledgerPasses_soundLedger
+  · exact Pass.SoundLedgerFor.after_soundFor (f := buildPass .full) (buildPass_soundFor .full p h) ledgerPasses_soundLedger
+  · rw [OptLevel.SoundAt] at h; subst h
+    exact Circuit.optimizeMax_ledger_soundLedgerFor
 
 /-- With `--ledger-opt`, every level but `--O3` is sound against the modelled ledger. -/
-theorem buildPass_soundLedger (level : OptLevel) (h : level ≠ .max) : Pass.SoundLedger (buildPassWith level true) :=
-  Pass.SoundLedger.after_sound (f := buildPass level) (buildPass_sound level h) ledgerPasses_soundLedger
+theorem buildPass_soundLedger (level : OptLevel) (h : level ≠ .max) : Pass.SoundLedger (buildPassWith level true) := by
+  cases level
+  · exact Pass.SoundLedger.after_sound (f := buildPass .none) (buildPass_sound .none h) ledgerPasses_soundLedger
+  · exact Pass.SoundLedger.after_sound (f := buildPass .default) (buildPass_sound .default h) ledgerPasses_soundLedger
+  · exact Pass.SoundLedger.after_sound (f := buildPass .full) (buildPass_sound .full h) ledgerPasses_soundLedger
+  · exact absurd rfl h
 
 theorem shipped_allCircuits (c : Contract) (level : OptLevel) (ledgerOpt : Bool := false) :
     (c.optimize level ledgerOpt).allCircuits = c.allCircuits.map (buildPassWith level ledgerOpt) := by
@@ -564,15 +573,17 @@ theorem build_contractJson {c : Contract} {level : OptLevel} {ledgerOpt : Bool} 
     (`ledgerPasses_keepsLedger`). -/
 theorem buildPassWith_checkLedger (level : OptLevel) (ledgerOpt : Bool) (c : Circuit)
     (h : c.checkLedger = .ok ()) : (buildPassWith level ledgerOpt c).checkLedger = .ok () := by
-  have h0 : (level.pass c).checkLedger = .ok () := by
-    cases level
+  cases ledgerOpt
+  · cases level
     · exact h
     · exact Circuit.optimize_checkLedger c h
     · exact Circuit.optimizeFull_checkLedger c h
     · exact Circuit.optimizeMax_checkLedger c h
-  cases ledgerOpt
-  · exact h0
-  · exact ledgerPasses_keepsLedger _ h0
+  · cases level
+    · exact ledgerPasses_keepsLedger _ h
+    · exact ledgerPasses_keepsLedger _ (Circuit.optimize_checkLedger c h)
+    · exact ledgerPasses_keepsLedger _ (Circuit.optimizeFull_checkLedger c h)
+    · exact ledgerMaxPasses_keepsLedger _ (Circuit.optimizeMax_checkLedger c h)
 
 theorem buildPass_checkLedger (level : OptLevel) (c : Circuit) (h : c.checkLedger = .ok ()) :
     (buildPass level c).checkLedger = .ok () :=

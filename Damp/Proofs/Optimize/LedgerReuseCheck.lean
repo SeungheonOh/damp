@@ -16,17 +16,17 @@ theorem mem_bindReads {rs : List Var} {vals : List Expr} {s : Stmt} (h : s ∈ b
   obtain ⟨⟨r, e⟩, _, rfl⟩ := h
   exact ⟨r, _, e, rfl⟩
 
-theorem mem_ledgerReuseGo : ∀ (fs : List LFact) (l : List Stmt) (s : Stmt), s ∈ ledgerReuseGo fs l →
-    s ∈ l ∨ ∃ v hint e, s = .bind v hint e
-  | _, [], s, h => by simp [ledgerReuseGo] at h
-  | fs, st :: rest, s, h => by
-      have ih := fun fs => mem_ledgerReuseGo fs rest s
-      unfold ledgerReuseGo at h
+theorem mem_ledgerReuseGoExt : ∀ (ext : Bool) (D : Defs) (fs : List LFact) (l : List Stmt) (s : Stmt),
+    s ∈ ledgerReuseGoExt ext D fs l → s ∈ l ∨ ∃ v hint e, s = .bind v hint e
+  | _, _, _, [], s, h => by simp [ledgerReuseGoExt] at h
+  | ext, D, fs, st :: rest, s, h => by
+      have ih := fun D fs => mem_ledgerReuseGoExt ext D fs rest s
+      unfold ledgerReuseGoExt at h
       split at h
       all_goals first
         | (rcases List.mem_cons.mp h with rfl | h
            · exact Or.inl (List.mem_cons_self ..)
-           · rcases ih _ h with h | h
+           · rcases ih _ _ h with h | h
              · exact Or.inl (List.mem_cons_of_mem _ h)
              · exact Or.inr h)
         | skip
@@ -36,19 +36,23 @@ theorem mem_ledgerReuseGo : ∀ (fs : List LFact) (l : List Stmt) (s : Stmt), s 
       · split at h
         · rcases List.mem_append.mp h with h | h
           · exact Or.inr (mem_bindReads h)
-          · rcases ih _ h with h | h
+          · rcases ih _ _ h with h | h
             · exact Or.inl (List.mem_cons_of_mem _ h)
             · exact Or.inr h
         · rcases List.mem_cons.mp h with rfl | h
           · exact Or.inl (List.mem_cons_self ..)
-          · rcases ih _ h with h | h
+          · rcases ih _ _ h with h | h
             · exact Or.inl (List.mem_cons_of_mem _ h)
             · exact Or.inr h
       · rcases List.mem_cons.mp h with rfl | h
         · exact Or.inl (List.mem_cons_self ..)
-        · rcases ih _ h with h | h
+        · rcases ih _ _ h with h | h
           · exact Or.inl (List.mem_cons_of_mem _ h)
           · exact Or.inr h
+
+theorem mem_ledgerReuseGo (D : Defs) (fs : List LFact) (l : List Stmt) (s : Stmt) :
+    s ∈ ledgerReuseGo D fs l → s ∈ l ∨ ∃ v hint e, s = .bind v hint e :=
+  mem_ledgerReuseGoExt false D fs l s
 
 /-- `Circuit.ledgerReuse` keeps ledger statements well formed. -/
 theorem Circuit.ledgerReuse_checkLedger : Pass.KeepsLedger Circuit.ledgerReuse := by
@@ -56,7 +60,17 @@ theorem Circuit.ledgerReuse_checkLedger : Pass.KeepsLedger Circuit.ledgerReuse :
   rw [Circuit.checkLedger_ok_iff] at h ⊢
   intro s hs
   simp only [Circuit.ledgerReuse, List.toList_toArray] at hs
-  rcases mem_ledgerReuseGo [] _ s hs with hs | ⟨v, hint, e, rfl⟩
+  rcases mem_ledgerReuseGo [] [] _ s hs with hs | ⟨v, hint, e, rfl⟩
+  · exact h s hs
+  · rfl
+
+/-- `Circuit.ledgerReuseMax` keeps ledger statements well formed. -/
+theorem Circuit.ledgerReuseMax_checkLedger : Pass.KeepsLedger Circuit.ledgerReuseMax := by
+  intro c h
+  rw [Circuit.checkLedger_ok_iff] at h ⊢
+  intro s hs
+  simp only [Circuit.ledgerReuseMax, List.toList_toArray] at hs
+  rcases mem_ledgerReuseGoExt true [] [] _ s hs with hs | ⟨v, hint, e, rfl⟩
   · exact h s hs
   · rfl
 

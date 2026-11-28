@@ -84,7 +84,7 @@ def diffCount (as bs : List Expr) : Nat := ((as.zip bs).filter fun (a, b) => !(a
 /-! ## The conditional of two hashes -/
 
 /-- `select c (H as) (H bs)` as `H (select c as bs)`, at the root of `e`. -/
-def shareSelRoot : Expr → Expr
+def shareSelHash : Expr → Expr
   | .select c (.hash as) (.hash bs) =>
       if as.length == bs.length && !(Expr.sameList as bs) && diffCount as bs ≤ 8 then .hash (zipSel c as bs)
       else .select c (.hash as) (.hash bs)
@@ -92,6 +92,13 @@ def shareSelRoot : Expr → Expr
       if h == h' && al == al' && phashMergeable al as bs then .phash h al (zipSel c as bs)
       else .select c (.phash h al as) (.phash h' al' bs)
   | e => e
+
+/-- `shareSelHash`, also pushing `select` inside matching `divmod` at the root. -/
+def shareSelRoot : Expr → Expr
+  | .select c (.divmod q b a1) (.divmod q' b' a2) =>
+      if q == q' && b == b' && !(a1 == a2) then .divmod q b (shareSelHash (.select c a1 a2))
+      else .select c (.divmod q b a1) (.divmod q' b' a2)
+  | e => shareSelHash e
 
 mutual
 /-- `shareSelRoot` everywhere in an expression, bottom up. -/

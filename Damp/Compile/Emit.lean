@@ -207,6 +207,14 @@ def zeroShift : Expr → Range → Option (Expr × Int)
   | .add a (.const k), .zero => some (a, k)
   | _, _ => none
 
+/-- A check `constrain (a + -b) zero`, as `(a, b)`: emitted as one
+    `constrain_eq a b` instead of `neg`, `add`, and `constrain_eq` against 0,
+    two instructions and two rows fewer. `Circuit.assertZero` (`--O2`) writes
+    `assert (a == b)` this way. -/
+def zeroDiff : Expr → Range → Option (Expr × Expr)
+  | .add a (.neg b), .zero => some (a, b)
+  | _, _ => none
+
 /-- The immediate `-k`, as the canonical field element. -/
 def negImm (k : Int) : Operand := .imm ((-(Fr.ofInt k)).val : Int)
 
@@ -228,6 +236,15 @@ def stmt : Stmt → State → Res Unit
           match expr "t" a s with
           | .error m => .error m
           | .ok (o, is, s1) => .ok ((), is ++ [.constrainEq o (negImm k)], s1)
+      | none =>
+      match zeroDiff e r with
+      | some (a, b) =>
+          match expr "t" a s with
+          | .error m => .error m
+          | .ok (oa, is1, s1) =>
+            match expr "t" b s1 with
+            | .error m => .error m
+            | .ok (ob, is2, s2) => .ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2)
       | none =>
       match expr "t" e s with
       | .error m => .error m

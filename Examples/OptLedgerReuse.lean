@@ -153,4 +153,98 @@ private def nodes (c : Circuit) : Nat :=
 #guard nodes (chain 32).ledgerReuse ≤ nodes (chain 32)
 #guard same (chain 32) [3]
 
+-- an unguarded context read answers a later guarded context read
+private def cgCtx (g : Expr) (v : Nat) : Stmt :=
+  .ledger g [v, v + 1] [.dup 2, .idx true false [key 0], .popeq true [.bytes 32] [.var v, .var (v + 1)]]
+private def cg := mk 1 [ctx 10, cgCtx (.var 0) 12, rd (.var 0) 1 14] [.var 12, .var 13, .var 14]
+#guard after cg == "LBBL"
+#guard same cg [0]
+#guard same cg [1]
+#guard same cg [2]
+
+-- an unguarded state read answers a later boolean-guarded state read (`Defs.resolve` of `eq`)
+private def sgBool := mk 1 [rd one 1 10, .bind 20 "g" (.eq (.var 0) (.const 1)), rd (.var 20) 1 11] [.var 10, .var 11]
+#guard after sgBool == "LBB"
+#guard same sgBool [0]
+#guard same sgBool [1]
+
+-- a guarded state read answers a later read under a strengthened conjunction guard `select c g 0`
+private def sgConj := mk 2
+  [ rd (.var 0) 1 10
+  , .bind 20 "c" (.eq (.var 1) (.const 1))
+  , .bind 21 "g" (.select (.var 20) (.var 0) (.const 0))
+  , rd (.var 21) 1 11 ]
+  [.var 10, .var 11]
+#guard after sgConj == "LBBB"
+#guard same sgConj [0, 0]
+#guard same sgConj [0, 1]
+#guard same sgConj [1, 0]
+#guard same sgConj [1, 1]
+#guard same sgConj [2, 1]
+
+/-! ### `Circuit.ledgerReuseMax`: uncached outer `.ins false 1` map-insert & complementary-guard preservation -/
+
+private def afterMax (c : Circuit) : String := shape c.ledgerReuseMax
+
+private def sameMax (c : Circuit) (inputs : List Nat) : Bool :=
+  run c inputs == run c.ledgerReuseMax inputs
+
+-- Uncached outer `.ins false 1` map-insert (e.g. from uncached nested insert) is forwarded by
+-- `ledgerReuseMax`, while `ledgerReuse` leaves the subsequent read intact.
+private def mapInsUncached : Circuit :=
+  mk 1
+    [ .ledger one [] [.idx false true [key 1], .push false (key 2), .push true ⟨[.field], [.var 0]⟩, .ins false 1, .ins false 1]
+    , .ledger one [10] [.dup 0, .idx false false [key 1], .idx false false [key 2], .popeq false [.field] [.var 10]] ]
+    [.var 10]
+
+#guard after mapInsUncached == "LL"
+#guard afterMax mapInsUncached == "LB"
+
+-- A state fact under guard `g` survives a ledger write under the complementary guard `!g`,
+-- so a later read under `g` still hits in `ledgerReuseMax` (`ledgerReuse` drops it).
+private def compGuardReuse : Circuit :=
+  mk 1
+    [ .bind 20 "notg" (.select (.var 0) (.const 0) (.const 1))
+    , rd (.var 0) 1 10
+    , wr (.var 20) 1 (.var 0)
+    , rd (.var 0) 1 11 ]
+    [.var 10, .var 11]
+
+#guard after compGuardReuse == "BLLL"
+#guard afterMax compGuardReuse == "BLLB"
+#guard sameMax compGuardReuse [0]
+#guard sameMax compGuardReuse [1]
+#guard sameMax compGuardReuse [2]
+
+-- Unconditional counter-step tracking in `ledgerReuseMax`:
+-- writing u64 `5`, incrementing by `2`, and reading yields `[7]` directly.
+private def wrU64 (i : Nat) (e : Expr) : Stmt :=
+  .ledger one [] [.push false (key i), .push true ⟨[.bytes 8], [e]⟩, .ins false 1]
+
+private def rdU64 (g : Expr) (i v : Nat) : Stmt :=
+  .ledger g [v] [.dup 0, .idx false false [key i], .popeq false [.bytes 8] [.var v]]
+
+private def incU64 (i : Nat) (d : Expr) : Stmt :=
+  .ledger one [] [.idx false true [key i], .addi d, .ins true 1]
+
+private def counterTrackMax : Circuit :=
+  mk 0 [wrU64 1 (.const 5), incU64 1 (.const 2), rdU64 one 1 10] [.var 10]
+
+#guard after counterTrackMax == "LLL"
+#guard afterMax counterTrackMax == "LLB"
+#guard sameMax counterTrackMax []
+
+-- Zero-constrained `var 0 - 1` promotes a guarded state fact to unconditional in `ledgerReuseMax`.
+private def constrainRefineMax : Circuit :=
+  mk 1
+    [ rd (.var 0) 1 10
+    , .constrain (.add (.var 0) (.const (-1))) .zero
+    , rd one 1 11 ]
+    [.var 11]
+
+#guard after constrainRefineMax == "LAL"
+#guard afterMax constrainRefineMax == "LAB"
+#guard sameMax constrainRefineMax [0]
+#guard sameMax constrainRefineMax [1]
+
 end Examples.OptLedgerReuse

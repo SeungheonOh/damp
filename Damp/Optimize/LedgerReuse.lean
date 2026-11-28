@@ -34,6 +34,7 @@ keeps outputs, private transcript, private state and ledger state.
 -/
 import Damp.Optimize.Pass
 import Damp.Optimize.LedgerFrame
+import Damp.Optimize.MergeChecks
 import Damp.IR.LedgerCheck
 
 namespace Damp.IR
@@ -65,7 +66,7 @@ def Expr.sizeList : List Expr → Nat
 end
 
 /-- The largest written operand copied into a later read's place. -/
-def maxExprSize : Nat := 16
+def maxExprSize : Nat := 40
 
 /-- How many facts are kept (older ones are dropped, which is always sound). -/
 def maxFacts : Nat := 32
@@ -110,6 +111,12 @@ def cellWrite? : List (Op Expr) → Option (Aligned Expr × Aligned Expr)
   | [.push false k, .push true v, .ins false 1] => some (k, v)
   | _ => none
 
+/-- Parameterized map insert matcher: accepts uncached outer `.ins false 1` when `ext = true`. -/
+def mapInsertC? (ext : Bool) : List (Op Expr) → Option (Bool × Aligned Expr × Aligned Expr × Aligned Expr)
+  | [.idx false true [k₁], .push false k₂, .push true v, .ins false 1, .ins c 1] =>
+      if c || ext then some (c, k₁, k₂, v) else none
+  | _ => none
+
 /-- A map insert `idx [k₁] (pushing the path); push false k₂; push true v; ins 1; ins 1 (cached)`
     (`Map.insert` on a top-level map, a write of a cell nested in a map or a
     structure): `(k₁, k₂, v)`. -/
@@ -124,14 +131,46 @@ def writeFact (g : Expr) (path : List (Aligned Expr)) (v : Aligned Expr) : Optio
            vals := if g == .const 1 then v.vals else v.vals.map fun e => .select g e (.const 0) }
   else none
 
-/-- A fact that answers the plain read `(n, path, a)` under `g` into `rs`. -/
+/-- Whether `e` is a boolean-producing expression (comparison or conditional). -/
+def isBoolGuard : Expr → Bool
+  | .eq .. | .lt .. | .select .. => true
+  | _ => false
+
+/-- Whether `e` is a conjunction `select a b 0` containing `g₀` (directly or via `D`). -/
+def isConjOf (D : Defs) (e g₀ : Expr) : Bool :=
+  match e with
+  | .select a b (.const 0) => a == g₀ || b == g₀ || D.resolve a == g₀ || D.resolve b == g₀
+  | _ => false
+
+/-- Whether `g = 1` implies `f.guard = 1` under `D`. -/
+def guardImplies (D : Defs) (f : LFact) (g : Expr) : Bool :=
+  (f.guard == .const 1 && (f.n == 2 || isBoolGuard (D.resolve g))) || isConjOf D (D.resolve g) f.guard
+
+/-- A fact that answers the plain read `(n, path, a)` under `g` into `rs`,
+    without using `Defs`. -/
 def findFact (g : Expr) (n : Nat) (path : List (Aligned Expr)) (a : List AlignAtom) (rs : List Var) :
     List LFact → Option LFact
   | [] => none
   | f :: fs =>
-      if f.guard == g && f.n == n && pathSame f.path path && f.align == a && f.vals.length == rs.length &&
+      if (f.guard == g || (f.guard == .const 1 && f.n == 2 && !(g.vars.any rs.contains))) &&
+          f.n == n && pathSame f.path path && f.align == a && f.vals.length == rs.length &&
           !((Expr.varsList f.vals).any rs.contains)
       then some f else findFact g n path a rs fs
+
+/-- A fact that answers the plain read `(n, path, a)` under `g` into `rs`,
+    using `D` to detect stronger or implied guards. -/
+def findFactD (D : Defs) (g : Expr) (n : Nat) (path : List (Aligned Expr)) (a : List AlignAtom)
+    (rs : List Var) : List LFact → Option LFact
+  | [] => none
+  | f :: fs =>
+      if (f.guard == g || (guardImplies D f g && !(g.vars.any rs.contains))) &&
+          f.n == n && pathSame f.path path && f.align == a && f.vals.length == rs.length &&
+          !((Expr.varsList f.vals).any rs.contains)
+      then some f else findFactD D g n path a rs fs
+
+/-- The expressions bound for `rs` when `f` answers a read under guard `g`. -/
+def readVals (g : Expr) (f : LFact) : List Expr :=
+  if f.guard == g then f.vals else f.vals.map fun e => .select g e (.const 0)
 
 /-- Bind each read variable to its known value. -/
 def bindReads (rs : List Var) (vals : List Expr) : List Stmt :=
@@ -154,17 +193,76 @@ def maxFramePath : Nat := 3
 def keepsFact (ops : List (Op Expr)) (f : LFact) : Bool :=
   f.n == 2 || (f.n == 0 && frameKeeps (constPrefix maxFramePath f.path) ops)
 
+/-- A fact survives a ledger statement running `ops` under guard `g`: it is about the call
+    context, about contract state below a constant path untouched by `ops`, or (when `ext = true`)
+    under a complementary guard to `g` according to `D`. -/
+def keepsFactExt (ext : Bool) (D : Defs) (g : Expr) (ops : List (Op Expr)) (f : LFact) : Bool :=
+  keepsFact ops f || (ext && (D.isNot g f.guard || D.isNot f.guard g))
+
+/-- Match a counter step `idx _ true [k]; addi d / subi d; ins _ 1`: `(k, isAdd, d)`. -/
+def counterStep? : List (Op Expr) → Option (Aligned Expr × Bool × Expr)
+  | [.idx _ true [k], .addi d, .ins _ 1] => some (k, true, d)
+  | [.idx _ true [k], .subi d, .ins _ 1] => some (k, false, d)
+  | _ => none
+
+/-- Build the updated expression after a counter step (`v + d` or `v - d`), folding constants. -/
+def mkCounterExpr (isAdd : Bool) (v d : Expr) : Expr :=
+  match isAdd, v, d with
+  | true, .const a, .const b => .const (a + b)
+  | false, .const a, .const b => .const (a - b)
+  | true, _, _ => .add v d
+  | false, _, _ => .add v (.neg d)
+
+/-- Look up an unconditional contract-state `u64` (`bytes 8`) fact for key `k`. -/
+def findU64Fact (k : Aligned Expr) : List LFact → Option Expr
+  | [] => none
+  | f :: fs =>
+      if f.guard == .const 1 && f.n == 0 && pathSame f.path [k] && f.align == [.bytes 8] then
+        match f.vals with
+        | [v] => some v
+        | _ => findU64Fact k fs
+      else findU64Fact k fs
+
+/-- Match a zero-constrained expression enforcing `var v = 1`. -/
+def constrainEqOne? : Expr → Option Var
+  | .add (.var v) (.const (-1)) | .add (.const (-1)) (.var v)
+  | .add (.var v) (.neg (.const 1)) | .add (.neg (.const 1)) (.var v)
+  | .add (.neg (.var v)) (.const 1) | .add (.const 1) (.neg (.var v)) => some v
+  | _ => none
+
+/-- Promote facts guarded by `var v` to unconditional (`const 1`) after proving `var v = 1`. -/
+def refineFactsEq (v : Var) (fs : List LFact) : List LFact :=
+  fs.map fun f => if f.guard == .var v then { f with guard := .const 1 } else f
+
+/-- The facts kept after any other ledger statement (`ext = false` matches `otherFacts`). -/
+def otherFactsExt (ext : Bool) (D : Defs) (g : Expr) (rs : List Var) (ops : List (Op Expr))
+    (fs : List LFact) : List LFact :=
+  let fs' := forgetVars rs (fs.filter (keepsFactExt ext D g ops))
+  match rs, cellWrite? ops, mapInsertC? ext ops with
+  | [], some (k, v), _ => match writeFact g [k] v with
+    | some f => addFact f fs'
+    | none => fs'
+  | [], none, some (_, k₁, k₂, v) => match writeFact g [k₁, k₂] v with
+    | some f => addFact f fs'
+    | none => fs'
+  | [], none, none =>
+      if ext && g == .const 1 then
+        match counterStep? ops with
+        | some (k, isAdd, d) =>
+            match findU64Fact k fs with
+            | some v =>
+                let v' := mkCounterExpr isAdd v d
+                if v'.size ≤ maxExprSize then
+                  addFact { guard := .const 1, n := 0, path := [k], align := [.bytes 8], vals := [v'] } fs'
+                else fs'
+            | none => fs'
+        | none => fs'
+      else fs'
+  | _, _, _ => fs'
+
 /-- The facts kept after any other ledger statement. -/
 def otherFacts (g : Expr) (rs : List Var) (ops : List (Op Expr)) (fs : List LFact) : List LFact :=
-  let fs := forgetVars rs (fs.filter (keepsFact ops))
-  match rs, cellWrite? ops, mapInsert? ops with
-  | [], some (k, v), _ => match writeFact g [k] v with
-    | some f => addFact f fs
-    | none => fs
-  | [], none, some (k₁, k₂, v) => match writeFact g [k₁, k₂] v with
-    | some f => addFact f fs
-    | none => fs
-  | _, _, _ => fs
+  otherFactsExt false [] g rs ops fs
 
 /-- A fact that survives `createZswapOutput` (`ctxWitness`, which writes call-context slot 1): about the contract
     state, or about a part of the call context other than slot 1 (`com_indices`, which the
@@ -174,27 +272,43 @@ def keepsAcrossWitness (f : LFact) : Bool :=
     | [kv] => kv.atoms != [1]
     | _ => false)
 
-/-- The scan. -/
-def ledgerReuseGo : List LFact → List Stmt → List Stmt
+/-- Parameterized forward scan (`ext = true` enables complementary-guard preservation, uncached outer `.ins`,
+    unconditional counter-step tracking, and `constrainEqOne` guard refinement). -/
+def ledgerReuseGoExt (ext : Bool) (D : Defs) : List LFact → List Stmt → List Stmt
   | _, [] => []
   | fs, s :: rest =>
       match s with
-      | .bind v _ _ => s :: ledgerReuseGo (forgetVars [v] fs) rest
-      | .assert .. | .constrain .. => s :: ledgerReuseGo fs rest
+      | .bind v _ _ => s :: ledgerReuseGoExt ext (D.after s) (forgetVars [v] fs) rest
+      | .assert .. => s :: ledgerReuseGoExt ext D fs rest
+      | .constrain e r =>
+          let fs' := if ext && r == .zero then
+            match constrainEqOne? e with
+            | some v => refineFactsEq v fs
+            | none => fs
+          else fs
+          s :: ledgerReuseGoExt ext D fs' rest
       | .witness _ name _ outs _ =>
           -- `createZswapOutput` changes call-context slot 1 (`ctxWitness`); no other witness changes the ledger
-          s :: ledgerReuseGo (forgetVars (outs.map Prod.fst) (if ctxWitness name then fs.filter keepsAcrossWitness
-            else fs)) rest
+          s :: ledgerReuseGoExt ext (D.after s)
+            (forgetVars (outs.map Prod.fst) (if ctxWitness name then fs.filter keepsAcrossWitness else fs)) rest
       | .ledger g rs ops =>
           match plainRead? rs ops with
           | some (n, path, a) =>
-              match findFact g n path a rs fs with
-              | some f => bindReads rs f.vals ++ ledgerReuseGo (forgetVars rs fs) rest
-              | none => s :: ledgerReuseGo (missFacts g rs n path a fs) rest
-          | none => s :: ledgerReuseGo (otherFacts g rs ops fs) rest
+              match findFactD D g n path a rs fs with
+              | some f => bindReads rs (readVals g f) ++ ledgerReuseGoExt ext (D.after s) (forgetVars rs fs) rest
+              | none => s :: ledgerReuseGoExt ext (D.after s) (missFacts g rs n path a fs) rest
+          | none => s :: ledgerReuseGoExt ext (D.after s) (otherFactsExt ext D g rs ops fs) rest
+
+/-- The scan. -/
+def ledgerReuseGo (D : Defs) (fs : List LFact) (l : List Stmt) : List Stmt :=
+  ledgerReuseGoExt false D fs l
 
 /-- Drop ledger reads whose answer is already known (see the file header). -/
 def Circuit.ledgerReuse (c : Circuit) : Circuit :=
-  { c with body := (ledgerReuseGo [] c.body.toList).toArray }
+  { c with body := (ledgerReuseGo [] [] c.body.toList).toArray }
+
+/-- Extended `ledgerReuse` for `--O3 --ledger-opt` (`ledgerMaxPasses` only). -/
+def Circuit.ledgerReuseMax (c : Circuit) : Circuit :=
+  { c with body := (ledgerReuseGoExt true [] [] c.body.toList).toArray }
 
 end Damp.IR

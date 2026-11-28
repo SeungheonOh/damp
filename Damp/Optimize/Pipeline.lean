@@ -50,12 +50,40 @@ import Damp.Optimize.AssertEq
 import Damp.Optimize.Commute
 import Damp.Optimize.HashRanges
 import Damp.Optimize.AssertZero
+import Damp.Optimize.BoolNorm
+import Damp.Optimize.AssertSplit
 import Damp.Optimize.MergeChecks
 import Damp.Optimize.ShareHashes
+import Damp.Optimize.ShareBranchPhash
+import Damp.Optimize.DeadPhash
+import Damp.Optimize.ZeroLedger
+import Damp.Optimize.GuardPhash
+import Damp.Optimize.HashBounds
+import Damp.Optimize.ShareDivmod
+import Damp.Optimize.DeadPhashExpr
+import Damp.Optimize.BackwardCheck
+import Damp.Optimize.RangeOr
+import Damp.Optimize.GuardSelect
+import Damp.Optimize.GuardImply
+import Damp.Optimize.WitnessIfMerge
 import Damp.Optimize.LedgerReuse
 import Damp.Optimize.LedgerDeadStore
 import Damp.Optimize.LedgerMerge
 import Damp.Optimize.LedgerHoist
+import Damp.Optimize.LedgerInterleave
+import Damp.Optimize.LedgerCompMerge
+import Damp.Optimize.LedgerBatchPath
+import Damp.Optimize.LedgerSink
+import Damp.Optimize.LedgerEffectsMerge
+import Damp.Optimize.LedgerPeephole
+import Damp.Optimize.LedgerDupRead
+import Damp.Optimize.LedgerIntraDeadStore
+import Damp.Optimize.LedgerIdxFuse
+import Damp.Optimize.BoolFold
+import Damp.Optimize.ShareBranchOp
+import Damp.Optimize.LedgerIfMerge
+import Damp.Optimize.LedgerEffectsBatch
+import Damp.Optimize.LedgerQueryReuse
 import Damp.Crypto.Prims
 
 namespace Damp.IR
@@ -68,8 +96,9 @@ def defaultPasses : List Pass :=
 def fullPasses : List Pass :=
   [Circuit.simplify, Circuit.foldDivmod, Circuit.assertEq, Circuit.asserts, Circuit.mergeChecks, Circuit.simplify,
    Circuit.bounds2,
-   Circuit.simplify, Circuit.algebra, Circuit.forwardOpt, Circuit.forwardAllOpt, Circuit.commuteOpt,
-   Circuit.assertZero]
+   Circuit.simplify, Circuit.algebra, Circuit.forwardOpt, Circuit.forwardAllOpt,
+   Circuit.boolNorm, Circuit.assertSplit, Circuit.assertEq, Circuit.simplify,
+   Circuit.commuteOpt, Circuit.assertZero]
 
 /-- `--O3`: fold hashes of constants with `p`, then every pass. -/
 def maxPassesWith (p : Zkir.Prims) : List Pass :=
@@ -87,10 +116,19 @@ def Circuit.optimizeMaxWith (p : Zkir.Prims) (c : Circuit) : Circuit := runPasse
 /-- `--O3`: `maxPassesWith Crypto.prims`, then one hash for the two arms of
     a conditional (`shareSelects`, `shareGuarded`: sound for hash functions
     that refuse exactly the inputs that do not fit their alignment, as
-    `Crypto.prims` does), then drop the range checks a later persistent hash
-    implies (sound for hash functions that check their inputs' alignment). -/
+    `Crypto.prims` does), then replace dead persistent hashes with their
+    alignment range checks (`deadPhash`), deduplicate those checks
+    (`bounds2`, `simplify`), then drop the range checks a later persistent
+    hash implies (`hashRanges`). -/
 def maxPasses : List Pass :=
-  maxPassesWith Crypto.prims ++ [Circuit.shareSelects, Circuit.shareGuarded, Circuit.hashRanges]
+  maxPassesWith Crypto.prims ++
+    [Circuit.witnessIfMerge, Circuit.assertSplitMax, Circuit.boolFold, Circuit.shareSelects, Circuit.shareGuarded, Circuit.forwardPhash,
+     Circuit.shareBranchPhash, Circuit.shareBranchOp, Circuit.guardSelect, Circuit.guardImply,
+     Circuit.witnessIfMerge, Circuit.shareDivmodFwdOpt,
+     Circuit.shareSelects, Circuit.guardPhash, Circuit.zeroLedgerPhash, Circuit.deadPhash,
+     Circuit.deadPhashExpr, Circuit.hashBounds, Circuit.bounds2, Circuit.rangeOr,
+     Circuit.simplify, Circuit.hashRanges, Circuit.backwardCheck,
+     Circuit.simpGuardedEqNoHash, Circuit.simplify]
 
 /-- Optimize a circuit with every pass, hashes of constants computed with
     Damp's implementations of Midnight's hash functions (`--O3`). -/
@@ -116,5 +154,18 @@ def Circuit.optimizeMax (c : Circuit) : Circuit := runPasses maxPasses c
     original. -/
 def ledgerPasses : List Pass :=
   [Circuit.ledgerReuse, Circuit.optimizeFull, Circuit.ledgerDeadStore, Circuit.ledgerHoist, Circuit.ledgerMerge]
+
+/-- `--O3 --ledger-opt`: `ledgerPasses` with `optimizeMax` in place of
+    `optimizeFull`, so dead persistent hashes and constant hashes exposed by
+    `ledgerReuse` are also eliminated (`Pass.SoundLedgerFor Crypto.prims`). -/
+def ledgerMaxPasses : List Pass :=
+  [Circuit.ledgerNormPushCell, Circuit.ledgerQueryReuse,
+   Circuit.ledgerReuseMax, Circuit.witnessIfMergeLedger, Circuit.ledgerInterleave, Circuit.optimizeMax, Circuit.ledgerQueryReuse, Circuit.deadZeroLedger,
+   Circuit.ledgerReuseMax, Circuit.simplify,
+   Circuit.ledgerDeadStore, Circuit.ledgerSink, Circuit.ledgerEffectsMerge, Circuit.ledgerHoist,
+   Circuit.ledgerMerge, Circuit.ledgerEffectsMerge,
+   Circuit.ledgerCompMerge, Circuit.witnessIfMergeLedger, Circuit.ledgerIfMerge, Circuit.ledgerSink, Circuit.ledgerMerge, Circuit.ledgerEffectsMerge, Circuit.ledgerPeephole, Circuit.ledgerEffectsBatch,
+   Circuit.ledgerIntraDeadStore, Circuit.ledgerBatchPath, Circuit.ledgerDupRead, Circuit.ledgerPeephole,
+   Circuit.ledgerIdxFuse, Circuit.witnessIfMergeLedger, Circuit.optimizeMax, Circuit.simpGuardedEq, Circuit.simplify]
 
 end Damp.IR

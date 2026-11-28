@@ -19,8 +19,24 @@ import Damp.Proofs.Optimize.AssertEq
 import Damp.Proofs.Optimize.Commute
 import Damp.Proofs.Optimize.HashRanges
 import Damp.Proofs.Optimize.AssertZero
+import Damp.Proofs.Optimize.BoolNorm
+import Damp.Proofs.Optimize.AssertSplit
 import Damp.Proofs.Optimize.MergeChecks
 import Damp.Proofs.Optimize.ShareHashes
+import Damp.Proofs.Optimize.ShareBranchPhash
+import Damp.Proofs.Optimize.DeadPhash
+import Damp.Proofs.Optimize.ZeroLedger
+import Damp.Proofs.Optimize.GuardPhash
+import Damp.Proofs.Optimize.HashBounds
+import Damp.Proofs.Optimize.ShareDivmod
+import Damp.Proofs.Optimize.DeadPhashExpr
+import Damp.Proofs.Optimize.BackwardCheck
+import Damp.Proofs.Optimize.RangeOr
+import Damp.Proofs.Optimize.GuardSelect
+import Damp.Proofs.Optimize.GuardImply
+import Damp.Proofs.Optimize.BoolFold
+import Damp.Proofs.Optimize.ShareBranchOp
+import Damp.Proofs.Optimize.WitnessIfMerge
 
 namespace Damp.IR
 open Damp.Zkir Damp.Exec
@@ -41,7 +57,7 @@ theorem defaultPasses_sound : ∀ f ∈ defaultPasses, Pass.Sound f := by
 theorem fullPasses_sound : ∀ f ∈ fullPasses, Pass.Sound f := by
   intro f hf
   simp only [fullPasses, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
   · exact Circuit.simplify_sound
   · exact Circuit.foldDivmod_sound
   · exact Circuit.assertEq_sound
@@ -53,6 +69,10 @@ theorem fullPasses_sound : ∀ f ∈ fullPasses, Pass.Sound f := by
   · exact Circuit.algebra_sound
   · exact Circuit.forwardOpt_sound
   · exact Circuit.forwardAllOpt_sound
+  · exact Circuit.boolNorm_sound
+  · exact Circuit.assertSplit_sound
+  · exact Circuit.assertEq_sound
+  · exact Circuit.simplify_sound
   · exact Circuit.commuteOpt_sound
   · exact Circuit.assertZero_sound
 
@@ -76,11 +96,33 @@ theorem Circuit.optimizeMaxWith_soundFor (p : Prims) : Pass.SoundFor p (Circuit.
 theorem maxPasses_soundFor : ∀ f ∈ maxPasses, Pass.SoundFor Crypto.prims f := by
   intro f hf
   simp only [maxPasses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with h | h | h | h
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   · exact maxPassesWith_soundFor Crypto.prims f h
+  · subst h; exact Circuit.witnessIfMerge_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.assertSplitMax_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.boolFold_sound.soundFor Crypto.prims
   · subst h; exact Circuit.shareSelects_soundFor
   · subst h; exact Circuit.shareGuarded_soundFor
+  · subst h; exact Circuit.forwardPhash_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.shareBranchPhash_soundFor
+  · subst h; exact Circuit.shareBranchOp_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.guardSelect_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.guardImply_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.witnessIfMerge_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.shareDivmodFwdOpt_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.shareSelects_soundFor
+  · subst h; exact Circuit.guardPhash_soundFor
+  · subst h; exact Circuit.zeroLedgerPhash_soundFor
+  · subst h; exact Circuit.deadPhash_soundFor
+  · subst h; exact Circuit.deadPhashExpr_soundFor
+  · subst h; exact Circuit.hashBounds_soundFor
+  · subst h; exact Circuit.bounds2_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.rangeOr_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.simplify_sound.soundFor Crypto.prims
   · subst h; exact Circuit.hashRanges_soundFor
+  · subst h; exact Circuit.backwardCheck_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.simpGuardedEqNoHash_sound.soundFor Crypto.prims
+  · subst h; exact Circuit.simplify_sound.soundFor Crypto.prims
 
 /-- `--O3` is sound when the hash functions are Damp's implementations of
     Midnight's (`Damp.Crypto.prims`). -/
