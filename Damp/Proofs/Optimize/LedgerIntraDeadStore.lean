@@ -455,16 +455,16 @@ private def SVDiffAt (kv vv2 vv1 : AV) : SV → SV → Prop
   | _, _ => False
 
 private def StatesDiffAt (kv vv2 vv1 : AV) (s₁ s₂ : VmState) : Prop :=
-  ∃ e₁ e₂ st c rds,
-    s₁ = ⟨e₁ :: st, c, rds⟩ ∧
-    s₂ = ⟨e₂ :: st, c, rds⟩ ∧
+  ∃ e₁ e₂ st c rds lg,
+    s₁ = ⟨e₁ :: st, c, rds, lg⟩ ∧
+    s₂ = ⟨e₂ :: st, c, rds, lg⟩ ∧
     e₁.strong = e₂.strong ∧
     e₁.key = e₂.key ∧
     SVDiffAt kv vv2 vv1 e₁.val e₂.val
 
 private theorem write_exec_body (H : Hooks) (kv vv : AV) (e : Entry) (st : List Entry)
     (c : Cache) (rds : List AV) (hm : st.length + 3 ≤ maxStackHeight) :
-    runR H [.push false (.cell kv), .push true (.cell vv), .ins false 1] ⟨e :: st, c, rds⟩ =
+    runR H [.push false (.cell kv), .push true (.cell vv), .ins false 1] ⟨e :: st, c, rds, log⟩ =
       match e.val with
       | .array es =>
           match kv.toU8 with
@@ -472,13 +472,13 @@ private theorem write_exec_body (H : Hooks) (kv vv : AV) (e : Entry) (st : List 
               if i < es.length then
                 some ⟨{ val := .array (es.set i (.cell vv)), strong := e.strong,
                         key := (c.keyFor (insCache (c.get e.key) kv .full)).2 } :: st,
-                      (c.keyFor (insCache (c.get e.key) kv .full)).1, rds⟩
+                      (c.keyFor (insCache (c.get e.key) kv .full)).1, rds, log⟩
               else none
           | none => none
       | .map m =>
           some ⟨{ val := .map (assocSet kv (.cell vv) m), strong := e.strong,
                   key := (c.keyFor (insCache (c.get e.key) kv .full)).2 } :: st,
-                (c.keyFor (insCache (c.get e.key) kv .full)).1, rds⟩
+                (c.keyFor (insCache (c.get e.key) kv .full)).1, rds, log⟩
       | .bmt h leaves =>
           match kv.toU64 with
           | some i =>
@@ -487,7 +487,7 @@ private theorem write_exec_body (H : Hooks) (kv vv : AV) (e : Entry) (st : List 
                 | some hash =>
                     some ⟨{ val := .bmt h (assocSet i hash leaves), strong := e.strong,
                             key := (c.keyFor (insCache (c.get e.key) kv .full)).2 } :: st,
-                          (c.keyFor (insCache (c.get e.key) kv .full)).1, rds⟩
+                          (c.keyFor (insCache (c.get e.key) kv .full)).1, rds, log⟩
                 | none => none
           | none => none
       | _ => none := by
@@ -533,7 +533,7 @@ private theorem write1_diffAt (H : Hooks) (kv vv1 vv2 : AV) (s : VmState)
     | some s₁, some s₂ =>
         StatesDiffAt kv vv2 vv1 s₁ s₂ ∧ s₁.stack.length = 3 ∧ s₂.stack.length = 3
     | _, _ => False := by
-  rcases s with ⟨stk, c, rds⟩
+  rcases s with ⟨stk, c, rds, lg⟩
   rcases stk with _ | ⟨e, st⟩
   · simp at hlen
   · have hst3 : st.length + 3 ≤ maxStackHeight := by
@@ -547,12 +547,12 @@ private theorem write1_diffAt (H : Hooks) (kv vv1 vv2 : AV) (s : VmState)
         | some i =>
             by_cases hil : i < es.length
             · simp only [hil, ite_true]
-              refine ⟨⟨_, _, st, _, rds, rfl, rfl, rfl, rfl, i, hk, by simpa using hil,
+              refine ⟨⟨_, _, st, _, rds, _, rfl, rfl, rfl, rfl, i, hk, by simpa using hil,
                 (list_set_set_self es i (.cell vv1) (.cell vv2)).symm, by simp [hil]⟩,
                 by simpa using hlen, by simpa using hlen⟩
             · simp [hil]
     | map m =>
-        refine ⟨⟨_, _, st, _, rds, rfl, rfl, rfl, rfl,
+        refine ⟨⟨_, _, st, _, rds, _, rfl, rfl, rfl, rfl,
           (assocSet_assocSet_self kv (.cell vv1) (.cell vv2) m).symm,
           LedgerBatchPath.assocSet_get_same kv (.cell vv1) m⟩,
           by simpa using hlen, by simpa using hlen⟩
@@ -568,7 +568,7 @@ private theorem write1_diffAt (H : Hooks) (kv vv1 vv2 : AV) (s : VmState)
               · cases hhash
               · cases hhash
               · rename_i hash1 hash2
-                refine ⟨⟨_, _, st, _, rds, rfl, rfl, rfl, rfl, i, hash1, hash2, rfl, hk, hbd,
+                refine ⟨⟨_, _, st, _, rds, _, rfl, rfl, rfl, rfl, i, hash1, hash2, rfl, hk, hbd,
                   hh1, hh2, (assocSet_assocSet_self i hash1 hash2 leaves).symm,
                   LedgerBatchPath.assocSet_get_same i hash1 leaves⟩,
                   by simpa using hlen, by simpa using hlen⟩
@@ -584,7 +584,7 @@ private theorem write_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv2 wv2 : AV}
     | _, _ => False := by
   simp only [LedgerPeephole.disjointKey, Bool.and_eq_true, bne_iff_ne, ne_eq] at hd
   obtain ⟨⟨hne, hu8⟩, hu64⟩ := hd
-  obtain ⟨e₁, e₂, st, c, rds, rfl, rfl, hstr, hkey, hsvd⟩ := hdiff
+  obtain ⟨e₁, e₂, st, c, rds, lg, rfl, rfl, hstr, hkey, hsvd⟩ := hdiff
   have hst3 : st.length + 3 ≤ maxStackHeight := by
     simp only [List.length_cons] at hlen; simp [maxStackHeight]; omega
   rw [write_exec_body H kv2 wv2 e₁ st c rds hst3, write_exec_body H kv2 wv2 e₂ st c rds hst3]
@@ -596,7 +596,7 @@ private theorem write_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv2 wv2 : AV}
     subst hm
     have hne' : kv2 ≠ kv := Ne.symm hne
     have hpres : (assocGet kv m₂).isSome = true := by simp [hg]
-    refine ⟨⟨_, _, st, _, rds, rfl, rfl, rfl, rfl,
+    refine ⟨⟨_, _, st, _, rds, _, rfl, rfl, rfl, rfl,
       assocSet_comm_of_present hne' (.cell vv2) (.cell wv2) hpres,
       (LedgerBatchPath.assocSet_get_ne hne' (.cell wv2) m₂).trans hg⟩,
       by simpa using hlen, by simpa using hlen⟩
@@ -609,7 +609,7 @@ private theorem write_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv2 wv2 : AV}
         have hil' : (es₂.set i (.cell vv2)).length = es₂.length := by simp
         by_cases h2l : i2 < es₂.length
         · simp only [hil', h2l, ite_true]
-          refine ⟨⟨_, _, st, _, rds, rfl, rfl, rfl, rfl, i, hi, by simpa using hil,
+          refine ⟨⟨_, _, st, _, rds, _, rfl, rfl, rfl, rfl, i, hi, by simpa using hil,
             (list_set_comm es₂ (Ne.symm hne8) (.cell wv2) (.cell vv2)).symm,
             (list_set_getElem_ne es₂ hne8 (.cell wv2)).trans hget1⟩,
             by simpa using hlen, by simpa using hlen⟩
@@ -627,7 +627,7 @@ private theorem write_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv2 wv2 : AV}
           | some hashW =>
               simp only [h2bd, ite_false]
               have hpres : (assocGet i l₂).isSome = true := by simp [hg]
-              refine ⟨⟨_, _, st, _, rds, rfl, rfl, rfl, rfl, i, hash1, hash2, rfl, hi, hbd,
+              refine ⟨⟨_, _, st, _, rds, _, rfl, rfl, rfl, rfl, i, hash1, hash2, rfl, hi, hbd,
                 hh1, hh2, assocSet_comm_of_present hne64.symm hash2 hashW hpres,
                 (LedgerBatchPath.assocSet_get_ne hne64.symm hashW l₂).trans hg⟩,
                 by simpa using hlen, by simpa using hlen⟩
@@ -718,13 +718,13 @@ private theorem childR_req {p : Prims} {env : Env} (ops : List (Op Expr))
 
 private theorem exec_childR_step (H : Hooks) (b : ChildR) (child keyE cont₁ cont₂ : Entry)
     (st : List Entry) (c : Cache) (rds : List AV) (hm3 : st.length + 3 ≤ maxStackHeight) :
-    match runR H b.ops ⟨child :: keyE :: cont₁ :: st, c, rds⟩,
-          runR H b.ops ⟨child :: keyE :: cont₂ :: st, c, rds⟩ with
+    match runR H b.ops ⟨child :: keyE :: cont₁ :: st, c, rds, log⟩,
+          runR H b.ops ⟨child :: keyE :: cont₂ :: st, c, rds, log⟩ with
     | none, none => True
-    | some ⟨ch₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁'⟩,
-      some ⟨ch₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂'⟩ =>
+    | some ⟨ch₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁', log₁'⟩,
+      some ⟨ch₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂', log₂'⟩ =>
         ch₁' = ch₂' ∧ keyE₁' = keyE ∧ cont₁' = cont₁ ∧ st₁' = st ∧ c₁' = c₂' ∧ rds₁' = rds ∧
-        keyE₂' = keyE ∧ cont₂' = cont₂ ∧ st₂' = st ∧ rds₂' = rds
+        keyE₂' = keyE ∧ cont₂' = cont₂ ∧ st₂' = st ∧ rds₂' = rds ∧ log₁' = log ∧ log₂' = log
     | _, _ => False := by
   cases b with
   | addi imm =>
@@ -809,7 +809,7 @@ private theorem child_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv' : AV} (b : Chi
   intro rops
   simp only [LedgerPeephole.disjointKey, Bool.and_eq_true, bne_iff_ne, ne_eq] at hd
   obtain ⟨⟨hne, hu8⟩, hu64⟩ := hd
-  obtain ⟨e₁, e₂, st, c, rds, rfl, rfl, hstr, hkey, hsvd⟩ := hdiff
+  obtain ⟨e₁, e₂, st, c, rds, lg, rfl, rfl, hstr, hkey, hsvd⟩ := hdiff
   have hstLen : st.length = 2 := by simp only [List.length_cons] at hlen; omega
   have hst3 : st.length + 3 ≤ maxStackHeight := by simp [maxStackHeight, hstLen]
   have hnot3 : ¬ (st.length + 1 + 1 + 1 < 3) := by omega
@@ -899,21 +899,21 @@ private theorem child_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv' : AV} (b : Chi
       rw [hidEq]
       have hmx : ¬ (st.length + 1 + 1 + 1 > maxStackHeight) := by simp [maxStackHeight, hstLen]
       simp only [List.length_cons, hmx, ite_false, Option.bind_some, runR]
-      have hsc := exec_childR_step H b child2 { val := .cell kv', strong := false, key := none }
+      have hsc := exec_childR_step (log := lg) H b child2 { val := .cell kv', strong := false, key := none }
         e₁ e₂ st c1 rds hst3
-      cases hrb1 : runR H b.ops ⟨child2 :: { val := .cell kv', strong := false, key := none } :: e₁ :: st, c1, rds⟩ <;>
-        cases hrb2 : runR H b.ops ⟨child2 :: { val := .cell kv', strong := false, key := none } :: e₂ :: st, c1, rds⟩
+      cases hrb1 : runR H b.ops ⟨child2 :: { val := .cell kv', strong := false, key := none } :: e₁ :: st, c1, rds, lg⟩ <;>
+        cases hrb2 : runR H b.ops ⟨child2 :: { val := .cell kv', strong := false, key := none } :: e₂ :: st, c1, rds, lg⟩
       · simp
       · simp [hrb1, hrb2] at hsc
       · simp [hrb1, hrb2] at hsc
       · rename_i sm₁ sm₂
         simp only [hrb1, hrb2] at hsc
-        rcases sm₁ with ⟨stkm₁, cm₁, rdsm₁⟩
-        rcases sm₂ with ⟨stkm₂, cm₂, rdsm₂⟩
+        rcases sm₁ with ⟨stkm₁, cm₁, rdsm₁, lgm₁⟩
+        rcases sm₂ with ⟨stkm₂, cm₂, rdsm₂, lgm₂⟩
         rcases stkm₁ with _ | ⟨ch₁', _ | ⟨kE₁', _ | ⟨c₁', st₁'⟩⟩⟩ <;>
           rcases stkm₂ with _ | ⟨ch₂', _ | ⟨kE₂', _ | ⟨c₂', st₂'⟩⟩⟩ <;>
           simp at hsc
-        obtain ⟨rfl, rfl, hc1, rfl, rfl, rfl, rfl, hc2, rfl, rfl⟩ := hsc
+        obtain ⟨rfl, rfl, hc1, rfl, rfl, rfl, rfl, hc2, rfl, rfl, rfl, rfl⟩ := hsc
         subst c₁'; subst c₂'
         simp only [Option.bind_some]
         rw [LedgerBatchPath.runR_zero_skip H (.ins true 1) [] _ rfl,
@@ -929,7 +929,7 @@ private theorem child_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv' : AV} (b : Chi
           have hpres : (assocGet kv m₂).isSome = true := by simp [hg]
           by_cases hcc : cm₁.contains (e₂.key.push kv') = true
           · simp [hcc, hm3, runR]
-            refine ⟨⟨_, _, st₂', _, rdsm₂, rfl, rfl, rfl, rfl,
+            refine ⟨⟨_, _, st₂', _, rdsm₂, _, rfl, rfl, rfl, rfl,
               assocSet_comm_of_present hne' (.cell vv2) ch₁'.val hpres,
               (LedgerBatchPath.assocSet_get_ne hne' ch₁'.val m₂).trans hg⟩,
               by simp [hstLen]⟩
@@ -943,7 +943,7 @@ private theorem child_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv' : AV} (b : Chi
               have hil' : (es₂.set i (.cell vv2)).length = es₂.length := by simp
               by_cases hil2 : i' < es₂.length
               · simp [hil', hil2, hm3, runR]
-                refine ⟨⟨_, _, st₂', _, rdsm₂, rfl, rfl, rfl, rfl, i, hi, by simpa using hil,
+                refine ⟨⟨_, _, st₂', _, rdsm₂, _, rfl, rfl, rfl, rfl, i, hi, by simpa using hil,
                   (list_set_comm es₂ (Ne.symm hne8) ch₁'.val (.cell vv2)).symm,
                   (list_set_getElem_ne es₂ hne8 ch₁'.val).trans hget1⟩,
                   by simp [hstLen]⟩
@@ -965,7 +965,7 @@ private theorem child_disjoint_diffAt (H : Hooks) {kv vv2 vv1 kv' : AV} (b : Chi
                         by_cases hcc : cm₁.contains (e₂.key.push kv') = true
                         · simp [h2bd, hchh, hcc, hm3, runR]
                           have hpres : (assocGet i l₂).isSome = true := by simp [hg]
-                          refine ⟨⟨_, _, st₂', _, rdsm₂, rfl, rfl, rfl, rfl, i, hash1, hash2, rfl, hi, hbd,
+                          refine ⟨⟨_, _, st₂', _, rdsm₂, _, rfl, rfl, rfl, rfl, i, hash1, hash2, rfl, hi, hbd,
                             hh1, hh2, assocSet_comm_of_present hne64.symm hash2 hash' hpres,
                             (LedgerBatchPath.assocSet_get_ne hne64.symm hash' l₂).trans hg⟩,
                             by simp [hstLen]⟩
@@ -991,7 +991,7 @@ private theorem disjointMid_diffAt (p : Prims) (env : Env) {kv : AV} :
       simp [Exec.request] at hreq; subst hreq; simp at hto; subst hto
       exact ⟨trivial, fun H vv2 vv1 s₁ s₂ hd hl => by
         have h2 : s₂.stack.length = 3 := by
-          obtain ⟨e₁, e₂, st, c, rds, rfl, rfl, _⟩ := hd; exact hl
+          obtain ⟨e₁, e₂, st, c, rds, lg, rfl, rfl, _⟩ := hd; exact hl
         simp [runR, hd, hl, h2]⟩
   | write hk2 hdj hrest ih =>
       rename_i k2 v2 rest kv2
@@ -1170,7 +1170,7 @@ private theorem write2_collapse (H : Hooks) {kv vv2 vv1 : AV} {s₁ s₂ : VmSta
     ∃ s₂',
       runR H [.push false (.cell kv), .push true (.cell vv2), .ins false 1] s₂ = some s₂' ∧
       s₁.er [] = s₂'.er [] := by
-  obtain ⟨e₁, e₂, st, c, rds, rfl, rfl, hstr, _, hsvd⟩ := hdiff
+  obtain ⟨e₁, e₂, st, c, rds, lg, rfl, rfl, hstr, _, hsvd⟩ := hdiff
   have hst3 : st.length + 3 ≤ maxStackHeight := by
     simp only [List.length_cons] at hs1; simp [maxStackHeight]; omega
   rw [write_exec_body H kv vv2 e₂ st c rds hst3]
@@ -1399,7 +1399,7 @@ private theorem counterStep_collapse (H : Hooks) {kv vv2 vv1 : AV} {c d : Nat} {
     ∃ s₂',
       runR H [.idx false true [.value kv], (if isAdd then .addi d else .subi d), .ins c2 1] s₂ = some s₂' ∧
       s₁.er [] = s₂'.er [] := by
-  obtain ⟨e₁, e₂, st, cache, rds, rfl, rfl, hstr, _, hsvd⟩ := hdiff
+  obtain ⟨e₁, e₂, st, cache, rds, lg, rfl, rfl, hstr, _, hsvd⟩ := hdiff
   have hstLen : st.length = 2 := by simp only [List.length_cons] at hs1; omega
   have hm_top : ¬ (st.length + 1 > maxStackHeight) := by simp [maxStackHeight, hstLen]
   have hm_mid : ¬ (st.length + 1 + 1 > maxStackHeight) := by simp [maxStackHeight, hstLen]
@@ -2355,9 +2355,10 @@ private theorem query_of_er_eq (H : Hooks) {r₁ r₂ : List ROp} {q : LedgerSta
           simp only [Option.map_some, Option.some.injEq] at h
           have hrs : (s1.er []).reads = (s2.er []).reads := congrArg VmState.reads h
           have hstk : (s1.er []).stack = (s2.er []).stack := congrArg VmState.stack h
-          dsimp [VmState.er] at hrs hstk
+          have hck : (s1.er []).ckpts = (s2.er []).ckpts := congrArg VmState.ckpts h
+          dsimp [VmState.er] at hrs hstk hck
           simp only [Option.bind_eq_bind, Option.bind_some]
-          rw [hrs]
+          rw [hrs, hck]
           rcases hs1 : s1.stack with _ | ⟨a1, _ | ⟨b1, _ | ⟨c1, _ | ⟨d1, _⟩⟩⟩⟩ <;>
             rcases hs2 : s2.stack with _ | ⟨a2, _ | ⟨b2, _ | ⟨c2, _ | ⟨d2, _⟩⟩⟩⟩ <;>
             simp [hs1, hs2] at hstk ⊢

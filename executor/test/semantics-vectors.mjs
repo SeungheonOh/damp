@@ -32,6 +32,7 @@ import * as ocrt from '@midnightntwrk/onchain-runtime-v4';
 import { makeContract, typed as T } from '../src/executor.mjs';
 import { proofDataOf, toJson } from '../harness/json.mjs';
 import { parsePreimage, serializePreimage, frToHex, frFromHex } from './preimage.mjs';
+import { cryptoWitnesses, cryptoCalls } from './crypto-calls.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(process.argv[2] ?? path.join(here, '..', '..', 'build', 'oracle-vec'));
@@ -152,6 +153,9 @@ const calls = [
   ['tuned', 'settle', [[1n, 2n, 3n, 4n], true]],
   ['tuned', 'settle', [[100n, 2000n, 30n, 4n], false]],
   ['tuned', 'settle', [[65535n, 65535n, 65535n, 65535n], true]],
+  // the typed example contracts (crypto-calls.mjs), each circuit that has a ZKIR file;
+  // `damp` marks a circuit with no Compact counterpart
+  ...Object.entries(cryptoCalls).flatMap(([name, cs]) => cs.map(([circuit, args, only]) => [name, circuit, args, only])),
 ];
 
 // The input AlignedValue of a call, built with the runtime's type descriptors in
@@ -198,13 +202,13 @@ async function load(name) {
   if (!loaded.has(name)) {
     const dir = path.join(root, 'lean', name);
     const spec = JSON.parse(fs.readFileSync(path.join(dir, 'contract.json'), 'utf-8'));
-    const contract = makeContract(spec, witnesses);
+    const contract = makeContract(spec, { ...witnesses, ...cryptoWitnesses });
     const modPath = path.join(root, 'compact', name, 'contract', 'index.js');
     const mod = fs.existsSync(modPath) ? await import(modPath) : null;
     const init = await contract.initialState(rt.createConstructorContext({}, COIN_PK), ...(constructorArgs[name] ?? []));
     // compactc's module for the equivalent Compact source, run alongside to show
     // that the transcript is the one Midnight's own compiler would record.
-    const theirs = mod ? new mod.Contract(witnesses) : null;
+    const theirs = mod ? new mod.Contract({ ...witnesses, ...cryptoWitnesses }) : null;
     const theirsInit = theirs ? await theirs.initialState(rt.createConstructorContext({}, COIN_PK), ...(constructorArgs[name] ?? [])) : null;
     loaded.set(name, { dir, spec, contract, mod, init, state: undefined, theirs, theirsInit, theirsState: undefined });
   }
@@ -212,11 +216,12 @@ async function load(name) {
 }
 
 const calls_ = [];   // { label, contract, circuit, zkir, honest?: preimage, expectOutputs, pd, error?, args }
-for (const [name, circuit, argsOf] of calls) {
+for (const [name, circuit, argsOf, only] of calls) {
   const c = await load(name);
   const args = typeof argsOf === 'function' ? argsOf(c) : argsOf;
   const label = `${name}.${circuit}(${args.map(show).join(', ')})`;
   const zkir = path.join(c.dir, 'zkir', `${circuit}.zkir`);
+  if (!fs.existsSync(zkir)) continue;   // a circuit that needs no proof
   const spec = c.spec.circuits.find((x) => x.name === circuit);
   const ctx = rt.createCircuitContext({
     circuitId: circuit, contractAddress: rt.dummyContractAddress(),
@@ -228,7 +233,7 @@ for (const [name, circuit, argsOf] of calls) {
     calls_.push({ label, contract: name, circuit, zkir, spec, args, error: e instanceof Error ? e.message : String(e) });
     continue;
   }
-  if (c.theirs) {
+  if (c.theirs && !only) {
     try {
       theirsRun = await c.theirs.circuits[circuit](rt.createCircuitContext({
         circuitId: circuit, contractAddress: rt.dummyContractAddress(),
@@ -241,9 +246,9 @@ for (const [name, circuit, argsOf] of calls) {
   c.state = run.context.callContext.currentQueryContext.state;
   const pd = proofDataOf(run.context.callProofDataTrace.at(-1));
   const theirsPd = theirsRun?.context.callProofDataTrace.at(-1);
-  const compactcAgrees = c.theirs ? !!theirsPd && toJson(proofDataOf(theirsPd), 0) === toJson(pd, 0) : null;
+  const compactcAgrees = c.theirs && !only ? !!theirsPd && toJson(proofDataOf(theirsPd), 0) === toJson(pd, 0) : null;
   if (compactcAgrees === false) console.error(`warning: compactc's module records different proof data for ${label}`);
-  const compactcZkir = path.join(root, 'compact', name, 'zkir', `${circuit}.zkir`);
+  const compactcZkir = only ? '' : path.join(root, 'compact', name, 'zkir', `${circuit}.zkir`);
   calls_.push({ label, contract: name, circuit, zkir, spec, args, pd, pre: preimageOf(pd, circuit), expectOutputs: fieldsOf(pd.output),
     compactcAgrees, compactcZkir: fs.existsSync(compactcZkir) ? compactcZkir : null });
 }
@@ -320,9 +325,8 @@ for (const [k, call] of calls_.entries()) {
   const same = (c) => c.pre && c.contract === call.contract && c.circuit === call.circuit;
   const base = [...calls_.slice(0, k)].reverse().find(same) ?? calls_.slice(k).find(same);
   if (!base) { console.error(`no proof data to claim ${call.label} on`); continue; }
-  const pd = { ...base.pd, input: inputAligned(call.spec, call.args) };
   let pre;
-  try { pre = preimageOf(pd, call.circuit); } catch (e) { console.error(`cannot claim ${call.label}: ${e}`); continue; }
+  try { pre = preimageOf({ ...base.pd, input: inputAligned(call.spec, call.args) }, call.circuit); } catch (e) { console.error(`cannot claim ${call.label}: ${e}`); continue; }
   addVector({ group: call.label, kind: `claim of a call that fails in JS (${call.error}), on the data of ${base.label}`, zkir: call.zkir, pre });
 }
 

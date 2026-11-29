@@ -139,7 +139,9 @@ import Damp.Proofs.Interface.Bytes
 import Damp.Proofs.Interface.Circuit
 import Damp.Proofs.Disclosure
 import Damp.Proofs.ZkirJson
+import Damp.Proofs.Optimize.Interface
 import Damp.Proofs.Shipped
+import Damp.Proofs.NeedsProof
 import Damp.Proofs.JsonText
 import Damp.Proofs.ZkirText
 import Damp.Proofs.ExportJson

@@ -27,6 +27,17 @@ changes the call context. A witness call (cross-contract calls included) cannot 
 ledger state in the executor's model, so it forgets only the facts mentioning
 its results.
 
+Checkpoints: at a ledger statement whose program has a `ckpt` (`noCkpt`,
+`Damp/Optimize/LedgerFrame.lean`) every fact is forgotten, those about the call
+context too. A `ckpt` is where Midnight may cut the call's transcript into a
+guaranteed and a fallible part, and within one transaction another call's part
+may run between the two; a read after a checkpoint is the only thing in the
+fallible part that would notice, so it is never answered from a read or a
+write before the checkpoint. The reads within one part are answered as before.
+The executor's model cannot see where a read stands (it gathers what is read
+and checks nothing), so this rule is not something `Pass.SoundLedger` asks for:
+the pass is sound with or without it.
+
 Typed statements: a typed witness call is a witness call (the same rules); a
 typed ledger statement is never read from or answered, and every fact is
 forgotten at it (its program may write anything); `bindVal` and `unpack`
@@ -210,11 +221,12 @@ def maxFramePath : Nat := 3
 def keepsFact (ops : List (Op Expr)) (f : LFact) : Bool :=
   f.n == 2 || (f.n == 0 && frameKeeps (constPrefix maxFramePath f.path) ops)
 
-/-- A fact survives a ledger statement running `ops` under guard `g`: it is about the call
+/-- A fact survives a ledger statement running `ops` under guard `g`: `ops` has no `ckpt`
+    (no fact is carried across a checkpoint, see the file header), and the fact is about the call
     context, about contract state below a constant path untouched by `ops`, or (when `ext = true`)
     under a complementary guard to `g` according to `D`. -/
 def keepsFactExt (ext : Bool) (D : Defs) (g : Expr) (ops : List (Op Expr)) (f : LFact) : Bool :=
-  keepsFact ops f || (ext && (D.isNot g f.guard || D.isNot f.guard g))
+  noCkpt ops && (keepsFact ops f || (ext && (D.isNot g f.guard || D.isNot f.guard g)))
 
 /-- Match a counter step `idx _ true [k]; addi d / subi d; ins _ 1`: `(k, isAdd, d)`. -/
 def counterStep? : List (Op Expr) → Option (Aligned Expr × Bool × Expr)

@@ -834,13 +834,24 @@ theorem Kernel.claimUnshieldedCoinSpend_badKey (t : TokenType) (r : Either Contr
 
 end
 
-/-- `Kernel.checkpoint` (`ckpt`): nothing is read and nothing changes. -/
-theorem Kernel.checkpoint_spec (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState) (hwf : σ.WF) :
-    ∃ req, (emitted Kernel.checkpoint).bind (Exec.request p env) = some req ∧ ledgerOracle H req σ = some ([], σ) := by
-  refine ⟨[.ckpt], rfl, ?_⟩
+/-- A request that is one `ckpt`: nothing is read, and the contract state, the
+    effects and the call context are as they were; the checkpoint is recorded.
+    The log gets the stack the `ckpt` saw: the contract state (strong), the
+    effects and the call context, exactly as a request ending there leaves them. -/
+theorem ledgerOracle_ckpt (H : Hooks) (σ : LedgerState) (hwf : σ.WF) :
+    ledgerOracle H [.ckpt] σ =
+      some ([], { σ with ckpts := σ.ckpts ++ [[(σ.state, true), (σ.effects, false), (σ.context, false)]] }) := by
   rw [LedgerState.WF] at hwf
-  obtain ⟨ctx, eff, st⟩ := σ
+  obtain ⟨ctx, eff, st, log⟩ := σ
   simp only at hwf ⊢
-  vm_simp [hwf]
+  vm_simp [hwf, VmState.snapshot]
+
+/-- `Kernel.checkpoint` emits that request (`ledgerOracle_ckpt`): it changes
+    nothing in the ledger state proper, and records a checkpoint. -/
+theorem Kernel.checkpoint_spec (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState) (hwf : σ.WF) :
+    ∃ req, (emitted Kernel.checkpoint).bind (Exec.request p env) = some req ∧
+      ledgerOracle H req σ =
+        some ([], { σ with ckpts := σ.ckpts ++ [[(σ.state, true), (σ.effects, false), (σ.context, false)]] }) :=
+  ⟨[.ckpt], rfl, ledgerOracle_ckpt H σ hwf⟩
 
 end Damp.Ledger

@@ -57,6 +57,8 @@ private def after (c : Circuit) : String := shape c.ledgerDeadStore
 #guard after (mk 1 [wr 1 (.var 0), wr 2 (.var 0), wr 1 (.var 0)] []) == "LLL"
 -- a different key
 #guard after (mk 1 [wr 1 (.var 0), wr 2 (.var 0)] []) == "LL"
+-- a checkpoint between: the first write is what the guaranteed part leaves, not a dead store
+#guard after (mk 1 [wr 1 (.var 0), .ledger one [] [.ckpt], wr 1 (.var 0)] []) == "LLL"
 -- a guard that is not the constant 1, on either write
 #guard after (mk 1 [wrA (.var 0) (fieldKey 1) [.field] [.var 0], wr 1 (.var 0)] []) == "LL"
 #guard after (mk 1 [wr 1 (.var 0), wrA (.var 0) (fieldKey 1) [.field] [.var 0]] []) == "LL"
@@ -87,7 +89,7 @@ private def noWitness : String → List Fr → Unit → Option (List Fr × Unit)
 private def run (c : Circuit) (inputs : List Nat) : String :=
   match Exec.run Crypto.prims (oracles merkleHooks (Exec.liftWitness noWitness)) c (inputs.map Fr.ofNat) () σ₀ with
   | none => "fails"
-  | some r => reprStr (r.outputs.map (·.val), r.priv.map (·.val), r.ledger.state, r.ledger.context, r.ledger.effects)
+  | some r => reprStr (r.outputs.map (·.val), r.priv.map (·.val), r.ledger.state, r.ledger.context, r.ledger.effects, r.ledger.ckpts)
 
 private def same (c : Circuit) (inputs : List Nat) : Bool := run c inputs == run c.ledgerDeadStore inputs
 
@@ -105,5 +107,10 @@ private def c2 := mk 1 [wrA one (fieldKey 3) [.field] [.var 0], wrA one (fieldKe
 private def c3 := mk 1 [wr 9 (.var 0), wr 9 (.var 0)] []
 #guard run c3 [1] == "fails"
 #guard same c3 [1]
+-- a checkpoint between two writes of a field: the log holds the first write's value, so the
+-- circuit without it is another run (the same contract state at the end, another log)
+private def c4 := mk 1 [wr 1 (.var 0), .ledger one [] [.ckpt], wr 1 (.const 8)] []
+#guard same c4 [5]
+#guard run c4 [5] != run (mk 1 [.ledger one [] [.ckpt], wr 1 (.const 8)] []) [5]
 
 end Examples.OptLedgerDeadStore

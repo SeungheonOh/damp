@@ -160,6 +160,22 @@ def constPrefix : Nat → List (Aligned Expr) → List AV
       | some kv => kv :: constPrefix n ks
       | none => []
 
+/-! ### Checkpoints
+
+A `ckpt` is where Midnight may cut the call's transcript into its guaranteed
+and its fallible part; the VM model records the stack at every `ckpt`
+(`VmState.ckpts`, `Damp/Ledger/Vm.lean`) and the checkpoint log is part of the
+ledger state `Pass.SoundLedger` compares. A pass that moves, drops or
+duplicates an instruction that changes the contract state or the effects must
+therefore keep it on its side of every checkpoint. The passes that reorder or
+drop whole programs ask that those programs contain no `ckpt` at all. -/
+
+/-- No `ckpt` among a program's instructions, reachable or not. -/
+def noCkpt (ops : List (Op Expr)) : Bool :=
+  ops.all fun
+    | .ckpt => false
+    | _ => true
+
 /-! ### Witness barriers
 
 What a witness may do to the ledger state is decided by its name

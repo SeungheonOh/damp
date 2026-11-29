@@ -1,0 +1,18 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Point<Jubjub>"],
+ "instructions":
+ [{"output": "%t.2", "op": "jubjub_scalar_from_native", "native": "%s.1"},
+  {"scalar": "%t.2", "output": "%r.3", "op": "ec_mul", "a": "%a.0"},
+  {"outputs": ["%t.4", "%t.5"], "op": "encode", "input": "%r.3"},
+  {"op": "impact",
+   "inputs": ["0x10", "0x01", "0x01", "0x01", "0x00"],
+   "guard": "0x01"},
+  {"op": "impact",
+   "inputs": ["0x11", "0x01", "0x02", "-0x02", "-0x02", "%t.4", "%t.5"],
+   "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x91"], "guard": "0x01"},
+  {"vals": ["%r.3"], "op": "output"}],
+ "inputs":
+ [{"type": "Point<Jubjub>", "name": "%a.0"},
+  {"type": "Scalar<BLS12-381>", "name": "%s.1"}],
+ "do_communications_commitment": true}

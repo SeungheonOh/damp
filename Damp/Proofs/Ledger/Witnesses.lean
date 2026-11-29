@@ -144,11 +144,12 @@ open Damp.Zkir (Prims)
 variable {ω : Type}
 
 /-- The ledger states before and after `createZswapOutput`: the same contract
-    state and effects, and call contexts agreeing everywhere but at slot `k`. -/
+    state and effects, call contexts agreeing everywhere but at slot `k`, and
+    the same checkpoint log. -/
 def CtxStep (k : Nat) (l l' : LedgerState) : Prop :=
-  l'.state = l.state ∧ l'.effects = l.effects ∧ CtxAgreeExcept k l.context l'.context
+  l'.state = l.state ∧ l'.effects = l.effects ∧ CtxAgreeExcept k l.context l'.context ∧ l'.ckpts = l.ckpts
 
-theorem CtxStep.refl (k : Nat) (l : LedgerState) : CtxStep k l l := ⟨rfl, rfl, Or.inl rfl⟩
+theorem CtxStep.refl (k : Nat) (l : LedgerState) : CtxStep k l l := ⟨rfl, rfl, Or.inl rfl, rfl⟩
 
 theorem CtxSlotWriter.step {k : Nat} {W : WitnessOracle ω LedgerState} {n : String} (h : CtxSlotWriter k W n) :
     ∀ args x l r x' l', W n args x l = some (r, x', l') → CtxStep k l l' := by
@@ -161,7 +162,7 @@ theorem CtxSlotWriter.step {k : Nat} {W : WitnessOracle ω LedgerState} {n : Str
     obtain ⟨r0, x0, c⟩ := y
     simp only [hgx, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hw
     obtain ⟨-, -, rfl⟩ := hw
-    exact ⟨rfl, rfl, hk _ _ _ _ _ _ hgx⟩
+    exact ⟨rfl, rfl, hk _ _ _ _ _ _ hgx, rfl⟩
 
 /-- **`createZswapOutput` changes at most call-context slot `k`** of the executor's ledger state,
     asked by a plain or a typed statement. -/
@@ -211,7 +212,8 @@ theorem WitnessesOK.ctxOnly {W : WitnessOracle ω LedgerState} (h : WitnessesOK 
   | user => exact absurd hc hn
 
 theorem CtxOnly.step {W : WitnessOracle ω LedgerState} {n : String} (h : CtxOnly W n) :
-    ∀ args x l r x' l', W n args x l = some (r, x', l') → l'.state = l.state ∧ l'.effects = l.effects := by
+    ∀ args x l r x' l', W n args x l = some (r, x', l') →
+      l'.state = l.state ∧ l'.effects = l.effects ∧ l'.ckpts = l.ckpts := by
   intro args x l r x' l' hw
   obtain ⟨g, hg⟩ := h
   rw [hg] at hw
@@ -221,7 +223,7 @@ theorem CtxOnly.step {W : WitnessOracle ω LedgerState} {n : String} (h : CtxOnl
     obtain ⟨r0, x0, c⟩ := y
     simp only [hgx, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hw
     obtain ⟨-, -, rfl⟩ := hw
-    exact ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl⟩
 
 theorem CtxStep.wf {k : Nat} {l l' : LedgerState} (h : CtxStep k l l') (hw : l.WF) : l'.WF := by
   unfold LedgerState.WF at *; rw [h.2.1]; exact hw

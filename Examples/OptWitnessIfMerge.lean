@@ -125,8 +125,9 @@ private def witZeroOutDiffCircuit : Circuit :=
     , .witness (.var 3) "effect_w" [.var 2] [] (.tuple []) ] => true
   | _ => false
 
-/- In ledger mode, an isolated witness (`ownPublicKey`) commutes past an active `.ledger` op,
-   while `witnessIfMerge` leaves them separate. -/
+/- An isolated witness (`ownPublicKey`) does not commute past an active `.ledger` op, in
+   either mode: the ledger op may fail, and the merged call would then have asked the
+   witness first where the original, with `b` = 0, does not. -/
 private def witLedgerIsoCircuit : Circuit :=
   mkC "witLedgerIso"
     [{ name := "b", var := 0, range := some .bool },
@@ -140,16 +141,7 @@ private def witLedgerIsoCircuit : Circuit :=
     [ .var 4 ]
 
 #guard witLedgerIsoCircuit.witnessIfMerge.body.size == 5
-#guard match witLedgerIsoCircuit.witnessIfMergeLedger.body.toList with
-  | [ .constrain (.var 0) .bool
-    , .bind 3 "nb" _
-    , .witness (.const 1) "ownPublicKey" [.select (.var 0) (.var 1) (.var 2), .const 7] [(8, none), (9, none)] _
-    , .bind 4 _ _
-    , .bind 5 _ _
-    , .bind 6 _ _
-    , .bind 7 _ _
-    , .ledger (.const 1) [] [.addi (.var 1)] ] => true
-  | _ => false
+#guard witLedgerIsoCircuit.witnessIfMergeLedger.body.size == 5
 #guard witLedgerIsoCircuit.witnessIfMergeLedger.checkLedger.toBool
 
 /- Zero-output complementary witnesses right-commute when the second partner follows an

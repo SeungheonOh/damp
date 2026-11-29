@@ -1352,28 +1352,8 @@ theorem backwardCheckGo_exec (p : Prims) :
             | some st1 =>
                 rw [← defs_after_witness_drop D g' g name args outs hint rest]
                 exact backwardCheckGo_exec p _ rest st1 (Defs.valid_after (exec_stepOK p) hD hs)
-          split
-          · next hc =>
-            simp only [canStrengthenGuard, Bool.and_eq_true, Bool.or_eq_true] at hc
-            rw [htail (.const 1)]
-            rcases hc.2 with ⟨hd1, hl1⟩ | hm
-            · have hws := witness_strengthen_exec p (disjoint_map_fst_to_any g _ hd1) hl1
-                (name := name) (args := args) (hint := hint) (st := st)
-              simp only [Option.bind_eq_bind] at hws
-              rw [hws]
-              simpa only [Option.bind_eq_bind] using witness_dropRanges_exec p g name args outs hint rest st
-            · cases htgt : guardEqTarget? D g with
-              | none => simp [htgt] at hm
-              | some p0 =>
-                  rw [htgt] at hm
-                  simp only [Bool.and_eq_true] at hm
-                  have hws := witness_strengthen_eq_exec p hD htgt hm.1 hm.2
-                    (name := name) (args := args) (outs := dropWitnessRanges rest outs) (hint := hint) (st := st)
-                  simp only [Option.bind_eq_bind] at hws
-                  rw [hws]
-                  simpa only [Option.bind_eq_bind] using witness_dropRanges_exec p g name args outs hint rest st
-          · rw [htail g]
-            simpa only [Option.bind_eq_bind] using witness_dropRanges_exec p g name args outs hint rest st
+          rw [htail g]
+          simpa only [Option.bind_eq_bind] using witness_dropRanges_exec p g name args outs hint rest st
       | constrain e r =>
           cases e with
           | var v =>
@@ -1451,28 +1431,8 @@ theorem backwardCheckGo_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ
             | some st1 =>
                 rw [← defs_after_witness_drop D g' g name args outs hint rest]
                 exact backwardCheckGo_steps p O _ rest st1 (Defs.valid_after (step_stepOK p O) hD hs)
-          split
-          · next hc =>
-            simp only [canStrengthenGuard, Bool.and_eq_true, Bool.or_eq_true] at hc
-            rw [htail (.const 1)]
-            rcases hc.2 with ⟨hd1, hl1⟩ | hm
-            · have hws := witness_strengthen_steps p O (disjoint_map_fst_to_any g _ hd1) hl1
-                (name := name) (args := args) (hint := hint) (st := st)
-              simp only [Option.bind_eq_bind] at hws
-              rw [hws]
-              simpa only [Option.bind_eq_bind] using witness_dropRanges_steps p O g name args outs hint rest st
-            · cases htgt : guardEqTarget? D g with
-              | none => simp [htgt] at hm
-              | some p0 =>
-                  rw [htgt] at hm
-                  simp only [Bool.and_eq_true] at hm
-                  have hws := witness_strengthen_eq_steps p O hD htgt hm.1 hm.2
-                    (name := name) (args := args) (outs := dropWitnessRanges rest outs) (hint := hint) (st := st)
-                  simp only [Option.bind_eq_bind] at hws
-                  rw [hws]
-                  simpa only [Option.bind_eq_bind] using witness_dropRanges_steps p O g name args outs hint rest st
-          · rw [htail g]
-            simpa only [Option.bind_eq_bind] using witness_dropRanges_steps p O g name args outs hint rest st
+          rw [htail g]
+          simpa only [Option.bind_eq_bind] using witness_dropRanges_steps p O g name args outs hint rest st
       | constrain e r =>
           cases e with
           | var v =>
@@ -1528,10 +1488,9 @@ theorem backwardCheckGo_ledgerProblem : ∀ (D : Defs) (l : List Stmt),
             · exact ih t ht
       | witness _ _ _ _ _ =>
           simp only [backwardCheckGo] at ht
-          split at ht <;>
-          · rcases List.mem_cons.mp ht with rfl | ht
-            · rfl
-            · exact ih t ht
+          rcases List.mem_cons.mp ht with rfl | ht
+          · rfl
+          · exact ih t ht
       | _ =>
           rcases List.mem_cons.mp ht with rfl | ht
           · exact hs

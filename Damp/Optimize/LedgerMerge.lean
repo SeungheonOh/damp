@@ -56,6 +56,12 @@ claims of slots 0 to 2 (a 32-byte hash mapped to null) and the mints of slots
 4 and 5 (a 32-byte hash mapped to a `u64` cell); a `TokenType` key (slots 6 to
 8) is in its slot's form only for some values, and is not followed.
 
+Checkpoints: the merged program runs the instructions of both statements in
+their order, `ckpt`s included, and nothing but statements that are not ledger
+statements lies between the two, so every `ckpt` sees the stack it saw before
+(the VM's checkpoint log of the merged request is that of the first followed
+by that of the second, part of `ledgerOracle_merge`).
+
 Not a `Pass.Sound` pass: the circuit sends fewer requests, so its public
 transcript (grouping of instructions into requests) and gas differ. It is
 `Pass.SoundLedger` (`Damp/Proofs/Optimize/LedgerMerge.lean`).

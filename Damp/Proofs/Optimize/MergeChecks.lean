@@ -488,4 +488,71 @@ theorem mergeGo_ledgerProblem : ∀ (n : Nat) (D : Defs) (L : List Stmt), (∀ s
         · exact h _ (by simp)
         · exact mergeGo_ledgerProblem n _ rest (fun y hy => h y (by simp [hy])) x hx
 
+/-! ## Messages -/
+
+/-- Every statement `mergeGo` returns was in its input, or merges two
+    statements of its input. -/
+theorem mergeGo_mem : ∀ (n : Nat) (D : Defs) (L : List Stmt), ∀ x ∈ mergeGo n D L,
+    x ∈ L ∨ ∃ D' s t, s ∈ L ∧ t ∈ L ∧ mergePair D' s t = some x
+  | 0, _, _, x, hx => Or.inl hx
+  | _ + 1, _, [], x, hx => by simp [mergeGo] at hx
+  | n + 1, D, s :: rest, x, hx => by
+      have sub : ∀ {y : Stmt} {l : List Stmt}, (∀ z ∈ l, z ∈ rest) →
+          (y ∈ l ∨ ∃ D' s t, s ∈ l ∧ t ∈ l ∧ mergePair D' s t = some y) →
+          (y ∈ s :: rest ∨ ∃ D' s' t, s' ∈ s :: rest ∧ t ∈ s :: rest ∧ mergePair D' s' t = some y) := by
+        intro y l hl h
+        rcases h with h | ⟨D', a, b, ha, hb, hm⟩
+        · exact Or.inl (List.mem_cons_of_mem _ (hl y h))
+        · exact Or.inr ⟨D', a, b, List.mem_cons_of_mem _ (hl a ha), List.mem_cons_of_mem _ (hl b hb), hm⟩
+      simp only [mergeGo] at hx
+      split at hx
+      · split at hx
+        · rename_i m rest' hf
+          obtain ⟨pre, t, post, rfl, rfl, hm, _⟩ := findPartner_spec D s [] rest m rest' hf
+          rcases List.mem_cons.mp hx with rfl | hx
+          · exact Or.inr ⟨D, s, t, by simp, by simp, hm⟩
+          · exact sub (fun z hz => by
+                simp only [List.mem_append, List.mem_cons] at hz ⊢
+                rcases hz with hz | hz
+                · exact Or.inl hz
+                · exact Or.inr (Or.inr hz))
+              (mergeGo_mem n D (pre ++ post) x hx)
+        · rcases List.mem_cons.mp hx with rfl | hx
+          · exact Or.inl (by simp)
+          · exact sub (fun z hz => hz) (mergeGo_mem n D rest x hx)
+      · rcases List.mem_cons.mp hx with rfl | hx
+        · exact Or.inl (by simp)
+        · exact sub (fun z hz => hz) (mergeGo_mem n _ rest x hx)
+
+/-- A merged assertion carries the messages of the two it merges, joined. -/
+theorem mergePair_assert {D : Defs} {s t : Stmt} {e : Expr} {m : String}
+    (h : mergePair D s t = some (.assert e m)) :
+    ∃ e1 m1 e2 m2, s = .assert e1 m1 ∧ t = .assert e2 m2 ∧ m = joinMsg m1 m2 := by
+  unfold mergePair at h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq, Stmt.assert.injEq] at h
+      exact ⟨_, _, _, _, rfl, rfl, h.2.symm⟩
+    · simp at h
+  · split at h
+    · simp at h
+    · simp at h
+  · simp at h
+
+/-- The message of every assertion of the optimized body is the message of an
+    assertion of the original body, or the messages of two of them joined
+    (`joinMsg`, `"A | B"` in source order): a failed assertion of the merged
+    body names only checks of the original, and when it merges two, names
+    both. -/
+theorem Circuit.mergeChecks_msg (c : Circuit) {e : Expr} {m : String}
+    (h : Stmt.assert e m ∈ c.mergeChecks.body.toList) :
+    (∃ e', Stmt.assert e' m ∈ c.body.toList) ∨
+      ∃ e1 m1 e2 m2, Stmt.assert e1 m1 ∈ c.body.toList ∧ Stmt.assert e2 m2 ∈ c.body.toList ∧
+        m = joinMsg m1 m2 := by
+  simp only [Circuit.mergeChecks, List.toList_toArray] at h
+  rcases mergeGo_mem _ _ _ _ h with h | ⟨D', s, t, hs, ht, hm⟩
+  · exact Or.inl ⟨e, h⟩
+  · obtain ⟨e1, m1, e2, m2, rfl, rfl, rfl⟩ := mergePair_assert hm
+    exact Or.inr ⟨e1, m1, e2, m2, hs, ht, rfl⟩
+
 end Damp.IR

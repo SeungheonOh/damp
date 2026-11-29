@@ -7,7 +7,9 @@ Given two complementary guarded witness calls
   `s₁ = .witness g₁ name args₁ outs₁ sh`
   `s₂ = .witness g₂ name args₂ outs₂ sh`
 separated only by statements `mid` past which `s₂` can safely commute (local statements,
-or witness/ledger statements whose guard resolves to `g₁`), with:
+or witness/ledger statements whose guard resolves to `g₁`; to move `s₂` left, every
+statement of `mid` must also certainly succeed where `g₁` is 0, `midSafe`, so that a
+call failing in `mid` is never made to ask the witness), with:
 * `!outs₁.isEmpty`, `outs₁.map Prod.snd == outs₂.map Prod.snd`, distinct non-overlapping
   output variables that both accept `0` on the inactive branch (`Range.holds 0`);
 * `Bounds.isBit f g₁ && Bounds.totalB f g₁`, `D.isNot g₂ g₁ || D.isNot g₁ g₂`;
@@ -70,7 +72,8 @@ def guardImplies (D : Defs) (wg g₁ : Expr) : Bool :=
 /-- Check that `s₂ = .witness g₂ ...` may commute left past statement `u`
     under defs `D` (where `g₁` has its original value). When `ledgerMode = true`,
     isolated witnesses (`ownPublicKey`, `createZswapInput`, `call:*`) may also
-    commute left past `.ledger` statements. The typed statements that ask no oracle
+    commute left past `.ledger` statements (moving the second call left also needs
+    `midSafe`, which no such statement passes; moving the first right does not). The typed statements that ask no oracle
     (`bindVal`, `constrainEq`, `unpack`) are local statements like `bind`; nothing
     moves past a typed witness or ledger statement. -/
 def canCommutePastWith (ledgerMode : Bool) (D : Defs) (g₁ : Expr) (u s₂ : Stmt) : Bool :=
@@ -97,6 +100,36 @@ def midCommutableWith (ledgerMode : Bool) (D : Defs) (g₁ : Expr) (s₂ : Stmt)
 
 /-- Non-ledger-mode specialization (`--O3` compatibility). -/
 abbrev midCommutable := midCommutableWith false
+
+/-- Every statement of `mid` certainly succeeds when `g₁` is 0, given the defs
+    `D` and bounds `f` before it: a binding of an expression that cannot fail,
+    an assertion of the constant 1, a check under a guard that is 0 when `g₁`
+    is (`guardImplies`) on operands that cannot fail, a witness under such a
+    guard whose results accept 0, a ledger statement under such a guard whose
+    operands cannot fail (not run, it reads zeros), or a ledger statement with
+    nothing to run whose guard cannot fail. The second call only moves left past such
+    statements. Where `g₁` is 1 the merged call asks the first call's question
+    at the first call's place, as the original does; where `g₁` is 0 it asks
+    the second call's question earlier, before `mid`, and past a statement
+    that could then fail it would ask, in a call that fails, a question the
+    original never asks. -/
+def midSafe (D : Defs) (g₁ : Expr) : Bounds.UB → List Stmt → Bool
+  | _, [] => true
+  | f, u :: rest =>
+      (match u with
+        | .bind _ _ e => Bounds.totalB f e
+        | .assert (.const 1) _ => true
+        | .assert (.select g c (.const 1)) _ =>
+            guardImplies D g g₁ && Bounds.totalB f g && Bounds.totalB f c
+        | .constrain (.select g x (.const 0)) r =>
+            guardImplies D g g₁ && r.holds 0 && Bounds.totalB f g && Bounds.totalB f x
+        | .witness wg _ _ outs _ =>
+            guardImplies D wg g₁ && Bounds.totalB f wg && outs.all (fun o => o.2.all (·.holds 0))
+        | .ledger g [] [] => Bounds.totalB f g
+        | .ledger g _ ops =>
+            guardImplies D g g₁ && Bounds.totalB f g &&
+              (ops.flatMap (·.encode Expr.const)).all (Bounds.totalB f)
+        | _ => false) && midSafe (D.after u) g₁ (Bounds.stmt f u).2 rest
 
 /-- Attempt to merge `s₁ = .witness g₁ name₁ args₁ outs₁ sh₁` and
     `s₂ = .witness g₂ name₂ args₂ outs₂ sh₂` using fresh vars starting at `nextVar`. -/
@@ -150,7 +183,8 @@ def findPartnerWith (ledgerMode : Bool) (D₀ D₁ : Defs) (f₀ : Bounds.UB) (n
           if name₁ == name₂ then
             let mid := revMid.reverse
             let leftOpt :=
-              if midCommutableWith ledgerMode D₁ g₁ t mid then
+              if midCommutableWith ledgerMode D₁ g₁ t mid &&
+                  midSafe D₁ g₁ (Bounds.stmt f₀ (.witness g₁ name₁ args₁ outs₁ sh₁)).2 mid then
                 (tryMergeWitnesses D₁ f₀ nextVar g₁ name₁ args₁ outs₁ sh₁ g₂ name₂ args₂ outs₂ sh₂).map
                   fun (block, k) => (false, block, k, mid, ts)
               else none

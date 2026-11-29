@@ -94,7 +94,7 @@ private theorem rop_exec_idx_value (H : Hooks) (c : Bool) (ps : List AV) (s : Vm
       rw [rop_idx_value_refine _ (fun _ _ => rfl) ps [] []]
       simp only [List.nil_append]
       cases idxWalk c false (ps.map fun v => { val := .cell v, strong := false, key := none })
-          { stack := es, cache := s.cache, reads := s.reads } curr <;> simp [Option.map]
+          { stack := es, cache := s.cache, reads := s.reads, ckpts := s.ckpts } curr <;> simp [Option.map]
 
 private theorem runR_idx_fuse (H : Hooks) (c : Bool) (ps1 ps2 : List AV) (rest : List ROp) (s : VmState) :
     runR H (ROp.idx c false (ps1.map Key.value) :: ROp.idx c false (ps2.map Key.value) :: rest) s =

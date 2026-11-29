@@ -112,7 +112,7 @@ private def noWitness : String → List Fr → Unit → Option (List Fr × Unit)
 private def run (c : Circuit) (inputs : List Nat) : String :=
   match Exec.run Crypto.prims (oracles merkleHooks (Exec.liftWitness noWitness)) c (inputs.map Fr.ofNat) () σ₀ with
   | none => "fails"
-  | some r => reprStr (r.outputs.map (·.val), r.priv.map (·.val), r.ledger.state, r.ledger.context, r.ledger.effects)
+  | some r => reprStr (r.outputs.map (·.val), r.priv.map (·.val), r.ledger.state, r.ledger.context, r.ledger.effects, r.ledger.ckpts)
 
 private def same (c : Circuit) (inputs : List Nat) : Bool := run c inputs == run c.ledgerReuse inputs
 
@@ -122,6 +122,30 @@ private def c1 := mk 1 [rd one 1 10, wr one 2 (.add (.var 10) (.var 0)), rd one 
 #guard after c1 == "LLBBLBB"
 #guard same c1 [5]
 #guard run c1 [5] != "fails"
+-- a checkpoint between a write and a read of the field: the read stays. Its `popeq` is the only
+-- thing in the part after the checkpoint that checks the field still holds what was written, so
+-- no fact is carried across a statement with a `ckpt` (`keepsFactExt`). The executor's model does
+-- not see where a read stands (answering it would leave the same run, checkpoint log included),
+-- so these checks, not a theorem, are what holds the rule
+private def ck : Stmt := .ledger one [] [.ckpt]
+private def cK := mk 1 [wr one 1 (.var 0), ck, rd one 1 10, wr one 2 (.var 10)] [.var 10]
+#guard after cK == "LLLL"
+#guard same cK [5]
+#guard run cK [5] != "fails"
+-- nor a repeated read, nor a read of the call context (which no request changes)
+#guard after (mk 0 [rd one 1 10, ck, rd one 1 11] [.var 10, .var 11]) == "LLL"
+#guard after (mk 1 [ctx 10, ck, ctx 12] [.var 12]) == "LLL"
+-- a `ckpt` inside a longer program (after `ledgerMerge`) is the same barrier
+#guard after (mk 1 [rd one 1 10, .ledger one [] [.push false (key 2), .push true ⟨[.field], [.var 0]⟩, .ins false 1,
+  .ckpt], rd one 1 11] [.var 10, .var 11]) == "LLL"
+-- within one part the reads are answered as before, on either side of the checkpoint
+private def cK2 := mk 1 [wr one 1 (.var 0), rd one 1 10, ck, rd one 1 11, rd one 1 12, wr one 2 (.var 12), rd one 2 13]
+  [.var 10, .var 11, .var 12, .var 13]
+#guard after cK2 == "LBLLBLB"
+#guard same cK2 [5]
+-- the extended pass has the same barrier
+#guard shape cK.ledgerReuseMax == "LLLL"
+#guard shape cK2.ledgerReuseMax == "LBLLBLB"
 -- a guard off: the reads are zeros, on both sides
 private def c2 := mk 1 [rd (.var 0) 1 10, rd (.var 0) 1 11, wr (.var 0) 2 (.var 11), rd (.var 0) 2 12]
   [.var 10, .var 11, .var 12]

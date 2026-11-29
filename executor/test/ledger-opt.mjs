@@ -16,6 +16,12 @@
 //   3. the private transcript is identical (the public transcript is NOT compared: the passes send
 //      fewer or differently grouped ledger programs, which is the point),
 //   4. Midnight's ZKIR checker accepts each build's proof data against its own circuit.
+//   5. checkpoints: for the contract with `Kernel.checkpoint`s (`lo_ckpt`, built by test/ledger-opt.sh
+//      at all seven configurations under `ckpt/`), every call is made at every level and its public
+//      transcript is cut at each `ckpt`; the transcript up to each cut is replayed through the runtime
+//      from the state the call started in, and the contract state and the effects there must be the
+//      same at every level, as must the number of checkpoints, the result and the final state. That
+//      is what Midnight's guaranteed part leaves when it cuts the transaction at that checkpoint.
 // It also reports the gas the runtime charged each build (`gasCost` of the call): o2 -> lo summed
 // over the calls of the circuits the passes changed, and nm -> lo over those `ledgerMerge` changed
 // (whose ledger statements differ between nm and lo).
@@ -272,6 +278,10 @@ const calls = [
   ['lo_witness', 'deadIn', [qcoin(16, red, 3n, 4n)], true],
   ['lo_witness', 'deadstore', [], true],
 
+  // Checkpoints (test/ledger-opt.sh builds lo_ckpt): the calls of `ckptCalls` below, here compared
+  // between o2, nm and lo like every other call.
+  ...ckptCalls().map(([circuit, args]) => ['lo_ckpt', circuit, args, true]),
+
   ['zkir_generation', 'increment', [], true],
   ['zkir_generation', 'test1', [range(10, (i) => BigInt(250 - 7 * i))], true],
   ['zkir_generation', 'test1', [[...range(9), 256n]], false],
@@ -279,6 +289,24 @@ const calls = [
 ];
 
 const constructorArgs = { tiny: [5n], test01: [5n], coracle: [], threading: [], gas_cost: [], pm_19287: [] };
+
+// The calls of the checkpoint contract: every circuit, the conditional checkpoint both ways.
+function ckptCalls() {
+  return [
+    ['claim', [bytes(32, 3, 4)]],
+    ['late', [bytes(32, 5, 6)]],
+    ['twice', []],
+    ['readback', []],
+    ['within', [9n]],
+    ['stamp', [1000n]],
+    ['three', [bytes(32, 7, 8), bytes(32, 9, 1)]],
+    ['self', [6n]],
+    ['maybe', [true, bytes(32, 11, 2), bytes(32, 13, 3)]],
+    ['maybe', [false, bytes(32, 12, 2), bytes(32, 14, 3)]],
+    ['claim', [bytes(32, 3, 5)]],
+    ['twice', []],
+  ];
+}
 
 const exists = async (p) => { try { await fs.access(p); return true; } catch { return false; } };
 const LEVELS = ['o2', ...((await exists(path.join(root, 'nm'))) ? ['nm'] : []), 'lo'];
@@ -451,5 +479,59 @@ if (LEVELS.includes('nm')) {
   console.log('gas over those calls (nm -> lo):');
   for (const f of FIELDS) console.log(`  ${f}: ${mgas.nm[f]} -> ${mgas.lo[f]} (saved ${mgas.nm[f] - mgas.lo[f]})`);
 }
+// ------------------------------------------------------------------------------- checkpoints
+// Every level of the build, on the contract with checkpoints: what the call has done at each `ckpt`.
+const CK_LEVELS = ['noopt', 'default', 'o2', 'o3', 'defaultlo', 'o2lo', 'o3lo'];
+if (await exists(path.join(root, 'ckpt', 'noopt', 'lo_ckpt', 'contract.json'))) {
+  const impl = {};
+  for (const level of CK_LEVELS) {
+    const dir = path.join(root, 'ckpt', level, 'lo_ckpt');
+    const spec = JSON.parse(await fs.readFile(path.join(dir, 'contract.json'), 'utf-8'));
+    impl[level] = { contract: makeContract(spec, witnesses), spec, dir };
+    impl[level].init = await impl[level].contract.initialState(rt.createConstructorContext({}, COIN_PK));
+  }
+  const isCkpt = (op) => op === 'ckpt' || (typeof op === 'object' && op !== null && 'ckpt' in op);
+  // The transcript as a program to run again: the `popeq`s without the values they read.
+  const gather = (op) => (typeof op === 'object' && op !== null && 'popeq' in op ? { popeq: { ...op.popeq, result: undefined } } : op);
+  let cuts = 0;
+  for (const [circuit, args] of ckptCalls()) {
+    const label = `lo_ckpt.${circuit}(${args.map((a) => toJson(a, 0)).join(', ')})`.replaceAll('"', '').slice(0, 90);
+    const seen = {};
+    for (const level of CK_LEVELS) {
+      const im = impl[level];
+      const before = circuitContext(circuit, im);                 // the state the call starts in, kept for the replays
+      const run = await attempt(() => im.contract.circuits[circuit](circuitContext(circuit, im), ...args));
+      if (run.error) { seen[level] = { error: run.error }; continue; }
+      const prog = run.value.proofData.publicTranscript;
+      const at = [];
+      prog.forEach((op, i) => { if (isCkpt(op)) at.push(i); });
+      const snaps = [];
+      for (const i of at) {
+        const r = await attempt(() => before.callContext.currentQueryContext.query(prog.slice(0, i + 1).map(gather), before.costModel));
+        snaps.push(r.error ? `replay failed: ${r.error}` : `${encodeState(r.value.context.state)} ${toJson(r.value.context.effects, 0)}`);
+      }
+      im.state = stateAfter(run.value);
+      seen[level] = { result: toJson(run.value.result, 0), state: encodeState(im.state), snaps,
+        ops: prog.map((op) => (typeof op === 'string' ? op : Object.keys(op)[0])) };
+    }
+    const ref = seen.noopt;
+    report(!ref.error, `${label}: succeeds at --no-opt`, ref.error ?? '');
+    if (ref.error) continue;
+    cuts += ref.snaps.length;
+    for (const level of CK_LEVELS.slice(1)) {
+      const s = seen[level];
+      report(!s.error, `${label}: succeeds (${level})`, s.error ?? '');
+      if (s.error) continue;
+      report(s.result === ref.result, `${label}: same result (${level})`);
+      report(s.state === ref.state, `${label}: same final ledger state (${level})`);
+      report(s.snaps.length === ref.snaps.length, `${label}: same number of checkpoints (${level})`, `${ref.snaps.length} -> ${s.snaps.length}`);
+      ref.snaps.forEach((snap, k) => report(!snap.startsWith('replay failed') && s.snaps[k] === snap,
+        `${label}: same state and effects at checkpoint ${k + 1} (${level})`,
+        `transcript: ${s.ops.join(' ').slice(0, 160)}`));
+    }
+  }
+  console.log(`checkpoints: ${ckptCalls().length} calls at ${CK_LEVELS.length} levels, ${cuts} checkpoints passed at --no-opt`);
+}
+
 console.log(failures === 0 ? `ledger-opt: ${checks} checks passed` : `ledger-opt: ${failures} of ${checks} checks FAILED`);
 process.exit(failures === 0 ? 0 : 1);

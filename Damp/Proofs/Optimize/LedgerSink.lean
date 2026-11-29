@@ -1695,9 +1695,9 @@ private theorem stepEffOp_runR (H : Hooks) (p : Prims) (env : Env) {S l₁ l₂ 
                                       have hv2 := cache_visit_effKey hc2 (hck2.push kv)
                                       have hs1c : ({ s₁ with cache := s₁.cache } : VmState) = s₁ := by cases s₁; rfl
                                       have hs2c : ({ s₂ with cache := s₂.cache } : VmState) = s₂ := by cases s₂; rfl
-                                      have hs1_eq : ({ stack := s₁.stack, cache := s₁.cache, reads := s₁.reads } : VmState) = s₁ := by
+                                      have hs1_eq : ({ stack := s₁.stack, cache := s₁.cache, reads := s₁.reads, ckpts := s₁.ckpts } : VmState) = s₁ := by
                                         cases s₁; rfl
-                                      have hs2_eq : ({ stack := s₂.stack, cache := s₂.cache, reads := s₂.reads } : VmState) = s₂ := by
+                                      have hs2_eq : ({ stack := s₂.stack, cache := s₂.cache, reads := s₂.reads, ckpts := s₂.ckpts } : VmState) = s₂ := by
                                         cases s₂; rfl
                                       have hreq1 : ¬(s₁.stack.length < (ROp.idx c true [Key.value kv]).stackReq) := by
                                         simp [ROp.stackReq, hs1]
@@ -1777,9 +1777,9 @@ private theorem stepEffOp_runR (H : Hooks) (p : Prims) (env : Env) {S l₁ l₂ 
                             simp only [ROp.stackReq]; rw [hnflt' _ (fun _ => rfl)]; simp
                           have hreq2 : ¬((e2 :: t2).length < (ROp.idx c false (kvs.map Key.value)).stackReq) := by
                             simp only [ROp.stackReq]; rw [hnflt' _ (fun _ => rfl)]; simp
-                          have hs1_eq : ({ stack := e1 :: t1, cache := s₁.cache, reads := s₁.reads } : VmState) = s₁ := by
+                          have hs1_eq : ({ stack := e1 :: t1, cache := s₁.cache, reads := s₁.reads, ckpts := s₁.ckpts } : VmState) = s₁ := by
                             cases s₁; simp at hs1; subst hs1; rfl
-                          have hs2_eq : ({ stack := e2 :: t2, cache := s₂.cache, reads := s₂.reads } : VmState) = s₂ := by
+                          have hs2_eq : ({ stack := e2 :: t2, cache := s₂.cache, reads := s₂.reads, ckpts := s₂.ckpts } : VmState) = s₂ := by
                             cases s₂; simp at hs2; subst hs2; rfl
                           have hpop1 : s₁.pop = some (e1, { s₁ with stack := t1 }) := by
                             cases s₁; simp at hs1; subst hs1; rfl
@@ -1868,8 +1868,8 @@ private theorem stepEffOp_runR (H : Hooks) (p : Prims) (env : Env) {S l₁ l₂ 
                           have hreq2 : ¬(t2.length + 1 + 1 < (ROp.idx true false [Key.stack]).stackReq) := by
                             simp [ROp.stackReq]
                           have hkeys : KeysRel [e11] [e21] := KeysRel.cons hek1 KeysRel.nil
-                          have hst1_eq : ({ stack := List.drop (0 + 1) (e11 :: e12 :: t1), cache := s₁.cache, reads := s₁.reads } : VmState) = { s₁ with stack := (e11 :: e12 :: t1).drop 1 } := rfl
-                          have hst2_eq : ({ stack := List.drop (0 + 1) (e21 :: e22 :: t2), cache := s₂.cache, reads := s₂.reads } : VmState) = { s₂ with stack := (e21 :: e22 :: t2).drop 1 } := rfl
+                          have hst1_eq : ({ stack := List.drop (0 + 1) (e11 :: e12 :: t1), cache := s₁.cache, reads := s₁.reads, ckpts := s₁.ckpts } : VmState) = { s₁ with stack := (e11 :: e12 :: t1).drop 1 } := rfl
+                          have hst2_eq : ({ stack := List.drop (0 + 1) (e21 :: e22 :: t2), cache := s₂.cache, reads := s₂.reads, ckpts := s₂.ckpts } : VmState) = { s₂ with stack := (e21 :: e22 :: t2).drop 1 } := rfl
                           have hdrop1 : ({ s₁ with stack := (e11 :: e12 :: t1).drop 1 } : VmState).pop =
                               some (e12, { s₁ with stack := t1 }) := by
                             cases s₁; rfl
@@ -2291,8 +2291,19 @@ theorem effectsSlots_noPopeq {ops : List (Op Expr)} {S : List Nat}
       subst heq
       have : ops.any (fun | .popeq .. => true | _ => false) = true :=
         List.any_eq_true.mpr ⟨.popeq c a r, hmem, rfl⟩
-      exact absurd this hany
+      exact hany ((Bool.or_eq_true _ _).mpr (Or.inl this))
     exact ⟨hno, h⟩
+
+/-- An effects-only program has no `ckpt`. -/
+theorem effectsSlots_noCkpt {ops : List (Op Expr)} {S : List Nat}
+    (h : effectsSlots ops = some S) : noCkpt ops = true := by
+  simp only [effectsSlots] at h
+  split at h
+  · cases h
+  · next hany =>
+    cases hn : noCkpt ops with
+    | true => rfl
+    | false => exact absurd (by simp [hn]) hany
 
 private theorem op_mapM_not_popeq (p : Prims) (env : Env) {op : Op Expr} {fop : Op Fr}
     (hno : ∀ c a r, op ≠ .popeq c a r) (hm : op.mapM (Expr.eval p env) = some fop) :
@@ -2829,6 +2840,9 @@ theorem isEffectsOnly_ledgerOracle (H : Hooks) (p : Prims) (env : Env)
                             have hrds1 : s₁'.reads = [] := by
                               have hrds_eq := noPopeq_runR_reads H (noPopeq_toR p env hnoPop hreq htor) hr1
                               simpa [LedgerState.vm, VmState.init] using hrds_eq
+                            have hnck := noCkpt_toR (effectsSlots_noCkpt heff) hreq htor
+                            have hck1 : s₁'.ckpts = [] := runR_ckpts_eq H _ rops (Nat.le_refl _) hnck _ _ hr1
+                            have hck2 : s₂'.ckpts = [] := runR_ckpts_eq H _ rops (Nat.le_refl _) hnck _ _ hr2
                             cases hd : decodeEffects e2.val with
                             | none =>
                                 left
@@ -2837,8 +2851,9 @@ theorem isEffectsOnly_ledgerOracle (H : Hooks) (p : Prims) (env : Env)
                                 have hpeq : popeqAligns fops = [] := noPopeq_popeqAligns p env hnoPop hreq
                                 right
                                 refine ⟨eff', decodeEffects_idem hd, ?_, ?_⟩
-                                · simp [ledgerOracle, htor, query, hr1, hs1, hst1, hd, hpeq, readBack, hrds1]
-                                · simp [ledgerOracle, htor, query, hr2, hs2, hst2, ← hvaleq, hd, hpeq, ← hreads, hrds1, readBack]
+                                · simp [ledgerOracle, htor, query, hr1, hs1, hst1, hd, hpeq, readBack, hrds1, hck1]
+                                · simp [ledgerOracle, htor, query, hr2, hs2, hst2, ← hvaleq, hd, hpeq, ← hreads, hrds1,
+                                    readBack, hck2]
 
 /-! ## Non-effects VM framing (`isNonEffects`) -/
 
@@ -3137,11 +3152,7 @@ private theorem stepNonEffOp_rel {l₁ l₂ : LedgerState} (p : Prims) (H : Hook
   · have hreq2 : ¬(s₂.stack.length < rop.stackReq) := hlen_eq ▸ hreq
     cases op with
     | branch _ | jmp _ => simp [stepNonEffOp] at hstep
-    | ckpt =>
-        simp only [stepNonEffOp, Option.some.injEq] at hstep; subst hstep
-        simp only [Op.mapM, Option.pure_def, Option.some.injEq] at hm; subst hm
-        simp only [Op.toR, Option.some.injEq] at htor; subst htor
-        right; exact ⟨s₁, s₂, by simp [ROp.exec, hreq], by simp [ROp.exec, hreq2], hrel⟩
+    | ckpt => simp [stepNonEffOp] at hstep
     | swap n =>
         simp only [stepNonEffOp, swapNE, Option.bind_eq_bind] at hstep
         cases hk0 : stk[0]? with
@@ -4137,6 +4148,8 @@ theorem isNonEffects_ledgerOracle (H : Hooks) (p : Prims) (env : Env)
   rw [exec_request_eq_mapM_blank] at hreq
   obtain ⟨fops, hfops, rfl⟩ := Option.map_eq_some_iff.mp hreq
   have hmr : (fops.map Exec.blank).mapM Op.toR = fops.mapM Op.toR := mapM_toR_blank fops
+  simp only [isNonEffects, Bool.and_eq_true] at hne
+  obtain ⟨hnck, hne⟩ := hne
   cases htor : fops.mapM Op.toR with
   | none =>
       left; simp only [ledgerOracle, Option.bind_eq_bind, hmr, htor, Option.bind_none, and_self]
@@ -4146,6 +4159,10 @@ theorem isNonEffects_ledgerOracle (H : Hooks) (p : Prims) (env : Env)
         ⟨hn1, hn2⟩ | ⟨s₁', s₂', hr1, hr2, hrel⟩
       · left; simp only [ledgerOracle, query, Option.bind_eq_bind, hmr, htor, hn1, hn2, Option.bind_some, Option.bind_none, and_self]
       · rcases hrel with ⟨hstk, _, hreads⟩
+        -- the program has no `ckpt`: neither run records a checkpoint
+        have hnr := noCkpt_toR hnck hfops htor
+        have hck1 : s₁'.ckpts = [] := runR_ckpts_eq H _ rops (Nat.le_refl _) hnr _ _ hr1
+        have hck2 : s₂'.ckpts = [] := runR_ckpts_eq H _ rops (Nat.le_refl _) hnr _ _ hr2
         obtain ⟨hl1, hl2⟩ := StackNE.length hstk
         cases hs1 : s₁'.stack with
         | nil => simp [hs1] at hl1
@@ -4194,8 +4211,8 @@ theorem isNonEffects_ledgerOracle (H : Hooks) (p : Prims) (env : Env)
                             | some vals =>
                                 right
                                 refine ⟨vals, f1.val, ?_, ?_⟩
-                                · simp only [ledgerOracle, query, Option.bind_eq_bind, hmr, htor, hr1, hs1, hstr, ite_true, hd1, hrb, Option.bind_some, Option.pure_def]
-                                · simp only [ledgerOracle, query, Option.bind_eq_bind, hmr, htor, hr2, hs2, hstr, ite_true, hd2, ← hreads, hrb, Option.bind_some, Option.pure_def]
+                                · simp only [ledgerOracle, query, Option.bind_eq_bind, hmr, htor, hr1, hs1, hstr, ite_true, hd1, hrb, Option.bind_some, Option.pure_def, hck1, List.append_nil]
+                                · simp only [ledgerOracle, query, Option.bind_eq_bind, hmr, htor, hr2, hs2, hstr, ite_true, hd2, ← hreads, hrb, Option.bind_some, Option.pure_def, hck2, List.append_nil]
 
 /-! ## Witness footprint on effects and ledgerSink SoundLedger proof -/
 
@@ -4408,7 +4425,7 @@ private theorem step_ledger_witness_eff {ω : Type} (H : Hooks) (p : Prims)
     (s : Exec.State ω LedgerState) (hwf : s.ledger.WF) :
     Exec.steps p (oracles H w) [.ledger g [] ops, .witness wg name args outs hint] s =
       Exec.steps p (oracles H w) [.witness wg name args outs hint, .ledger g [] ops] s := by
-  rcases s with ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩
+  rcases s with ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩
   have hemL : (([]: List Var).isEmpty && ops.isEmpty) = false := by cases ops <;> simp_all
   have hnoPop := (effectsSlots_noPopeq heff).1
   have hg_congr : ∀ {s₂ : Exec.State ω LedgerState},
@@ -4436,10 +4453,10 @@ private theorem step_ledger_witness_eff {ω : Type} (H : Hooks) (p : Prims)
     simp only [List.all_eq_true, bne_iff_ne, ne_eq] at hops_outs ⊢
     intro q hq hqu; subst hqu; exact absurd hu (by simpa using hops_outs q hq)
   simp only [Exec.steps, Option.bind_eq_bind]
-  cases hbw : Exec.step p (oracles H w) ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩ (.witness wg name args outs hint) with
+  cases hbw : Exec.step p (oracles H w) ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩ (.witness wg name args outs hint) with
   | none =>
       simp only [Option.bind_none]
-      cases hl : Exec.step p (oracles H w) ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩ (.ledger g [] ops) with
+      cases hl : Exec.step p (oracles H w) ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩ (.ledger g [] ops) with
       | none => rfl
       | some s₁ =>
           simp only [Exec.step, hemL, Bool.false_eq_true, ite_false, Option.bind_eq_bind] at hl
@@ -4461,7 +4478,7 @@ private theorem step_ledger_witness_eff {ω : Type} (H : Hooks) (p : Prims)
                         subst hl
                         simp only [Option.bind_some]
                         have hm := witness_step_mod_effects H p w hw wg name args outs hint
-                          ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩ s_eff [] gs
+                          ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩ s_eff [] gs
                         dsimp only at hm
                         rw [List.append_nil] at hm
                         rw [hm, hbw]; rfl
@@ -4482,24 +4499,24 @@ private theorem step_ledger_witness_eff {ω : Type} (H : Hooks) (p : Prims)
                               subst hl
                               simp only [Option.bind_some]
                               have hm := witness_step_mod_effects H p w hw wg name args outs hint
-                                ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩ eff' [] gs
+                                ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩ eff' [] gs
                               dsimp only at hm
                               rw [hm, hbw]; rfl
   | some s₂ =>
       simp only [Option.bind_some]
       obtain ⟨heqv, hpub2, hgr2⟩ := witness_preserves_vars p (oracles H w) wg name args outs hint hbw
       have heff2 := witness_preserves_effects H p w hw wg name args outs hint hbw
-      have hs1_step : Exec.step p (oracles H w) ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩ (.ledger g [] ops) =
+      have hs1_step : Exec.step p (oracles H w) ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩ (.ledger g [] ops) =
           (g.eval p s_env).bind fun gv => (asBool gv).bind fun active =>
             if active then
               (Exec.request p s_env ops).bind fun req =>
-                ((oracles H w).ledger req ⟨s_ctx, s_eff, s_st⟩).bind fun res =>
+                ((oracles H w).ledger req ⟨s_ctx, s_eff, s_st, s_log⟩).bind fun res =>
                   (Exec.assign s_env [] res.1).bind fun env =>
                     (ledgerGroups p env true ops).bind fun groups =>
                       some { env := env, priv := s_priv, pub := s_pub ++ res.1, groups := s_grp ++ groups, private_ := s_prv, ledger := res.2 }
             else
               (ledgerGroups p s_env false ops).bind fun groups =>
-                some { env := s_env, priv := s_priv, pub := s_pub, groups := s_grp ++ groups, private_ := s_prv, ledger := ⟨s_ctx, s_eff, s_st⟩ } := by
+                some { env := s_env, priv := s_priv, pub := s_pub, groups := s_grp ++ groups, private_ := s_prv, ledger := ⟨s_ctx, s_eff, s_st, s_log⟩ } := by
         simp only [Exec.step, hemL, Bool.false_eq_true, ite_false, Option.bind_eq_bind,
           List.map_nil, Exec.assign, Option.bind_some, Option.pure_def]
       have hs2_step : Exec.step p (oracles H w) s₂ (.ledger g [] ops) =
@@ -4531,7 +4548,7 @@ private theorem step_ledger_witness_eff {ω : Type} (H : Hooks) (p : Prims)
                 | some gs =>
                     simp only [Option.bind_some]
                     have hm := witness_step_mod_effects H p w hw wg name args outs hint
-                      ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩ s_eff [] gs
+                      ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩ s_eff [] gs
                     dsimp only at hm
                     rw [List.append_nil] at hm
                     rw [hm, hbw]
@@ -4553,7 +4570,7 @@ private theorem step_ledger_witness_eff {ω : Type} (H : Hooks) (p : Prims)
                       | some gs =>
                           simp only [Option.bind_some]
                           have hm := witness_step_mod_effects H p w hw wg name args outs hint
-                            ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩ eff' [] gs
+                            ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩ eff' [] gs
                           dsimp only at hm
                           rw [List.append_nil] at hm
                           simp only [oracles] at hm hbw
@@ -4902,8 +4919,8 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
     (s : Exec.State ω LedgerState) (hwf : s.ledger.WF) :
     (Exec.steps p (oracles H w) [.ledger g1 [] (op1 :: ops1'), .ledger g2 rs2 ops2] s).map stateObs =
       (Exec.steps p (oracles H w) [.ledger g2 rs2 ops2, .ledger g1 [] (op1 :: ops1')] s).map stateObs := by
-  rcases s with ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩
-  have hwf0 : (⟨s_ctx, s_eff, s_st⟩ : LedgerState).WF := hwf
+  rcases s with ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩
+  have hwf0 : (⟨s_ctx, s_eff, s_st, s_log⟩ : LedgerState).WF := hwf
   have hem1 : (([]: List Var).isEmpty && (op1 :: ops1').isEmpty) = false := rfl
   have hnoPop1 := (effectsSlots_noPopeq heff1).1
   have hdisj' : ∀ w ∈ rs2, !g1.vars.contains w = true ∧ !(opsAllVars (op1 :: ops1')).contains w = true := by
@@ -4962,33 +4979,33 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
           | some req1 =>
             simp only [Option.bind_some]
             rcases @isEffectsOnly_ledgerOracle H p s_env (op1 :: ops1') _ _ heff1
-                (exec_request_eq_mapM p s_env hnoPop1 ▸ hreq1) t.ledger ⟨s_ctx, eff_in, s_st⟩ htwf heff_eq with
+                (exec_request_eq_mapM p s_env hnoPop1 ▸ hreq1) t.ledger ⟨s_ctx, eff_in, s_st, s_log⟩ htwf heff_eq with
               ⟨hn1, _⟩ | ⟨eff', _, ho1, _⟩
             · simp [oracles, hn1]
             · simp only [oracles, ho1, List.map_nil, Exec.assign, Option.bind_some, Option.pure_def, hlg1c true]
               cases ledgerGroups p s_env true (op1 :: ops1') <;> simp [stateObs]
   -- Evaluate both 2-step sequences explicitly by decomposing step 1 and step 2
   have h1_none : (Exec.steps p (oracles H w) [.ledger g1 [] (op1 :: ops1'), .ledger g2 rs2 ops2]
-      ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩).map stateObs =
+      ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩).map stateObs =
       (g1.eval p s_env).bind fun gv1 => (asBool gv1).bind fun act1 =>
       (g2.eval p s_env).bind fun gv2 =>
       let l1_eff_opt : Option SV :=
         if act1 then
           (Exec.request p s_env (op1 :: ops1')).bind fun req1 =>
-            (ledgerOracle H req1 ⟨s_ctx, s_eff, s_st⟩).bind fun (_, res1) =>
+            (ledgerOracle H req1 ⟨s_ctx, s_eff, s_st, s_log⟩).bind fun (_, res1) =>
               (ledgerGroups p s_env true (op1 :: ops1')).map fun _ => res1.effects
         else (ledgerGroups p s_env false (op1 :: ops1')).map fun _ => s_eff
       l1_eff_opt.bind fun eff1 =>
-      if rs2.isEmpty && ops2.isEmpty then some (s_env, s_priv, s_prv, ⟨s_ctx, eff1, s_st⟩)
+      if rs2.isEmpty && ops2.isEmpty then some (s_env, s_priv, s_prv, ⟨s_ctx, eff1, s_st, s_log⟩)
       else (asBool gv2).bind fun act2 =>
         if act2 then
           (Exec.request p s_env ops2).bind fun req2 =>
-            (ledgerOracle H req2 ⟨s_ctx, s_eff, s_st⟩).bind fun (vals2, l2') =>
+            (ledgerOracle H req2 ⟨s_ctx, s_eff, s_st, s_log⟩).bind fun (vals2, l2') =>
               (Exec.assign s_env (rs2.map (·, none)) vals2).bind fun env2 =>
-                (ledgerGroups p env2 true ops2).map fun _ => (env2, s_priv, s_prv, ⟨s_ctx, eff1, l2'.state⟩)
+                (ledgerGroups p env2 true ops2).map fun _ => (env2, s_priv, s_prv, ⟨s_ctx, eff1, l2'.state, s_log⟩)
         else
           (Exec.assign s_env (rs2.map (·, none)) (rs2.map fun _ => 0)).bind fun env2 =>
-            (ledgerGroups p env2 false ops2).map fun _ => (env2, s_priv, s_prv, ⟨s_ctx, eff1, s_st⟩) := by
+            (ledgerGroups p env2 false ops2).map fun _ => (env2, s_priv, s_prv, ⟨s_ctx, eff1, s_st, s_log⟩) := by
     simp only [Exec.steps, Option.bind_eq_bind, Exec.step, hem1, Bool.false_eq_true, ite_false]
     cases hg1 : g1.eval p s_env with
     | none => simp
@@ -5024,7 +5041,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
                     | none => simp
                     | some req2 =>
                       simp only [Option.bind_some]
-                      cases hled2 : ledgerOracle H req2 ⟨s_ctx, s_eff, s_st⟩ with
+                      cases hled2 : ledgerOracle H req2 ⟨s_ctx, s_eff, s_st, s_log⟩ with
                       | none => simp [oracles, hled2]
                       | some res2 =>
                         rcases isNonEffects_ledgerOracle H p s_env hne2 hreq2 hwf0 hwf0 rfl rfl with
@@ -5052,7 +5069,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
               | none => simp
               | some gs1 =>
                 simp only [Option.bind_some]
-                have hwf1 : ({ context := s_ctx, effects := eff', state := s_st } : LedgerState).WF := heff'_wf
+                have hwf1 : ({ context := s_ctx, effects := eff', state := s_st, ckpts := s_log } : LedgerState).WF := heff'_wf
                 cases hg2 : g2.eval p s_env with
                 | none => simp [Exec.step, hg2]
                 | some gv2 =>
@@ -5088,7 +5105,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
       ((g1.eval p s_env).bind fun gv1 => (asBool gv1).bind fun act1 =>
         (if act1 then
           (Exec.request p s_env (op1 :: ops1')).bind fun req1 =>
-            (ledgerOracle H req1 ⟨s_ctx, s_eff, s_st⟩).bind fun (_, res1) =>
+            (ledgerOracle H req1 ⟨s_ctx, s_eff, s_st, s_log⟩).bind fun (_, res1) =>
               (ledgerGroups p s_env true (op1 :: ops1')).map fun _ => res1.effects
          else (ledgerGroups p s_env false (op1 :: ops1')).map fun _ => s_eff).bind f) = none := by
     intro f hf
@@ -5110,7 +5127,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
             | none => rfl
             | some req1 =>
               simp only [Option.bind_some]
-              cases ledgerOracle H req1 ⟨s_ctx, s_eff, s_st⟩ with
+              cases ledgerOracle H req1 ⟨s_ctx, s_eff, s_st, s_log⟩ with
               | none => rfl
               | some res1 =>
                 simp only [Option.bind_some]
@@ -5125,9 +5142,9 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
         simp only [Option.bind_some]
         cases Exec.step p O t' b <;> rfl
   have h2_none : (Exec.steps p (oracles H w) [.ledger g2 rs2 ops2, .ledger g1 [] (op1 :: ops1')]
-      ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩).map stateObs =
+      ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩).map stateObs =
       (Exec.steps p (oracles H w) [.ledger g1 [] (op1 :: ops1'), .ledger g2 rs2 ops2]
-      ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩).map stateObs := by
+      ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩).map stateObs := by
     rw [h1_none, hsteps2]
     cases hg2 : g2.eval p s_env with
     | none =>
@@ -5138,7 +5155,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
     | some gv2 =>
       by_cases hem2 : (rs2.isEmpty && ops2.isEmpty) = true
       · simp only [Exec.step, hg2, hem2, ite_true, Option.bind_eq_bind, Option.bind_some]
-        exact hL1_at ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st⟩⟩ s_eff hwf0 rfl
+        exact hL1_at ⟨s_env, s_priv, s_pub, s_grp, s_prv, ⟨s_ctx, s_eff, s_st, s_log⟩⟩ s_eff hwf0 rfl
           (fun _ _ => rfl) |>.trans (by
             cases hg1 : g1.eval p s_env with
             | none => rfl
@@ -5158,7 +5175,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
                     | none => rfl
                     | some req1 =>
                       simp only [oracles, Option.bind_some]
-                      cases ledgerOracle H req1 ⟨s_ctx, s_eff, s_st⟩ with
+                      cases ledgerOracle H req1 ⟨s_ctx, s_eff, s_st, s_log⟩ with
                       | none => rfl
                       | some res1 =>
                         simp only [Option.bind_some]
@@ -5179,14 +5196,15 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
                 (g1.eval p s_env).bind fun gv1 => (asBool gv1).bind fun act1 =>
                   (if act1 then
                     (Exec.request p s_env (op1 :: ops1')).bind fun req1 =>
-                      (ledgerOracle H req1 ⟨s_ctx, s_eff, s_st⟩).bind fun (_, res1) =>
+                      (ledgerOracle H req1 ⟨s_ctx, s_eff, s_st, s_log⟩).bind fun (_, res1) =>
                         (ledgerGroups p s_env true (op1 :: ops1')).map fun _ => res1.effects
                    else (ledgerGroups p s_env false (op1 :: ops1')).map fun _ => s_eff).map fun eff1 =>
-                    (env2, s_priv, s_prv, ⟨st2.context, eff1, st2.state⟩) := by
+                    (env2, s_priv, s_prv, ⟨st2.context, eff1, st2.state, st2.ckpts⟩) := by
             intro env2 st2 pub2 grp2 hst2wf hst2eff henv2
-            rcases st2 with ⟨sc2, se2, ss2⟩
+            rcases st2 with ⟨sc2, se2, ss2, sl2⟩
             dsimp only at hst2eff
-            have he2' : ({ context := sc2, effects := se2, state := ss2 } : LedgerState) = ⟨sc2, s_eff, ss2⟩ := by
+            have he2' : ({ context := sc2, effects := se2, state := ss2, ckpts := sl2 } : LedgerState) =
+                ⟨sc2, s_eff, ss2, sl2⟩ := by
               rw [hst2eff]
             rw [he2'] at hst2wf ⊢
             rw [hL1_at _ s_eff hst2wf rfl henv2]
@@ -5211,7 +5229,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
                     | some req1 =>
                       simp only [Option.bind_some]
                       rcases @isEffectsOnly_ledgerOracle H p s_env (op1 :: ops1') _ _ heff1
-                          (exec_request_eq_mapM p s_env hnoPop1 ▸ hreq1) ⟨sc2, s_eff, ss2⟩ ⟨s_ctx, s_eff, s_st⟩ hst2wf rfl with
+                          (exec_request_eq_mapM p s_env hnoPop1 ▸ hreq1) ⟨sc2, s_eff, ss2, sl2⟩ ⟨s_ctx, s_eff, s_st, s_log⟩ hst2wf rfl with
                         ⟨hn1, hn2⟩ | ⟨eff', _, ho1, ho2⟩
                       · simp [oracles, hn1, hn2]
                       · simp only [oracles, ho1, ho2, Option.bind_some]
@@ -5232,7 +5250,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
                     exact (hzero_rhs _ fun _ => by simp [has, hlg2]).symm
                 | some gs2 =>
                     simp only [Option.bind_some]
-                    exact (finish_step2 env2 ⟨s_ctx, s_eff, s_st⟩ s_pub (s_grp ++ gs2) hwf0 rfl
+                    exact (finish_step2 env2 ⟨s_ctx, s_eff, s_st, s_log⟩ s_pub (s_grp ++ gs2) hwf0 rfl
                       (fun u hu => assign_preserves_unused has u hu)).trans
                       (by simp [has, hlg2, Option.map_eq_bind, Function.comp_def])
           · simp only [ite_true]
@@ -5242,7 +5260,7 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
                 exact (hzero_rhs _ fun _ => by simp [hreq2]).symm
             | some req2 =>
                 simp only [Option.bind_some]
-                cases hled2 : ledgerOracle H req2 ⟨s_ctx, s_eff, s_st⟩ with
+                cases hled2 : ledgerOracle H req2 ⟨s_ctx, s_eff, s_st, s_log⟩ with
                 | none =>
                     simp only [oracles, hled2, Option.bind_none]
                     exact (hzero_rhs _ fun _ => by simp [hreq2, hled2]).symm
@@ -5264,9 +5282,9 @@ private theorem step_ledger_ledger_eff_nonEff {ω : Type} (H : Hooks) (p : Prims
                               exact (hzero_rhs _ fun _ => by simp [hreq2, ho1, has, hlg2]).symm
                           | some gs2 =>
                               simp only [Option.bind_some]
-                              have hwf2 : ({ context := s_ctx, effects := s_eff, state := st2' } : LedgerState).WF :=
+                              have hwf2 : ({ context := s_ctx, effects := s_eff, state := st2', ckpts := s_log } : LedgerState).WF :=
                                 ledgerOracle_wf ho1
-                              exact (finish_step2 env2 ⟨s_ctx, s_eff, st2'⟩ (s_pub ++ vals2) (s_grp ++ gs2) hwf2 rfl
+                              exact (finish_step2 env2 ⟨s_ctx, s_eff, st2', s_log⟩ (s_pub ++ vals2) (s_grp ++ gs2) hwf2 rfl
                                 (fun u hu => assign_preserves_unused has u hu)).trans
                                 (by simp [hreq2, ho1, has, hlg2, Option.map_eq_bind, Function.comp_def])
   exact h2_none.symm

@@ -1,0 +1,13 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Bytes<4>", "Bytes<4>"],
+ "instructions":
+ [{"op": "impact", "inputs": ["0x70", "0x01", "0x01", "0x00"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x0e", "0x01"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0xa1"], "guard": "0x01"},
+  {"start": 2, "output": "%t.1", "op": "slice", "len": 4, "bytes": "%x.0"},
+  {"output": "%t.2", "op": "reverse", "bytes": "%t.1"},
+  {"start": 0, "output": "%t.3", "op": "slice", "len": 4, "bytes": "%x.0"},
+  {"output": "%t.4", "op": "reverse_bytes", "bytes": "%t.3"},
+  {"vals": ["%t.2", "%t.4"], "op": "output"}],
+ "inputs": [{"type": "Bytes<8>", "name": "%x.0"}],
+ "do_communications_commitment": true}

@@ -1,7 +1,7 @@
 // Typed contracts end to end through the executor: the hand-written typed
 // contract.json fixtures of fixtures/typed (written by fixtures/typed/make.mjs;
-// the Lean pipeline cannot produce typed circuits yet). Needs no compiler
-// output.
+// the typed example contracts Damp builds are tested by test/crypto-contracts.mjs
+// and test/conformance.mjs). Needs no compiler output.
 //
 //   1. e2e_ec_arith and e2e_secp256k1_ecdsa (setKey, ethAddress): the same
 //      calls through the executor and through compactc's generated module

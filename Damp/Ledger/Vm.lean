@@ -35,6 +35,16 @@ The model is validated against the real VM by a differential test
   range indices, cache misses, oversized `concat`/`eq` operands, and jumping
   past the end of the program.
 * The `read` events of `popeq` (in gathering mode, `ResultModeGather`), in order.
+* Checkpoints. `ckpt` does nothing to the VM's own state, but it is where
+  Midnight may cut a call's transcript into a guaranteed and a fallible part
+  (`partitionTranscripts`): what was done before the cut is kept even if what
+  comes after fails, and the effects claimed before it belong to the guaranteed
+  part. So that this is not invisible, the model keeps a log (`VmState.ckpts`)
+  to which every `ckpt` executed appends the values and strengths of the whole
+  stack at that point: the contract state and the effects as they are there,
+  when the stack is the three values a request starts and ends with. Two
+  programs leave the same log exactly when they execute the same number of
+  checkpoints and, at each in order, have made the same stack.
 
 ## What is abstracted
 
@@ -272,7 +282,14 @@ structure VmState where
   cache : Cache
   /-- The values `popeq` read, in order. -/
   reads : List AV := []
+  /-- The checkpoint log: the stack at each `ckpt` executed, in order (every
+      entry's value and strength, top first). -/
+  ckpts : List (List (SV × Bool)) := []
   deriving Inhabited
+
+/-- What a checkpoint records of the stack: every entry's value and strength,
+    top first; not the cache keys. -/
+def VmState.snapshot (s : VmState) : List (SV × Bool) := s.stack.map fun e => (e.val, e.strong)
 
 /-- `run_program_step_limited`'s set-up: `initial` lists the values bottom
     first with their strengths; value `i` gets cache root `i`, fully cached if
@@ -579,7 +596,10 @@ def ROp.exec (s : VmState) (op : ROp) : Option (VmState × Nat) := do
       let (s, curr, cc) ← insLoop cached n s curr cc
       let (cache, k) := s.cache.keyFor cc
       pure ({ s with cache, stack := { curr with key := k } :: s.stack }, 0)
-  | .ckpt => pure (s, 0)
+  -- vm.rs `Ckpt`: nothing on the stack changes. A transaction may be cut here
+  -- into its guaranteed and its fallible part, so the model records what the
+  -- stack holds at this point (see the file header).
+  | .ckpt => pure ({ s with ckpts := s.ckpts ++ [s.snapshot] }, 0)
 
 /-- Run a program (`run_program_internal`'s loop): after each instruction, skip
     as it says, failing if that runs past the end, or if the stack grew too high. -/

@@ -14,6 +14,12 @@
 # LO_OUT overrides the output directory (default build/ledger-opt).
 # 4. Requires that `ledgerHoist` and `ledgerMerge` change no circuit's rows or instruction count and save
 #    ledger programs (nm -> lo).
+# 5. Checkpoints (`Kernel.checkpoint`, where Midnight may cut a call's transcript into its guaranteed and
+#    its fallible part): builds `lo_ckpt` at all seven configurations ($out/ckpt/<level>: --no-opt,
+#    default, --O2, --O3, and the last three with --ledger-opt) and requires, statically, the same
+#    checkpoints and the same number of writes on each side of every one as at --no-opt, and, through the
+#    runtime (executor/test/ledger-opt.mjs), the same contract state and the same effects at every
+#    checkpoint of every call.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -168,19 +174,117 @@ circuit deadIn (coin : QualifiedShieldedCoinInfo) : Field := do
 contract lo_witness
 end LoWitness
 
+/-! A contract for the checkpoint barrier. `Kernel.checkpoint` (`ckpt`) is where Midnight may cut a
+call's public transcript into a guaranteed and a fallible part: what a circuit does before it is kept
+even if what comes after fails, and the effects claimed before it belong to the guaranteed part. No
+pass may move a write or a claim to the other side of a checkpoint, drop a write before one because
+of an overwrite after it, or change how many checkpoints a call passes (the VM model records the
+stack at every `ckpt`, `Damp/Ledger/Vm.lean`, and `Pass.SoundLedger` compares that log). Nor is a
+read moved across a checkpoint or answered from the other side of one: that the model does not see
+(a read changes nothing), so the passes' own rules and the checks below are what holds it. -/
+namespace LoCkpt
+
+ledger
+  owner : Cell ContractAddress
+  n : Cell Field
+  m : Cell Field
+
+/-- Guaranteed: the claim of a received coin. Fallible: a write. (An effects-only statement before
+    a checkpoint: `ledgerSink` must not sink it below.) -/
+circuit claim (cm : Bytes 32) : Unit := do
+  Kernel.claimZswapCoinReceive (disclose cm)
+  Kernel.checkpoint
+  n.write 1
+
+/-- Guaranteed: a write. Fallible: the claim of a nullifier. -/
+circuit late (nf : Bytes 32) : Unit := do
+  n.write 2
+  Kernel.checkpoint
+  Kernel.claimZswapNullifier (disclose nf)
+
+/-- A guaranteed write that the fallible part overwrites: not a dead store. -/
+circuit twice : Unit := do
+  n.write 1
+  Kernel.checkpoint
+  n.write 2
+
+/-- A guaranteed write read back in the fallible part: the read is not answered from the write
+    (`ledgerReuse` carries no fact across a checkpoint), it is what checks the field there. -/
+circuit readback : Field := do
+  n.write 1
+  Kernel.checkpoint
+  const x ← n.read
+  m.write x
+  return x
+
+/-- Reads answered inside one part, on each side of the checkpoint. -/
+circuit within (v : Field) : Field := do
+  n.write (disclose v)
+  const x ← n.read
+  Kernel.checkpoint
+  m.write x
+  const y ← m.read
+  return y
+
+/-- Guaranteed: record the contract's address. Fallible: a block-time check. -/
+circuit stamp (t : Uint64) : Boolean := do
+  owner.write (← Kernel.self)
+  Kernel.checkpoint
+  const a ← blockTimeLt (disclose t)
+  return a
+
+/-- Two checkpoints, claims and writes in each of the three parts. -/
+circuit three (cm nf : Bytes 32) : Unit := do
+  Kernel.claimZswapCoinReceive (disclose cm)
+  n.write 3
+  Kernel.checkpoint
+  m.write 4
+  Kernel.checkpoint
+  Kernel.claimZswapNullifier (disclose nf)
+  n.write 5
+
+/-- A read of the call context after the checkpoint: `ledgerHoist` must leave it there. -/
+circuit self (v : Field) : ContractAddress := do
+  n.write (disclose v)
+  Kernel.checkpoint
+  const me ← Kernel.self
+  m.write (disclose v)
+  return me
+
+/-- A checkpoint under a condition, and claims on both sides of it. -/
+circuit maybe (b : Boolean) (cm nf : Bytes 32) : Field := do
+  Kernel.claimZswapCoinReceive (disclose cm)
+  if% disclose b then do
+    n.write 7
+    Kernel.checkpoint
+  Kernel.claimZswapNullifier (disclose nf)
+  return (← n.read)
+
+contract lo_ckpt
+end LoCkpt
+
 /-- `IR.ledgerPasses` minus `ledgerHoist` and `ledgerMerge`, as in NoMerge.lean. -/
 def noMerge (c : Contract) : Contract :=
   let f : IR.Pass := fun circ => IR.runPasses (IR.ledgerPasses.take 3) circ.optimizeFull
   { c with circuits := c.circuits.map f, «constructor» := c.«constructor».map f }
 
+/-- The seven configurations of `Contract.build`. -/
+def levels : List (String × OptLevel × Bool) :=
+  [("noopt", .none, false), ("default", .default, false), ("o2", .full, false), ("o3", .max, false),
+   ("defaultlo", .default, true), ("o2lo", .full, true), ("o3lo", .max, true)]
+
 def main (args : List String) : IO UInt32 := do
   let out := System.FilePath.mk (args.headD "build")
-  for c in [LoBarrier.contract, LoWitness.contract] do
+  for c in [LoBarrier.contract, LoWitness.contract, LoCkpt.contract] do
     for (dir, m) in [("o2", c.optimize .full false), ("nm", noMerge c), ("lo", c.optimize .full true)] do
       for circ in m.circuits ++ m.«constructor».toList do
         if let .error e := circ.checkLedger then throw (IO.userError s!"{c.name}: {e}")
       let srcs ← IO.ofExcept m.emitAll
       m.writeFiles (out / dir / c.name) srcs
+  -- the checkpoint contract as the build ships it, at every level
+  for (name, lvl, lo) in levels do
+    let (shipped, srcs) ← IO.ofExcept (LoCkpt.contract.buildCore lvl lo)
+    shipped.writeFiles (out / "ckpt" / name / LoCkpt.contract.name) srcs
   return 0
 LEAN
 lake env lean --run "$out/Barrier.lean" "$out" >/dev/null
@@ -204,6 +308,48 @@ want('hoistUser', lambda a, b: nl(b) < nl(a), 'the address read moved above the 
 want('mergePk', lambda a, b: nl(b) < nl(a), 'merged across ownPublicKey')
 want('mergeIn', lambda a, b: nl(b) < nl(a), 'merged across createZswapInput')
 want('deadIn', lambda a, b: nl(b) < nl(a), 'a write dropped across createZswapInput')
+sys.exit(1 if bad else 0)
+PYEOF
+# Checkpoints, statically: at every level each circuit of lo_ckpt has the checkpoints it has at
+# --no-opt, and as many writes (`ins`, `rem`) between any two of them; a context read written after
+# a checkpoint (`self`) is still after it. (No circuit of lo_ckpt has a dead store inside one part,
+# so the passes may drop no write at all.) Reads (`popeq`): no part has more than at --no-opt; only
+# `within`, whose reads follow a write of the same field in the same part, loses any, and with
+# --ledger-opt it loses both; every other circuit keeps each read in its part (`readback`: the read
+# after the checkpoint is not answered from the write before it).
+python3 -I - "$out/ckpt" <<'PYEOF'
+import json, os, sys
+root = sys.argv[1]
+LEVELS = ['noopt', 'default', 'o2', 'o3', 'defaultlo', 'o2lo', 'o3lo']
+def circuits(level):
+    return {c['name']: c for c in json.load(open(os.path.join(root, level, 'lo_ckpt', 'contract.json')))['circuits']}
+def parts(c):
+    """The instruction kinds of the circuit's ledger programs in order, cut at each `ckpt`."""
+    out = [[]]
+    for s in c['body']:
+        if s['kind'] != 'ledger': continue
+        for op in s['ops']:
+            if op['kind'] == 'ckpt': out.append([])
+            else: out[-1].append(op)
+    return out
+writes = lambda part: sum(1 for op in part if op['kind'] in ('ins', 'rem'))
+reads = lambda part: sum(1 for op in part if op['kind'] == 'popeq')
+ctxread = lambda part: sum(1 for i, op in enumerate(part) if op['kind'] == 'dup' and op['n'] == 2
+                            and i + 1 < len(part) and part[i + 1]['kind'] == 'idx')
+ref = circuits('noopt')
+bad = 0
+for level in LEVELS:
+    cs = circuits(level)
+    for name, c0 in ref.items():
+        p0, p = parts(c0), parts(cs[name])
+        ok = len(p) == len(p0) and [writes(x) for x in p] == [writes(x) for x in p0]
+        if name == 'self': ok = ok and ctxread(p[0]) == 0 and ctxread(p[-1]) == 1
+        r0, r = [reads(x) for x in p0], [reads(x) for x in p]
+        if name == 'within': ok = ok and r0 == [1, 1] and r == ([0, 0] if level.endswith('lo') else r0)
+        else: ok = ok and r == r0
+        shape = ' | ckpt | '.join(' '.join(op['kind'] for op in x) for x in p)
+        print(f'{"ok  " if ok else "FAIL"} lo_ckpt.{name} ({level}): {shape[:150]}')
+        bad += not ok
 sys.exit(1 if bad else 0)
 PYEOF
 mkdir -p "$out/compact"

@@ -118,7 +118,7 @@ private def run (c : Circuit) (inputs : List Nat) : String :=
   match Exec.run Crypto.prims (oracles merkleHooks (Exec.liftWitness noWitness)) c (inputs.map Fr.ofNat) () σ₀ with
   | none => "fails"
   | some r => reprStr (r.outputs.map (·.val), r.priv.map (·.val), r.pub.map (·.val), r.ledger.state,
-      r.ledger.context, r.ledger.effects)
+      r.ledger.context, r.ledger.effects, r.ledger.ckpts)
 -- the executor's whole result, public transcript included, is the same
 private def same (c : Circuit) (inputs : List Nat) : Bool := run c inputs == run c.ledgerMerge inputs
 

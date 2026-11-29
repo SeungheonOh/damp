@@ -493,8 +493,9 @@ theorem exec_jmp (H : Hooks) {n : Nat} {s s' : VmState} {k : Nat} (h : ROp.exec 
     k = n ∧ s' = s := by
   simp [ROp.exec, ROp.stackReq] at h; obtain ⟨rfl, rfl⟩ := h; exact ⟨rfl, rfl⟩
 
+/-- `ckpt` changes nothing but the checkpoint log, to which it appends the stack as it is. -/
 theorem exec_ckpt (H : Hooks) {s s' : VmState} {k : Nat} (h : ROp.exec H s .ckpt = some (s', k)) :
-    k = 0 ∧ s' = s := by
+    k = 0 ∧ s' = { s with ckpts := s.ckpts ++ [s.snapshot] } := by
   simp [ROp.exec, ROp.stackReq] at h; obtain ⟨rfl, rfl⟩ := h; exact ⟨rfl, rfl⟩
 
 theorem exec_push (H : Hooks) {st : Bool} {v : SV} {s s' : VmState} {k : Nat}

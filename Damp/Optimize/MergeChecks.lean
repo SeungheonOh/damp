@@ -20,8 +20,10 @@ such a pair by the merged one and drops the second, when no statement between
 them binds a variable of the second: the second then has the same value at the
 first's place, and a run fails at the first place exactly when it failed at
 one of the two (the run fails as a whole either way, so where does not
-matter). That the guard of one is the negation of the other is read from the
-bindings before the first (`Defs`): a guard variable bound to `select g 0 1`
+matter). The merged assertion carries both messages, `"A | B"` (`joinMsg`):
+the call fails at it when either branch's check fails, and reporting only the
+first message would name a branch that may not have run. That the guard of
+one is the negation of the other is read from the bindings before the first (`Defs`): a guard variable bound to `select g 0 1`
 is the negation of `g`, as long as nothing it mentions is rebound.
 
 Measured: `assert_misc.myswitch` 128 -> 117 rows at `--O3` (two
@@ -64,14 +66,24 @@ def Range.same : Range → Range → Bool
 /-- `g'` is known to be the negation of `g`. -/
 def Defs.isNot (D : Defs) (g' g : Expr) : Bool := D.resolve g' == .select g (.const 0) (.const 1)
 
+/-- The message of a check merged from checks with messages `a` and `b`, in
+    source order: the merged check fails when one of them would, and the
+    message must not claim which one. Equal messages stay as they are; with
+    one of them empty there is nothing true to say, and the merged check has
+    none. -/
+def joinMsg (a b : String) : String :=
+  if a == b then a else if a == "" || b == "" then "" else a ++ " | " ++ b
+
 /-- The check that passes exactly when both `s` and `t` do, if the pass knows
     one: `s` and `t` check the same thing under complementary guards. "The
     same thing" is up to the order of operands of `+`, `*` and `==`
     (`Expr.commute`): Compact's `x != y` in one branch and `y != x` in the
     other. -/
 def mergePair (D : Defs) : Stmt → Stmt → Option Stmt
-  | .assert (.select g1 c1 (.const 1)) m, .assert (.select g2 c2 (.const 1)) _ =>
-      if c1.commute == c2.commute && (D.isNot g1 g2 || D.isNot g2 g1) then some (.assert (.select g1 c1 c1) m) else none
+  | .assert (.select g1 c1 (.const 1)) m1, .assert (.select g2 c2 (.const 1)) m2 =>
+      if c1.commute == c2.commute && (D.isNot g1 g2 || D.isNot g2 g1) then
+        some (.assert (.select g1 c1 c1) (joinMsg m1 m2))
+      else none
   | .constrain (.select g1 x1 (.const 0)) r1, .constrain (.select g2 x2 (.const 0)) r2 =>
       if x1.commute == x2.commute && r1.same r2 && r1.holds 0 && (D.isNot g1 g2 || D.isNot g2 g1) then
         some (.constrain (.select g1 x1 x1) r1)

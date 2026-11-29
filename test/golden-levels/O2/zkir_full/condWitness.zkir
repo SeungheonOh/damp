@@ -1,0 +1,21 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Point<Secp256k1>"],
+ "instructions":
+ [{"val": "%b.0", "op": "constrain_to_boolean"},
+  {"op": "impact", "inputs": ["0x70", "0x01", "0x01", "0x00"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x0e", "0x01"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0xa1"], "guard": "0x01"},
+  {"type": "Point<Secp256k1>",
+   "output": "%t.2",
+   "op": "private_input",
+   "guard": "%b.0"},
+  {"output": "%t.3",
+   "op": "cond_select",
+   "bit": "%b.0",
+   "b": "%p.1",
+   "a": "%t.2"},
+  {"vals": ["%t.3"], "op": "output"}],
+ "inputs":
+ [{"type": "Scalar<BLS12-381>", "name": "%b.0"},
+  {"type": "Point<Secp256k1>", "name": "%p.1"}],
+ "do_communications_commitment": true}

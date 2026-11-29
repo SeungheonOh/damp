@@ -1,0 +1,22 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Point<Jubjub>", "Scalar<BLS12-381>"],
+ "instructions":
+ [{"val": "%x.1", "op": "constrain_to_boolean"},
+  {"op": "impact", "inputs": ["0x70", "0x01", "0x01", "0x00"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x0e", "0x01"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0xa1"], "guard": "0x01"},
+  {"outputs": ["%t.4", "%t.5"], "op": "encode", "input": "%x.2"},
+  {"outputs": ["%t.6", "%t.7"], "op": "encode", "input": "%x.3"},
+  {"output": "%t.8",
+   "op": "hash_to_curve",
+   "inputs": ["%x.0", "%x.1", "%t.4", "%t.5", "%t.6", "%t.7"]},
+  {"output": "%t.9",
+   "op": "transient_hash",
+   "inputs": ["%x.0", "%x.1", "%t.4", "%t.5", "%t.6", "%t.7"]},
+  {"vals": ["%t.8", "%t.9"], "op": "output"}],
+ "inputs":
+ [{"type": "Scalar<BLS12-381>", "name": "%x.0"},
+  {"type": "Scalar<BLS12-381>", "name": "%x.1"},
+  {"type": "Point<Jubjub>", "name": "%x.2"},
+  {"type": "Scalar<Secp256k1>", "name": "%x.3"}],
+ "do_communications_commitment": true}

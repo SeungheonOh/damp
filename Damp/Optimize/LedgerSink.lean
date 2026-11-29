@@ -6,7 +6,11 @@ Moves a `.ledger g rs ops` statement below immediately following:
 - `.assert cond _` / `.constrain e _` reading nothing in `rs`;
 - `.witness wg name args outs _` with disjoint variables when either `isolatedWitness name`
   or `rs.isEmpty && isEffectsOnly ops` (since under `WitnessesOK` no witness reads or writes
-  `l.effects`, and an effects-only Impact program only reads and writes `l.effects`).
+  `l.effects`, and an effects-only Impact program only reads and writes `l.effects`);
+- a `.ledger` statement whose program does not touch the effects (`isNonEffects`), when the
+  moved statement is effects-only. Neither program contains a `ckpt` (the analyses refuse it):
+  a checkpoint records the contract state and the effects at its place, so nothing that
+  changes either is moved to its other side.
 Moving `.ledger` statements together lets `LedgerEffectsMerge`, `LedgerMerge`, and
 `LedgerBatchPath` combine consecutive ledger operations across local checks and witnesses.
 -/
@@ -127,11 +131,12 @@ termination_by ops => ops.length
 decreasing_by
   all_goals (simp_wf; try omega)
 
-/-- Return the list of effects slots `0..8` touched by `ops` if `ops` has no `popeq`
+/-- Return the list of effects slots `0..8` touched by `ops` if `ops` has no `popeq`, no `ckpt`
+    (`noCkpt`: the statement is moved and merged as a whole, and must record no checkpoint)
     and is purely an effects operation (reading/writing only `l.effects`, preserving
     `l.state`, `l.context`, and returning `[state, effects', context]` with all jumps internal). -/
 def effectsSlots (ops : List (Op Expr)) : Option (List Nat) :=
-  if ops.any (fun | .popeq .. => true | _ => false) then none
+  if ops.any (fun | .popeq .. => true | _ => false) || !noCkpt ops then none
   else effectsSlotsGo ops [.st, .eff, .ctx]
 
 /-- Whether `ops` only reads and modifies `l.effects`. -/
@@ -156,9 +161,10 @@ def swapNE (n : Nat) (stk : List NEKind) : Option (List NEKind) := do
   let oth ← stk[n + 1]?
   pure ((stk.set 0 oth).set (n + 1) top)
 
-/-- Check one straight-line non-effects Impact instruction. -/
+/-- Check one straight-line non-effects Impact instruction. A `ckpt` is not
+    one: it records the effects as they are at that point, so an effects-only
+    statement must stay on the side of it where it was written. -/
 def stepNonEffOp : Op Expr → List NEKind → Option (List NEKind)
-  | .ckpt, stk => some stk
   | .swap n, stk => swapNE n stk
   | .dup n, stk => stk[n]?.map (· :: stk)
   | .pop, stk | .log, stk | .popeq _ _ _, stk => popOthers 1 stk
@@ -195,9 +201,10 @@ termination_by ops => ops.length
 decreasing_by
   all_goals (simp_wf; try omega)
 
-/-- Whether `ops` preserves `l.effects` (only reads/modifies `l.state`/`l.context`). -/
+/-- Whether `ops` preserves `l.effects` (only reads/modifies `l.state`/`l.context`) and
+    records no checkpoint (`noCkpt`). -/
 def isNonEffects (ops : List (Op Expr)) : Bool :=
-  nonEffGo ops [.other, .eff, .other]
+  noCkpt ops && nonEffGo ops [.other, .eff, .other]
 
 /-- Whether statement `b` can safely float immediately before ledger statement `l`. -/
 def canFloatStmt : Stmt → Stmt → Bool

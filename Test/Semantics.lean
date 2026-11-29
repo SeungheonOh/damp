@@ -270,7 +270,16 @@ def runVector (cache : IO.Ref (Std.HashMap String IrSource)) (v : Json) (t : Tal
       let idxOk := reason != "pt-mismatch" ||
         ((realError.splitOn "for input ").getD 1 "").takeWhile Char.isDigit ==
           ((detail.splitOn "public input ").getD 1 "").takeWhile Char.isDigit
-      let good := !realOk && (reason == realReason || realReason == "reject") && idxOk
+      -- The Rust reports a point `from_coordinates` cannot build only after the instructions
+      -- that follow it (the jubjub.jConstruct tampers: it names the transcript mismatch of a
+      -- later `impact`), so for that failure only the verdict is compared.
+      let lateFromCoords := reason == "premise" && (detail.splitOn "(from_coordinates)").length > 1
+      -- The Rust reports a typed input whose field elements are not a value of its type with the
+      -- same message as a typed private input that is not (`Failed to decode`, `not in canonical`
+      -- form), which the vector writer cannot tell apart; it names it the premise kind.
+      let typedInput := reason == "inputs" && realReason == "premise" &&
+        ((realError.splitOn "Failed to decode").length > 1 || (realError.splitOn "not in canonical").length > 1)
+      let good := !realOk && (reason == realReason || realReason == "reject" || lateFromCoords || typedInput) && idxOk
       return (← report t good s!"{head}, lean {reason} ({detail}){if good then "" else s!"  [real: {realError}]"}", cov)
 
 end Damp.SemanticsTest

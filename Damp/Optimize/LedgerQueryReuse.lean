@@ -139,9 +139,12 @@ def checkQueryDepths (ops : List (Op Expr)) : Option (List (Option Nat)) :=
   | some ds => if validQueryDepths ops ds then some ds else none
   | none => none
 
-/-- Check whether `ops` is a verified read-only query above `initStack q`. -/
+/-- Check whether `ops` is a verified read-only query above `initStack q`, with no `ckpt`
+    among its instructions. No run of a verified query reaches a `ckpt` (`roOpEffect` has
+    none); `noCkpt` also refuses one that no run reaches, so that a query answered from an
+    earlier one never has a `ckpt` between the two, even on paper. -/
 def isReadOnlyQuery (ops : List (Op Expr)) : Bool :=
-  (checkQueryDepths ops).isSome
+  (checkQueryDepths ops).isSome && noCkpt ops
 
 /-- Structural query equivalence: identical non-`popeq` ops and matching
     `popeq` alignment and result arity (ignoring `cached` flag and result exprs). -/

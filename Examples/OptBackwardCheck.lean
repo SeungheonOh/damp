@@ -33,8 +33,10 @@ private def cGuardWitness : Circuit where
   result := .tuple []
   outputs := [(.var 1, .native)]
 
+/- A witness's guard is not strengthened: where `g` is 0 the call fails at the
+   assert, and `w` must not be asked first. -/
 #guard match cGuardWitness.backwardCheck.body.toList with
-  | [.witness (.const 1) "w" [] [(1, none)] (.prim .field), .assert (.var 0) "g=1"] => true
+  | [.witness (.var 0) "w" [] [(1, none)] (.prim .field), .assert (.var 0) "g=1"] => true
   | _ => false
 
 private def cGuardLedger : Circuit where
@@ -65,7 +67,7 @@ private def cGuardEqDef : Circuit where
   outputs := [(.var 2, .native)]
 
 #guard match cGuardEqDef.backwardCheck.body.toList with
-  | [.bind 1 .., .witness (.const 1) "w" [] [(2, none)] (.prim .field), .constrain ..] => true
+  | [.bind 1 .., .witness (.var 1) "w" [] [(2, none)] (.prim .field), .constrain ..] => true
   | _ => false
 
 end Examples.OptBackwardCheck

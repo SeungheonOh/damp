@@ -1314,9 +1314,9 @@ private theorem cache_keyFor_lt (c : Cache) (t : CTree) {n : Nat} {p : List AV}
     obtain ⟨rfl, _⟩ := h; simp
 
 private theorem ruleC_step_exec (H : Hooks) (kv vv : AV) (e : Entry) (st : List Entry)
-    (c : Cache) (rds : List AV) (hok : CacheKeysOk ⟨e :: st, c, rds⟩)
+    (c : Cache) (rds : List AV) (hok : CacheKeysOk ⟨e :: st, c, rds, log⟩)
     (hm : st.length + 3 ≤ maxStackHeight) :
-    let s : VmState := ⟨e :: st, c, rds⟩
+    let s : VmState := ⟨e :: st, c, rds, log⟩
     match runR H [.push false (.cell kv), .push true (.cell vv), .ins false 1] s with
     | none => ¬ topCellEq kv vv e.val
     | some s' =>
@@ -1426,21 +1426,22 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
     (hstlen : st₁.length = st₂.length)
     (hck : c₁.contains ck₁ = true) (hc₂ : c₂.contains ck₂ = true)
     (hm3 : st₂.length + 3 ≤ maxStackHeight) :
-    match runR H b.ops ⟨child₁ :: keyE :: cont₁ :: st₁, c₁, rds⟩,
-          runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st₂, c₂, rds⟩ with
+    match runR H b.ops ⟨child₁ :: keyE :: cont₁ :: st₁, c₁, rds, log⟩,
+          runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st₂, c₂, rds, log⟩ with
     | none, none => True
-    | some ⟨child₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁'⟩,
-      some ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂'⟩ =>
+    | some ⟨child₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁', log₁'⟩,
+      some ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂', log₂'⟩ =>
         child₁'.val = child₂'.val ∧ child₁'.strong = child₂'.strong ∧
         keyE₁' = keyE ∧ cont₁' = cont₁ ∧ st₁' = st₁ ∧ rds₁' = rds ∧
         keyE₂' = keyE ∧ cont₂' = cont₂ ∧ st₂' = st₂ ∧ rds₂' = rds ∧
         c₁'.contains ck₁ = true ∧ c₂'.contains ck₂ = true ∧
         (∀ n p, child₁'.key = some (n, p) → n < c₁'.length) ∧
         (∀ n p, child₂'.key = some (n, p) → n < c₂'.length) ∧
-        (CacheKeysOk ⟨child₁ :: keyE :: cont₁ :: st₁, c₁, rds⟩ →
-          CacheKeysOk ⟨child₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁'⟩) ∧
-        (CacheKeysOk ⟨child₂ :: keyE :: cont₂ :: st₂, c₂, rds⟩ →
-          CacheKeysOk ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂'⟩)
+        (CacheKeysOk ⟨child₁ :: keyE :: cont₁ :: st₁, c₁, rds, log⟩ →
+          CacheKeysOk ⟨child₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁', log₁'⟩) ∧
+        (CacheKeysOk ⟨child₂ :: keyE :: cont₂ :: st₂, c₂, rds, log⟩ →
+          CacheKeysOk ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂', log₂'⟩) ∧
+        log₁' = log ∧ log₂' = log
     | _, _ => False := by
   cases b with
   | addi imm =>
@@ -1470,7 +1471,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                   fun hok u hu n p hn => by
                     rcases List.mem_cons.mp hu with rfl | hu
                     · simp at hn
-                    · exact hok u (List.mem_cons_of_mem _ hu) n p hn⟩
+                    · exact hok u (List.mem_cons_of_mem _ hu) n p hn, trivial, trivial⟩
               · simp [hu, hlt]
   | subi imm =>
       have h1a : ¬ (st₁.length + 1 + 1 + 1 < 1) := by omega
@@ -1499,7 +1500,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                   fun hok u hu n p hn => by
                     rcases List.mem_cons.mp hu with rfl | hu
                     · simp at hn
-                    · exact hok u (List.mem_cons_of_mem _ hu) n p hn⟩
+                    · exact hok u (List.mem_cons_of_mem _ hu) n p hn, trivial, trivial⟩
               · simp [hu, hle]
   | cellIns mk mv =>
       have h0a : ¬ (st₁.length + 1 + 1 + 1 + 1 + 1 < 3) := by omega
@@ -1541,7 +1542,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                       fun hok u hu n p hn => by
                         rcases List.mem_cons.mp hu with rfl | hu
                         · exact cache_keyFor_lt c₂ _ hn
-                        · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2⟩
+                        · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2, trivial, trivial⟩
                   · simp [hil, Option.bind_none]
           | map m =>
               simp only [Option.pure_def, Option.bind_some, List.length_cons, h3a, h3b, ite_false,
@@ -1557,7 +1558,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                 fun hok u hu n p hn => by
                   rcases List.mem_cons.mp hu with rfl | hu
                   · exact cache_keyFor_lt c₂ _ hn
-                  · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2⟩
+                  · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2, trivial, trivial⟩
           | bmt h leaves =>
               cases hi : mk.toU64 with
               | none => simp [Option.bind_none]
@@ -1580,7 +1581,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                           fun hok u hu n p hn => by
                             rcases List.mem_cons.mp hu with rfl | hu
                             · exact cache_keyFor_lt c₂ _ hn
-                            · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2⟩
+                            · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2, trivial, trivial⟩
 
 private theorem jclosed_of_zero_skip : ∀ (rs : List ROp), (∀ r ∈ rs, r.skipMax = 0) → jclosed rs
   | [], _ => trivial
@@ -1634,6 +1635,8 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
   have h2 := runR_append H [.ins true 1] _ ([.idx false true [.value kv']] ++ b.ops) (Nat.le_refl _) hj s₂
   have hrs : s₁.reads = s₂.reads := by
     have := congrArg VmState.reads her; simpa [VmState.er] using this
+  have hlg : s₁.ckpts = s₂.ckpts := by
+    have := congrArg VmState.ckpts her; simpa [VmState.er] using this
   have hstk : s₁.stack.map Entry.er = s₂.stack.map Entry.er := by
     have := congrArg VmState.stack her; simpa [VmState.er] using this
   rcases hs1 : s₁.stack with _ | ⟨cont₁, stk₁⟩ <;>
@@ -1701,7 +1704,7 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
                   exact hp.1 ▸ hcont2_ok n0 p0 hk
           have hs1_mid : CacheKeysOk ⟨{ val := childVal, strong := cont₁.strong, key := cont₁.key.push kv' } ::
               { val := .cell kv', strong := false, key := none } :: cont₁ :: stk₁,
-              (s₁.cache.visit (cont₁.key.push kv')).1, s₁.reads⟩ := by
+              (s₁.cache.visit (cont₁.key.push kv')).1, s₁.reads, s₁.ckpts⟩ := by
             intro e he n p hn
             change n < (s₁.cache.visit (cont₁.key.push kv')).1.length
             rw [cache_visit_length]
@@ -1719,7 +1722,7 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
                 · exact hok₁ e (by simp [hs1, he]) n p hn
           have hs2_mid : CacheKeysOk ⟨{ val := childVal, strong := cont₂.strong, key := cont₂.key.push kv' } ::
               { val := .cell kv', strong := false, key := none } :: cont₂ :: stk₂,
-              (s₂.cache.visit (cont₂.key.push kv')).1, s₂.reads⟩ := by
+              (s₂.cache.visit (cont₂.key.push kv')).1, s₂.reads, s₂.ckpts⟩ := by
             intro e he n p hn
             change n < (s₂.cache.visit (cont₂.key.push kv')).1.length
             rw [cache_visit_length]
@@ -1735,31 +1738,32 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
               · rcases List.mem_cons.mp he with rfl | he
                 · exact hcont2_ok n p hn
                 · exact hok₂ e (by simp [hs2, he]) n p hn
-          have hsc := exec_simpleChildR H b (cont₁.key.push kv') (cont₂.key.push kv')
+          have hsc := exec_simpleChildR (log := s₁.ckpts) H b (cont₁.key.push kv') (cont₂.key.push kv')
             { val := childVal, strong := cont₁.strong, key := cont₁.key.push kv' }
             { val := childVal, strong := cont₂.strong, key := cont₂.key.push kv' }
             { val := .cell kv', strong := false, key := none } cont₁ cont₂ stk₁ stk₂
             (s₁.cache.visit (cont₁.key.push kv')).1 (s₂.cache.visit (cont₂.key.push kv')).1 s₁.reads
             rfl hcstr hstklen hck1 hck2 hmx3
-          rw [hrs] at hsc
+          rw [hrs, hlg] at hsc
           cases hrb1 : runR H b.ops ⟨{ val := childVal, strong := cont₁.strong, key := cont₁.key.push kv' } ::
               { val := .cell kv', strong := false, key := none } :: cont₁ :: stk₁,
-              (s₁.cache.visit (cont₁.key.push kv')).1, s₂.reads⟩ <;>
+              (s₁.cache.visit (cont₁.key.push kv')).1, s₂.reads, s₂.ckpts⟩ <;>
             cases hrb2 : runR H b.ops ⟨{ val := childVal, strong := cont₂.strong, key := cont₂.key.push kv' } ::
               { val := .cell kv', strong := false, key := none } :: cont₂ :: stk₂,
-              (s₂.cache.visit (cont₂.key.push kv')).1, s₂.reads⟩
-          · simp [runR, hrs, hrb1, hrb2]
+              (s₂.cache.visit (cont₂.key.push kv')).1, s₂.reads, s₂.ckpts⟩
+          · simp [runR, hrs, hlg, hrb1, hrb2]
           · simp [hrb1, hrb2] at hsc
           · simp [hrb1, hrb2] at hsc
           simp only [hrb1, hrb2] at hsc
           rename_i sm₁ sm₂
-          rcases sm₁ with ⟨stkm₁, cm₁, rdsm₁⟩
-          rcases sm₂ with ⟨stkm₂, cm₂, rdsm₂⟩
+          rcases sm₁ with ⟨stkm₁, cm₁, rdsm₁, lgm₁⟩
+          rcases sm₂ with ⟨stkm₂, cm₂, rdsm₂, lgm₂⟩
           rcases stkm₁ with _ | ⟨ch₁', _ | ⟨kE₁', _ | ⟨c₁', st₁'⟩⟩⟩ <;>
             rcases stkm₂ with _ | ⟨ch₂', _ | ⟨kE₂', _ | ⟨c₂', st₂'⟩⟩⟩ <;>
             simp at hsc
-          obtain ⟨hchval, hchstr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hmck1, hmck2, hck1', hck2', hokm1, hokm2⟩ := hsc
-          have hok₁' := hokm1 (by simpa [hrs] using hs1_mid)
+          obtain ⟨hchval, hchstr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hmck1, hmck2, hck1', hck2', hokm1, hokm2,
+            rfl, rfl⟩ := hsc
+          have hok₁' := hokm1 (by simpa [hrs, hlg] using hs1_mid)
           have hok₂' := hokm2 hs2_mid
           clear hokm1 hokm2
           have hst1m : ¬ (st₁'.length + 1 + 1 + 1 < 3) := by omega
@@ -1767,7 +1771,7 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
           have hm1_out : ¬ (st₁'.length + 1 > maxStackHeight) := by omega
           have hm2_out : ¬ (st₂'.length + 1 > maxStackHeight) := by omega
           have hr0 : ∀ s0, runR H [] s0 = some s0 := fun _ => by unfold runR; rfl
-          simp only [hr0, Option.bind_some, hrs, hrb1, hrb2]
+          simp only [hr0, Option.bind_some, hrs, hlg, hrb1, hrb2]
           rw [runR_zero_skip H (.ins true 1) [] _ rfl, runR_zero_skip H (.ins true 1) [] _ rfl]
           simp only [ROp.exec, ROp.stackReq, List.length_cons, hst1m, hst2m, ite_false, VmState.pop,
             insLoop, SV.asCell, hmck1, hmck2, Bool.not_true, Bool.and_false, Bool.false_and,
@@ -2866,23 +2870,26 @@ private theorem peepOps_spec (p : Prims) (env : Env) :
                       have hj3 : jclosed [.push false (.cell k0), .push true (.cell v0), .ins false 1] :=
                         jclosed_of_zero_skip _ (by simp [ROp.skipMax])
                       rw [hsplit3, runR_append H rrest _ _ (Nat.le_refl _) hj3]
-                      have hsEq : s = ⟨e :: st, s.cache, s.reads⟩ := by
+                      have hsEq : s = ⟨e :: st, s.cache, s.reads, s.ckpts⟩ := by
                         cases s; simp at hstk; subst hstk; rfl
                       rw [hsEq] at hsok ⊢
-                      cases hx3 : runR H [.push false (.cell k0), .push true (.cell v0), .ins false 1] ⟨e :: st, s.cache, s.reads⟩ with
+                      cases hx3 : runR H [.push false (.cell k0), .push true (.cell v0), .ins false 1] ⟨e :: st, s.cache, s.reads, s.ckpts⟩ with
                       | none => simp [hx3] at hrc_exec; exact absurd htop hrc_exec
                       | some s' =>
                           simp only [hx3] at hrc_exec
                           obtain ⟨e', hstk', hrds', hok', hstr', _, heq', _⟩ := hrc_exec
-                          have her' : s'.er [] = (⟨e :: st, s.cache, s.reads⟩ : VmState).er [] := by
-                            cases s'; simp at hstk' hrds'
-                            simp [VmState.er, hstk', hrds', Entry.er, heq' htop, hstr']
+                          have hlg' : s'.ckpts = s.ckpts :=
+                            runR_ckpts_eq H _ [.push false (.cell k0), .push true (.cell v0), .ins false 1]
+                              (Nat.le_refl _) (by simp) ⟨e :: st, s.cache, s.reads, s.ckpts⟩ s' hx3
+                          have her' : s'.er [] = (⟨e :: st, s.cache, s.reads, s.ckpts⟩ : VmState).er [] := by
+                            cases s'; simp at hstk' hrds' hlg'
+                            simp [VmState.er, hstk', hrds', hlg', Entry.er, heq' htop, hstr']
                           cases hro : Exec.request p env rest with
                           | none => simp [hro] at hrest
                           | some rq =>
                               simp only [hro, Option.bind_some] at hrest
                               simp only [Option.bind_some]
-                              exact runR_er_ruleC p env H rest.length rest rq rrest ⟨e :: st, s.cache, s.reads⟩ s'
+                              exact runR_er_ruleC p env H rest.length rest rq rrest ⟨e :: st, s.cache, s.reads, s.ckpts⟩ s'
                                 (Nat.le_refl _) hsafe hro hrest hsok hok' her'.symm
                 · simp only [hmem, Bool.false_eq_true, ite_false]
                   let known' := (kv, vv) :: known.filter fun p => disjointKey kv p.1
@@ -2903,10 +2910,10 @@ private theorem peepOps_spec (p : Prims) (env : Env) :
                         jclosed_of_zero_skip _ (by simp [ROp.skipMax])
                       rw [runR_append H rP _ _ (Nat.le_refl _) hj3, runR_append H rO _ _ (Nat.le_refl _) hj3]
                       have hrc_exec := ruleC_step_exec H kv vv e st s.cache s.reads (by rw [← hs]; exact hsok) hstlen
-                      have hsEq : s = ⟨e :: st, s.cache, s.reads⟩ := by
+                      have hsEq : s = ⟨e :: st, s.cache, s.reads, s.ckpts⟩ := by
                         cases s; simp at hs; subst hs; rfl
                       rw [hsEq] at hsok hlen3 hk ⊢
-                      cases hx3 : runR H [.push false (.cell kv), .push true (.cell vv), .ins false 1] ⟨e :: st, s.cache, s.reads⟩ with
+                      cases hx3 : runR H [.push false (.cell kv), .push true (.cell vv), .ins false 1] ⟨e :: st, s.cache, s.reads, s.ckpts⟩ with
                       | none => rfl
                       | some s' =>
                           simp only [hx3] at hrc_exec
@@ -3925,9 +3932,10 @@ private theorem query_of_er_eq (H : Hooks) {r₁ r₂ : List ROp} {q : LedgerSta
           simp only [Option.map_some, Option.some.injEq] at h
           have hrs : (s1.er []).reads = (s2.er []).reads := congrArg VmState.reads h
           have hstk : (s1.er []).stack = (s2.er []).stack := congrArg VmState.stack h
-          dsimp [VmState.er] at hrs hstk
+          have hck : (s1.er []).ckpts = (s2.er []).ckpts := congrArg VmState.ckpts h
+          dsimp [VmState.er] at hrs hstk hck
           simp only [Option.bind_eq_bind, Option.bind_some]
-          rw [hrs]
+          rw [hrs, hck]
           rcases hs1 : s1.stack with _ | ⟨a1, _ | ⟨b1, _ | ⟨c1, _ | ⟨d1, _⟩⟩⟩⟩ <;>
             rcases hs2 : s2.stack with _ | ⟨a2, _ | ⟨b2, _ | ⟨c2, _ | ⟨d2, _⟩⟩⟩⟩ <;>
             simp [hs1, hs2] at hstk ⊢

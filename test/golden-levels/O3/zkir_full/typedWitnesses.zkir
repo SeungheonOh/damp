@@ -1,0 +1,11 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Bytes<16>", "Bool"],
+ "instructions":
+ [{"op": "impact", "inputs": ["0x70", "0x01", "0x01", "0x00"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x0e", "0x01"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0xa1"], "guard": "0x01"},
+  {"type": "Bytes<16>", "output": "%t.0", "op": "private_input", "guard": null},
+  {"type": "Bool", "output": "%t.1", "op": "private_input", "guard": null},
+  {"vals": ["%t.0", "%t.1"], "op": "output"}],
+ "inputs": [],
+ "do_communications_commitment": true}

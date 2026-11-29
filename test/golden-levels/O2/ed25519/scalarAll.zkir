@@ -1,0 +1,22 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Scalar<Curve25519>"],
+ "instructions":
+ [{"output": "%t.2", "op": "mul", "b": "%y.1", "a": "%x.0"},
+  {"output": "%t.3", "op": "neg", "a": "%x.0"},
+  {"output": "%t.4", "op": "add", "b": "%t.3", "a": "%t.2"},
+  {"output": "%t.5", "op": "neg", "a": "%t.4"},
+  {"output": "%t.6", "op": "add", "b": "%y.1", "a": "%t.5"},
+  {"output": "%r.7", "op": "inv", "a": "%t.6"},
+  {"outputs": ["%t.8", "%t.9"], "op": "encode", "input": "%r.7"},
+  {"op": "impact",
+   "inputs": ["0x10", "0x01", "0x01", "0x01", "0x02"],
+   "guard": "0x01"},
+  {"op": "impact",
+   "inputs": ["0x11", "0x01", "0x02", "0x1a", "0x07", "%t.8", "%t.9"],
+   "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x91"], "guard": "0x01"},
+  {"vals": ["%r.7"], "op": "output"}],
+ "inputs":
+ [{"type": "Scalar<Curve25519>", "name": "%x.0"},
+  {"type": "Scalar<Curve25519>", "name": "%y.1"}],
+ "do_communications_commitment": true}

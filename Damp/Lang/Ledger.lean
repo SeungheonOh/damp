@@ -803,7 +803,11 @@ def self : CircuitM ContractAddress :=
     .idx true false [slot 0],
     .popeq true [.bytes 32] es]
 
-/-- Commit the effects so far: later failures no longer undo them. -/
+/-- Commit what the call has done so far: later failures no longer undo it.
+    Midnight may cut the call's transcript here into a guaranteed and a
+    fallible part. The VM model records the stack at this point
+    (`LedgerState.ckpts`, `Damp/Ledger/Query.lean`), so `--ledger-opt` keeps
+    every state change and every claimed effect on its side of the checkpoint. -/
 def checkpoint : CircuitM Unit :=
   ledgerOp [] [.ckpt]
 

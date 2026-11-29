@@ -3823,7 +3823,8 @@ private theorem findPartnerWith_spec (ledgerMode : Bool) :
       | witness g₂ name₂ args₂ outs₂ sh₂ =>
           simp only at h
           split at h
-          · cases hleft : (if midCommutableWith ledgerMode D₁ g₁ (.witness g₂ name₂ args₂ outs₂ sh₂) revMid.reverse then
+          · cases hleft : (if (midCommutableWith ledgerMode D₁ g₁ (.witness g₂ name₂ args₂ outs₂ sh₂) revMid.reverse &&
+                  midSafe D₁ g₁ (Bounds.stmt f (.witness g₁ name₁ args₁ outs₁ sh₁)).2 revMid.reverse) then
                 (tryMergeWitnesses D₁ f nextVar g₁ name₁ args₁ outs₁ sh₁ g₂ name₂ args₂ outs₂ sh₂).map
                   fun (block, k) => (false, block, k, revMid.reverse, ts)
               else none) with
@@ -3838,7 +3839,7 @@ private theorem findPartnerWith_spec (ledgerMode : Bool) :
                   | some bk =>
                       simp only [htm, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hleft
                       obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hleft
-                      exact ⟨g₂, name₂, args₂, outs₂, sh₂, rfl, hmc, htm⟩
+                      exact ⟨g₂, name₂, args₂, outs₂, sh₂, rfl, (Bool.and_eq_true _ _).mp hmc |>.1, htm⟩
                 · simp at hleft
             | none =>
                 rw [hleft] at h

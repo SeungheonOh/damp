@@ -618,14 +618,18 @@ Not done, and what it would take to call this production-ready:
   on a constant. On the local network a contract stored a received coin and
   once spent it; `sendShielded` of a stored coin was rejected for running out of
   gas budget, for compactc's build as for Damp's.
-- **Language gaps.** No general sum types. No `Bytes` to `Field` conversion or
-  byte indexing. No elliptic-curve operations or Keccak. No cross-contract
-  calls or events. Merkle membership proofs need the path-root circuit, which
-  is not ported.
-- **Known differences from compactc.** Damp shares equal hash computations
-  where compactc repeats them, so a circuit hashing the same value twice gets
-  a smaller circuit and a different key. Matching keys otherwise depends on
-  evaluation order, which `const` controls.
+- **Language gaps.** No general sum types, no events; the items not yet at
+  parity with Compact 0.36.1 (`Opaque`, `sealed ledger`, non-exported fields,
+  `new type`, parts of the JS API, oracle and proof coverage) are listed in
+  [docs/parity.md](docs/parity.md).
+- **Known differences from compactc.** Six kinds, each undone exactly by
+  `test/zkir-normalize.py` for the circuits of `test/oracle/known-differences`
+  ([docs/parity.md](docs/parity.md)): Damp shares equal hash computations where
+  compactc repeats them, folds a select on a constant or a copied constant,
+  encodes a typed membership key before declaring the query's result, reads the
+  top byte of a range-checked limb with one division, and folds the negation of
+  a constant. Matching keys otherwise depends on evaluation order, which `const`
+  controls.
 - **Version pinning.** Built and tested against compactc 0.36.1, runtime
   0.21.0 and ZKIR 3.2.x only.
 
@@ -678,7 +682,18 @@ extend `ShippedBase circ s src`, which holds for every build:
   accepts (`checkProducer`);
 - `IrSource.ofJson src.toJson = .ok src`;
 - every text that lexes as the tokens of `src.toJson` reads back, through
-  `Text.parse` and `IrSource.ofJson`, as `src` (`readsBackText`).
+  `Text.parse` and `IrSource.ofJson`, as `src` (`readsBackText`);
+- `s` has `circ`'s interface (`interface`, `Circuit.SameInterface`, from
+  `Pass.KeepsInterface`): name, argument and result shapes, inputs,
+  communications commitment flag, builder errors and output types, and every
+  witness call of `s` has the name and shape of one `circ` makes;
+- if `s` needs no proof, it has no public inputs, in its ZKIR runs or in the
+  executor (`noProof`, from `Circuit.run_groups_of_needsProof` and
+  `Exec.run_groups_of_needsProof`).
+
+`build_correct` also states that the `.zkir` files written are exactly those of
+the shipped circuits that need a proof (`mem_zkirFiles`), and a circuit with
+builder errors is refused at every level (`buildCore_refuses_errors`).
 
 What relates runs of `s` to runs of `circ` depends on the flag, and holds for
 the hash functions `level.SoundAt` admits (all of them at every level but
@@ -737,7 +752,41 @@ with or without `--ledger-opt` (`buildPassWith_checkLedger`, from
 |---|---|---|
 | `Pass.Sound f` | for every hash functions `p`: `Circuit.run` and `Exec.run` (`Pass.SoundExec`: every oracle, whose witnesses see the private and the ledger state and may change both, `Exec.WitnessOracle ω σ`) on `f c` give what they give on `c`, up to `observable` (outputs, transcripts, active public inputs, private and ledger state) | every pass of the default level and `--O2` |
 | `Pass.SoundFor p f` | the same at one `p` | `foldHashes p`; `shareSelects`, `shareGuarded`, `hashRanges` at `Crypto.prims`; so `--O3` |
-| `Pass.SoundLedger f` (`Pass.SoundLedgerFor p f` at one `p`) | for every `p`, hooks, witness oracle `w` with `WitnessesOK w`, inputs, private state and well-formed ledger state: `Exec.run` against the modelled ledger on `f c` completes exactly when on `c`, with the same `ledgerObservable` (outputs, private transcript, private state, ledger state); not the public transcript or public inputs | `ledgerReuse`, `ledgerDeadStore`, `ledgerHoist`, `ledgerMerge`; so the default level or `--O2` with `--ledger-opt` (`buildPass_soundLedger`); `--O3` with it at `Crypto.prims` (`buildPass_soundLedgerFor`) |
+| `Pass.SoundLedger f` (`Pass.SoundLedgerFor p f` at one `p`) | for every `p`, hooks, witness oracle `w` with `WitnessesOK w`, inputs, private state and well-formed ledger state: `Exec.run` against the modelled ledger on `f c` completes exactly when on `c`, with the same `ledgerObservable` (outputs, private transcript, private state, ledger state; the ledger state includes the log of every checkpoint's state, effects and context, `ckpts`); not the public transcript or public inputs | the passes of `ledgerPasses` and `ledgerMaxPasses` (listed below); so the default level or `--O2` with `--ledger-opt` (`buildPass_soundLedger`); `--O3` with it at `Crypto.prims` (`buildPass_soundLedgerFor`) |
+
+**The `--ledger-opt` passes** (`Damp/Optimize/Pipeline.lean`). With `--ledger-opt` the level's
+pass runs first, then `ledgerPasses` (default level and `--O2`, five entries) or `ledgerMaxPasses`
+(`--O3`, 33 entries, 22 distinct passes, several run more than once). Each is `Pass.SoundLedger`
+(or `SoundLedgerFor Crypto.prims`) and `Pass.KeepsLedger`; each may change the public transcript
+and the public inputs (that is what they are for), so what they may reorder or remove is bounded
+only by the model: two executor runs from the same state must give the same outputs, private
+transcript, private state and final ledger state, and the final ledger state includes the log of
+the state, effects and call context at every `Kernel.checkpoint` (`ledgerOracle_ckpt`), so no pass
+may move a write or an effect across a checkpoint.
+
+| pass | in | what it may move, merge or remove |
+|---|---|---|
+| `ledgerReuse` | both lists | drops a ledger read whose answer a fact from an earlier statement already gives; forgets context facts at `createZswapOutput`, and every fact at a statement with a `ckpt` |
+| `ledgerReuseMax` | `--O3` | `ledgerReuse` with more facts |
+| `optimizeFull` / `optimizeMax`, `simplify`, `simpGuardedEq` | both / `--O3` | the level's passes again (`Pass.Sound`), on what the ledger passes exposed |
+| `ledgerDeadStore` | both | drops a cell write the next ledger statement overwrites; stops at a user witness |
+| `ledgerHoist` | both | moves a read of the call context up into an earlier ledger statement; not above `createZswapOutput` nor above a statement with a `ckpt` |
+| `ledgerMerge` | both | merges ledger statements into one request, moving a statement above isolated witnesses only |
+| `ledgerNormPushCell` | `--O3` | rewrites `pushState s (cell v)` as `push s v` (same instructions' meaning) |
+| `ledgerQueryReuse` | `--O3` | drops a read-only query identical to an earlier one |
+| `witnessIfMergeLedger` | `--O3` | merges two witness calls under complementary guards, moving isolated witnesses (`ownPublicKey`, `createZswapInput`, `call:…`) past ledger statements |
+| `ledgerInterleave` | `--O3` | interleaves adjacent persistent-hash blocks under complementary guards |
+| `deadZeroLedger` | `--O3` | removes a ledger statement with guard 0, no reads and total operands |
+| `ledgerSink` | `--O3` | moves an effects-only ledger statement below following statements that do not touch the effects, within one checkpoint part (`noCkpt`) |
+| `ledgerEffectsMerge` | `--O3` | merges adjacent effects-only statements with the same guard writing disjoint effect slots |
+| `ledgerCompMerge` | `--O3` | merges two identical read-free statements under complementary guards into one |
+| `ledgerIfMerge` | `--O3` | merges complementary-guard ledger blocks into one statement with selected operands |
+| `ledgerPeephole` | `--O3` | rewrites instruction sequences inside one statement |
+| `ledgerEffectsBatch` | `--O3` | groups effect-set inserts and batches writes to one effect slot inside a statement |
+| `ledgerIntraDeadStore` | `--O3` | drops a write that a later write in the same statement overwrites |
+| `ledgerBatchPath` | `--O3` | batches updates to one top-level container key inside a statement |
+| `ledgerDupRead` | `--O3` | drops a repeated identical read-only block inside a statement |
+| `ledgerIdxFuse` | `--O3` | fuses consecutive literal-path `idx` instructions |
 
 Each implies the next (`Pass.Sound.soundFor`, `Pass.Sound.soundLedger`,
 `Pass.SoundFor.soundLedgerFor`), and each composes. `Pass.SoundRun.pruned` and
@@ -793,7 +842,8 @@ public inputs are not kept.
 | `Circuit.bounds_sound`, `Circuit.algebra_sound`, `Circuit.asserts_sound`, `Circuit.simplify_sound`, `Circuit.foldDivmod_sound`, `Circuit.assertEq_sound`, `Circuit.commuteOpt_sound`, `Circuit.forwardAllOpt_sound`, ... | each pass is sound by itself, for every circuit; `Circuit.optimize_sound` and `Circuit.optimizeFull_sound` follow by composition, and `compile_complete_full` is the end-to-end statement at `--O2` |
 | `Circuit.ledgerReuse_soundLedger`, `Circuit.ledgerDeadStore_soundLedger`, `Circuit.ledgerHoist_soundLedger` (`Circuit.ledgerHoist_checkLedger`: the statements stay well formed; a context read commutes with a ledger statement that does not read or bind its variables), `Circuit.ledgerMerge_soundLedger` (with `Damp.Ledger.ledgerOracle_merge`: one request running two statements' instructions behaves as the two, under the `mergeInto` check; `Circuit.ledgerMerge_checkLedger`: the merged statements stay well formed), `ledgerPasses_soundLedger`, `Circuit.optimizeFull_ledger_soundLedger` | `--ledger-opt`: against the modelled ledger, from a well-formed state, the executor on the rewritten circuit completes exactly when on the original, with the same outputs, private transcript, private state and ledger state (`Pass.SoundLedger`) |
 | `Circuit.foldHashes_soundFor`, `Circuit.optimizeMax_soundFor`, `Exec.optimizeMax_correct` | folding hashes with `p` is sound for runs with `p`; so `--O3` changes nothing observable, in `Circuit.run` or in the executor, for runs with `Damp.Crypto.prims` |
-| `Exec.optimize_asks_same` | and asks the witnesses and the ledger the same questions in the same order |
+| `Exec.optimize_asks_same` | and, for a call that completes, at the default level, asks the witnesses and the ledger the same questions in the same order |
+| `Pass.AsksPrefix`, `Circuit.hashRanges_asksSame` | for a call that fails: the questions the rewritten circuit asks user and `call:` witnesses up to the failing statement (`Exec.runAsks`) are an initial segment of the original's (`AsksPrefix`); proved equal for `hashRanges` (`AsksSame`), tested for the other passes (`test/opt.sh`, failing calls at seven levels) |
 | `Exec.step_ledger_agrees`, `Exec.run_groups_fromLedger` | the public inputs a call records are the field encoding of the instructions it sent to the ledger, with the ledger's answers filled in |
 
 **The interface** (`Damp/Proofs/Interface.lean`, `Damp/Proofs/Interface/`): a
@@ -854,9 +904,43 @@ gas is not modelled; nested
 the `Counter` theorems assume the amount fits 32 bits; write-then-read is
 proved for single-limb alignments only.
 
+**The typed IR.** ZKIR v3.2 has 47 instructions over 16 types: the native
+field, `Bool`, `Byte`, `Bytes<n>`, and for Jubjub, Secp256k1, Secp256r1 and
+Curve25519 a point type and their scalar and base fields (`Damp/Zkir/Basic.lean`
+`Instr`, `WireTy`, `IrType`; every one is modelled by `Damp/Zkir/Semantics.lean`,
+with the curve arithmetic of `Damp/Crypto/Curves.lean`). The circuit IR reaches
+them through `Expr.zop` (one typed operation over evaluated arguments) and four
+statements, `bindVal`, `constrainEq`, `unpack`, `witnessTyped` and `ledgerTyped`,
+and through typed inputs and outputs (`Input.ty`, `Circuit.outputs`). A variable
+holds a `Zkir.Value`; a native expression on a typed value has no value, so the
+circuit fails. The surface language produces them: `Point`, `Scalar`, `Base`,
+`Bool`, `Byte`, `Bytes` values with the operations of
+[docs/language.md](docs/language.md), the hashes of `Damp/Lang/Crypto.lean` and
+the signature checks; the six typed examples (`Examples/CryptoHashes.lean`,
+`Jubjub`, `Secp256k1`, `Secp256r1`, `Ed25519`, `ZkirFull`) have compactc
+counterparts in `test/oracle/`. Every theorem above is stated over this IR
+(`Circuit.run`, `Exec.run`, `circuitCore_correct`, the passes), with typed
+variables tracked by `Circuit.typedVars`.
+
+Where the IR asks for a field element and the ZKIR instruction it is emitted
+for also takes typed operands (`add`, `mul`, `neg`, `test_eq`, `cond_select`,
+`constrain_eq`, and places where no instruction looks at the value), the
+emitter must make the instruction fail on a typed value as the IR does.
+`Emit.isNative` says, from the syntax and the variables that may be typed,
+whether an operand's value is certainly a field element; where no operand
+certainly is, the emitter computes `mul o 1` into a fresh register and uses
+that (`Emit.coerce`): it has no value on a typed operand and is `o` otherwise.
+No error of the emitter depends on which variables may be typed, so a pass that
+makes a variable look typed (a `bindVal` holding a field element) cannot turn
+a circuit that compiles into one that does not (`Examples/EmitNative.lean`).
+
 **Checked on every emitted circuit**, not proved of the emitter: the three
 producer obligations of the ZKIR specification (single assignment, value
-typing, bit bounds; `Damp/Zkir/Checks.lean`), that every immediate is below
+typing, bit bounds; `Damp/Zkir/Checks.lean`; value typing follows Midnight's
+key generation, which refuses some typed combinations the off-circuit checker
+evaluates, such as `cond_select` on byte strings, so that every emitted circuit
+can be proved: `test/keygen-types.sh` compares the two on one probe circuit per
+instruction and type), that every immediate is below
 the field modulus in absolute value (Midnight's loader refuses others; the
 surface language reduces `Field` literals modulo the field size, so only a
 circuit written directly in the IR can fail it), and that each ledger
@@ -894,7 +978,31 @@ Proving these found five mistakes that testing had not:
   `Examples/WitnessBarrier.lean`, and a witness reading the ledger in
   `test/executor.sh`.
 
-**Open findings of the audit:**
+**Second audit** (docs/audit.md, "Second audit"): findings C1, M1–M7 and
+L1–L5 about what the definitions of correctness leave unconstrained, with
+their status there; the trusted base below is restated there link by link.
+
+Fixed after it:
+
+- **C1**, checkpoints: the VM model logs the ledger state, effects and context
+  at each `ckpt` (`ckpts`, `ledgerOracle_ckpt`), so `Pass.SoundLedger` pins
+  them; `ledgerSink`, `ledgerHoist`, `ledgerReuse` and `ledgerQueryReuse`
+  stop at a checkpoint. Tested on the runtime by `lo_ckpt` in
+  `test/ledger-opt.sh`. Still trusted: which checkpoint Midnight cuts at, the
+  effects of the part after a cut counted from empty, and on which side of a
+  cut a read is checked.
+- **M1**, failing calls: `hashRanges`, `BackwardCheck` and `witnessIfMerge` no
+  longer let a failing call ask a user witness something the original does
+  not. `Pass.AsksPrefix` is proved for `hashRanges` only; the other passes are
+  tested (`test/opt.sh`). Cost at `--O3`: 2.66% more benchmark rows (0.19% with
+  `--ledger-opt`), pending a theorem that the persistent hash succeeds on every
+  in-range input.
+- **M2–M4**, interface, commitment flag, provable circuits: proved, clauses
+  of `build_correct` (above).
+- **M6**, assertion messages: `mergeChecks` joins two different messages as
+  `"A | B"` (`Circuit.mergeChecks_msg`); no theorem covers the other passes.
+
+**Open findings of the first audit:**
 
 - **F3**, `--O3` folded constants are trusted, not proved: `Crypto.prims` =
   the runtime's hash functions is tested on the crypto corpus of
@@ -910,24 +1018,33 @@ Proving these found five mistakes that testing had not:
   Harmless, but the clause-for-clause correspondence with `Exec.run` that the
   conformance test checks is not through that variable.
 
-**Trusted base** (docs/audit.md §5, as it stands after the fixes). At every
+**Trusted base** (docs/audit.md, second audit, "Trusted base", which goes
+through it link by link). At every
 level: the Lean kernel and core (`propext`, `Classical.choice`, `Quot.sound`);
 that the IR value is the program the user meant (the surface-to-IR step is
 covered by the interface theorems only for what they state);
-`Damp/Zkir/Semantics.lean` = `zkir-v3 check` (tested on 2,774 + 115 vectors);
+`Damp/Zkir/Semantics.lean` = `zkir-v3 check` (tested on the vectors of
+`test/semantics.sh`: the real calls of every example, typed ones included, their
+tampered forms, the synthetic and edge circuits, and 1,516 circuits of typed
+instructions); `Crypto.prims` (curves, foreign fields, hashes) = the runtime's
+primitives where the evaluator uses them (tested); key generation synthesizes
+every instruction `checkTyped` admits (`test/keygen-types.sh`);
 `zkir-v3 check` = the constraint system and prover (upstream; the Agda proof
 covers ZKIR 3.0, not 3.2); Lean core's `Json.pretty` writes text that lexes as
 `Text.toks` (`test/jsontext.sh`); Midnight's Rust loader reads a `.zkir` file as
 Damp's reader does (`test/loader.sh`); the pinned versions (compactc 0.36.1,
 runtime 0.21.0, zkir 3.2.x). For the executor: `executor.mjs` = `Exec.run`
-(`test/executor.sh`), JS ↔ field-element conversion and `ledgerView`, the
+(`test/executor.sh`, typed statements and the typed examples included),
+JS ↔ field-element conversion and `ledgerView`, the
 runtime's built-ins and `crossContractCall`, and the user's witnesses (which
 `Exec.run` now lets read and change the ledger). `--O3` adds `Crypto.prims` =
 the runtime's Poseidon and SHA-256 persistent hash. `--ledger-opt` adds the
 VM model = the on-chain runtime (`test/vm.sh`, about 27,000 vectors); `σ.WF`
 of the starting state (holds on every recorded real state); `WitnessesOK` of
 the runtime's witnesses, `CallIsolated` included (`test/witness-effects.sh`,
-`test/calls-isolation.sh`); the on-chain replay against another state (F4);
+`test/calls-isolation.sh`), and with it the `witnessClass` name table it is
+defined from (M7 of the second audit); where `Kernel.checkpoint` cuts the
+transaction (C1); the on-chain replay against another state (F4);
 gas. Checked by `#guard` only, with no theorem: the depth-32 size bounds of the
 substituting passes, `ledgerHoist` and `ledgerMerge` changing no rows, and the
 refusal of `--no-opt --ledger-opt`.
@@ -994,8 +1111,11 @@ What the proofs do not give:
   length of a builder result's `toExprs` is taken as a hypothesis.
 - **The ledger model's gaps**, listed above and in
   [docs/ledger-model.md](docs/ledger-model.md).
-- **Instructions the Lean evaluator does not model**: elliptic-curve
-  operations, `inv`, non-native inputs. Damp does not emit them.
+- **The typed layer below the evaluator.** `Crypto.Curves` (the curves and
+  foreign fields of `Crypto.prims`) and `Crypto.prims`' other primitives
+  (Keccak-256, SHA-512, hash-to-curve) equal the runtime's: tested
+  (`executor/test/typed-ops.mjs` against the runtime and independent
+  computations, `test/semantics.sh`'s typed vectors), not proved.
 
 One known difference from compactc that the interface fix introduced: a
 checked cast inside a branch uses different instructions from compactc's (same
@@ -1017,9 +1137,7 @@ fixed:
    oracle contract to compare against.
 3. Interface lemmas for `Bytes`, `Maybe` and the ledger operations; that the
    optimizer preserves ledger well-formedness.
-4. General sum types, byte conversions, elliptic-curve operations, the Merkle
-   path-root circuit.
-5. Cross-contract calls and events.
+4. General sum types and events; the open items of [docs/parity.md](docs/parity.md).
 
 ---
 

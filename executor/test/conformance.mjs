@@ -3,7 +3,8 @@
 //
 // Runs, with the executor's trace hook on,
 //   * every call of the shared call table (calls.mjs, the table test/run.mjs
-//     uses) and of `extraCalls` below, on every example contract, chained as
+//     uses) and of `extraCalls` below (among them the calls of crypto-calls.mjs on
+//     the typed example contracts), on every example contract, chained as
 //     test/run.mjs chains them, constructors included;
 //   * every synthetic call of <dir>/synthetic.json (written by
 //     `damp-executor-test export`), with the witness answers it scripts;
@@ -23,6 +24,7 @@ import { makeContract, contractModule } from '../src/executor.mjs';
 import { parsePreimage } from './preimage.mjs';
 import { witnesses, constructorArgs, calls, startState, addresses, strangers } from './calls.mjs';
 import { World, expectedVkOf } from './world.mjs';
+import { cryptoWitnesses, cryptoCalls } from './crypto-calls.mjs';
 
 const dir = path.resolve(process.argv[2] ?? 'build/executor');
 const COIN_PK = '3c'.repeat(32);   // the user's coin public key (what ownPublicKey returns)
@@ -33,7 +35,10 @@ const extraCalls = [
   ['tuned', 'settle', [[1n, 2n, 3n, 4n], true]],
   ['tuned', 'settle', [[100n, 2000n, 30n, 4n], false]],
   ['tuned', 'settle', [[65535n, 65535n, 65535n, 65535n], true]],
+  // the typed example contracts, with the calls test/crypto-contracts.mjs makes
+  ...Object.entries(cryptoCalls).flatMap(([name, cs]) => cs.map(([circuit, args]) => [name, circuit, args])),
 ];
+const typedContracts = new Set(Object.keys(cryptoCalls));
 
 // ---------------------------------------------------------------- the runtime's field view
 
@@ -158,7 +163,7 @@ if (calls.some(([name]) => inWorld(name))) {
   for (const name of Object.keys(addresses)) loaded.set(name, await load(name, witnesses, constructorArgs[name] ?? []));
 }
 for (const [name, circuit, argsOf] of [...calls, ...extraCalls]) {
-  if (!loaded.has(name)) loaded.set(name, await load(name, witnesses, constructorArgs[name] ?? []));
+  if (!loaded.has(name)) loaded.set(name, await load(name, typedContracts.has(name) ? cryptoWitnesses : witnesses, constructorArgs[name] ?? []));
   const c = loaded.get(name);
   let args;
   try {

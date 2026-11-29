@@ -113,7 +113,7 @@ private def runAt (σ : LedgerState) (c : Circuit) (inputs : List Nat) : String 
   match Exec.run Crypto.prims (oracles merkleHooks (Exec.liftWitness noWitness)) c (inputs.map Fr.ofNat) () σ with
   | none => "fails"
   | some r => reprStr (r.outputs.map (·.val), r.priv.map (·.val), r.pub.map (·.val), r.ledger.state,
-      r.ledger.context, r.ledger.effects)
+      r.ledger.context, r.ledger.effects, r.ledger.ckpts)
 
 private def run := runAt σ₀
 -- the executor's whole result, public transcript included, is the same
@@ -144,6 +144,18 @@ private def c5 := mk 1 [.ledger (.const 0) [10] (opsOf (rd 1 10)), .ledger (.con
 #guard after c5 == "L"
 #guard same c5 [5]
 #guard run c5 [5] != "fails"
+
+-- a checkpoint between two writes: merged into one request, in the same order, and the
+-- checkpoint log (what the stack held at the `ckpt`: the first write done, the second not) is the same
+private def c6 := mk 1 [wr 1 (.var 0), .ledger one [] [.ckpt], wr 1 (.const 8), eff (.var 0), .ledger one [] [.ckpt],
+  wr 2 (.var 0)] []
+#guard after c6 == "L"
+#guard (c6.ledgerMerge.body.toList.flatMap opsOf).map (fun | .ckpt => 1 | _ => 0) ==
+  [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
+#guard same c6 [5]
+#guard run c6 [5] != "fails"
+#guard run c6 [5] != run (mk 1 [.ledger one [] [.ckpt], wr 1 (.const 8), eff (.var 0), .ledger one [] [.ckpt],
+  wr 2 (.var 0)] []) [5]
 
 /-! ### Size: a chain of 64 writes of distinct fields is merged into requests of at most
 `maxMergeOps` instructions -/

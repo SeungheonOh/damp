@@ -25,9 +25,77 @@ structure Contract where
   interfaces : List Interface := []
   deriving Inhabited
 
-/-- Ledger fields must be declared in index order with no gaps, and every
-    cross-contract call must go through a declared contract type, which the
-    executor needs to run it. -/
+/-- Whether the operands Impact packs into the opcode itself fit in it: `dup n`, `swap n` and
+    `ins _ n` take `n < 16`, `idx _ _ path` a path of 1 to 16 keys, `idxStack pre` at most 15
+    literal keys. Outside these `Impact.Op.encode` spells another instruction (`dup 16` and
+    `swap 0` are both `0x40`; `idx` of an empty path is `idx` of a one-key path). The
+    instructions whose operands are separate elements (`branch`, `jmp`, `concat`, ...) have no
+    such bound. -/
+def Impact.Op.operandsInRange {α : Type} : Impact.Op α → Bool
+  | .dup n | .swap n | .ins _ n => n < 16
+  | .idx _ _ path => 0 < path.length && path.length ≤ 16
+  | .idxStack pre => pre.length < 16
+  | _ => true
+
+/-- The instruction family and operand of an instruction that packs its operand into its opcode:
+    `dup`, `swap`, the four `idx` (path length), `idxStack` (as the cached `idx` of a path one
+    longer, which is what it is) and the two `ins`. -/
+def Impact.Op.packed {α : Type} : Impact.Op α → Option (Nat × Nat)
+  | .dup n => some (0, n)
+  | .swap n => some (1, n)
+  | .idx c p path => some (2 + (if c then 1 else 0) + (if p then 2 else 0), path.length)
+  | .idxStack pre => some (3, pre.length + 1)
+  | .ins c n => some (if c then 7 else 6, n)
+  | _ => none
+
+/-- The instruction and operand an opcode in `0x30 ..= 0xaf` names, as `Impact.Op.packed`
+    numbers them. -/
+def Impact.unpackOpcode (b : Int) : Option (Nat × Nat) :=
+  if 0x30 ≤ b ∧ b < 0x40 then some (0, (b - 0x30).toNat)
+  else if 0x40 ≤ b ∧ b < 0x50 then some (1, (b - 0x40).toNat)
+  else if 0x50 ≤ b ∧ b < 0x60 then some (2, (b - 0x50).toNat + 1)
+  else if 0x60 ≤ b ∧ b < 0x70 then some (3, (b - 0x60).toNat + 1)
+  else if 0x70 ≤ b ∧ b < 0x80 then some (4, (b - 0x70).toNat + 1)
+  else if 0x80 ≤ b ∧ b < 0x90 then some (5, (b - 0x80).toNat + 1)
+  else if 0x90 ≤ b ∧ b < 0xa0 then some (6, (b - 0x90).toNat)
+  else if 0xa0 ≤ b ∧ b < 0xb0 then some (7, (b - 0xa0).toNat)
+  else none
+
+/-- On operands in range, the opcode (the first element of the encoding) gives back the family
+    and the operand. -/
+theorem Impact.Op.unpackOpcode_head {a : Impact.Op Int} {x : Nat × Nat}
+    (ha : a.operandsInRange) (pa : a.packed = some x) :
+    (a.encode id).head?.bind Impact.unpackOpcode = some x := by
+  cases a <;> simp [Impact.Op.packed] at pa <;> subst pa <;> simp [Impact.Op.operandsInRange] at ha
+  case idx c p path =>
+    obtain ⟨k, hk⟩ : ∃ k, path.length = k + 1 := ⟨path.length - 1, by omega⟩
+    cases c <;> cases p <;> simp [Impact.Op.encode, hk] <;> unfold Impact.unpackOpcode <;>
+      repeat (first | rw [ite_eq_left_of_eq_true _ _ (eq_true (by omega))] | rw [ite_eq_right_of_eq_false _ _ (eq_false (by omega))])
+    all_goals (simp <;> omega)
+  case ins c n =>
+    cases c <;> simp [Impact.Op.encode] <;> unfold Impact.unpackOpcode <;>
+      repeat (first | rw [ite_eq_left_of_eq_true _ _ (eq_true (by omega))] | rw [ite_eq_right_of_eq_false _ _ (eq_false (by omega))])
+    all_goals (simp <;> omega)
+  all_goals simp [Impact.Op.encode] <;> unfold Impact.unpackOpcode <;>
+    repeat (first | rw [ite_eq_left_of_eq_true _ _ (eq_true (by omega))] | rw [ite_eq_right_of_eq_false _ _ (eq_false (by omega))])
+  all_goals (simp <;> omega)
+
+/-- On operands in range the encoding of these instructions is injective in the family and the
+    operand: two such instructions with the same first public-input element are the same
+    instruction with the same operand. -/
+theorem Impact.Op.packed_of_opcode {a b : Impact.Op Int} {x y : Nat × Nat}
+    (ha : a.operandsInRange) (hb : b.operandsInRange) (pa : a.packed = some x) (pb : b.packed = some y)
+    (h : (a.encode id).head? = (b.encode id).head?) : x = y := by
+  have := Impact.Op.unpackOpcode_head ha pa
+  rw [h, Impact.Op.unpackOpcode_head hb pb] at this
+  exact Option.some.inj this.symm
+
+/-- Ledger fields must be declared in index order with no gaps, every
+    cross-contract call (a witness, native or typed, named `call:…`) must go
+    through a declared contract type, which the executor needs to run it, and
+    every ledger instruction's packed operands must be in range
+    (`Impact.Op.operandsInRange`). `Contract.emitAll` runs it on the shipped
+    contract, so the last condition is checked on every circuit as optimized. -/
 def Contract.check (c : Contract) : Except String Unit := do
   let mut i := 0
   for f in c.ledger do
@@ -35,12 +103,31 @@ def Contract.check (c : Contract) : Except String Unit := do
     i := i + 1
   for circ in c.circuits ++ c.constructor.toList do
     for s in circ.body do
-      if let .witness _ name _ _ _ := s then
+      let callName? : Option String := match s with
+        | .witness _ name _ _ _ | .witnessTyped _ name _ _ _ => some name
+        | _ => none
+      if let some name := callName? then
         if name.startsWith "call:" then
           let declared := c.interfaces.any fun i =>
             i.circuits.any fun k => callWitnessName i.name k.name == name
           unless declared do
             throw s!"{circ.name}: {name} is not a circuit of a contract type declared for contract {c.name}"
+      let ops : List (Impact.Op Expr) := match s with
+        | .ledger _ _ ops | .ledgerTyped _ _ ops => ops
+        | _ => []
+      unless ops.all Impact.Op.operandsInRange do
+        throw s!"{circ.name}: a ledger instruction's operand does not fit in its opcode"
+
+-- A typed witness named like a cross-contract call is checked as a native one is, and an
+-- operand out of range is refused.
+private def checkDemo (s : Stmt) : Contract :=
+  { name := "demo", ledger := [],
+    circuits := [{ name := "f", args := [], inputs := [], body := #[s], result := .tuple [], outputs := [] }] }
+#guard (checkDemo (.witnessTyped (.const 1) "call:T.g" [] [] (.tuple []))).check matches .error _
+#guard (checkDemo (.witness (.const 1) "call:T.g" [] [] (.tuple []))).check matches .error _
+#guard (checkDemo (.ledger (.const 1) [] [.dup 15, .swap 15, .ins true 15])).check matches .ok _
+#guard (checkDemo (.ledger (.const 1) [] [.dup 16])).check matches .error _
+#guard (checkDemo (.ledgerTyped (.const 1) [] [.idx false false []])).check matches .error _
 
 namespace Export
 

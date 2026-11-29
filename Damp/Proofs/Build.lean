@@ -17,7 +17,13 @@ about the ZKIR shipped for it, at every optimization level, with and without
 original (`ShippedBase`: disclosure, the ZKIR means the shipped circuit
 exactly, unused bindings included (`Emit.circuit_exact`), accepts what the
 executor records on it, the ledger check and its consequence for public
-inputs, producer obligations, reading back) holds for every build. What
+inputs, producer obligations, reading back, the original's interface kept
+(`Pass.KeepsInterface`: name, arguments, inputs, result, commitment flag,
+builder errors, output types, witness names and shapes), and no public inputs
+for a circuit that needs no proof) holds for every build. The `.zkir` files
+written are exactly those of the shipped circuits that need a proof
+(`mem_zkirFiles`), and a circuit the builder flagged is refused at every
+level (`buildCore_refuses_errors`). What
 relates runs of the shipped circuit to runs of the original depends on the
 flag (`ShippedAs`):
 
@@ -53,6 +59,7 @@ import Damp.Proofs.ZkirText
 import Damp.Proofs.ExportJson
 import Damp.Proofs.Shipped
 import Damp.Proofs.Disclosure
+import Damp.Proofs.NeedsProof
 
 namespace Damp
 open IR
@@ -104,13 +111,55 @@ theorem buildPass_soundLedger (level : OptLevel) (h : level ≠ .max) : Pass.Sou
   · exact Pass.SoundLedger.after_sound (f := buildPass .full) (buildPass_sound .full h) ledgerPasses_soundLedger
   · exact absurd rfl h
 
-/-- Every level's pass keeps whether the ZKIR asks for the communications
-    commitment. -/
-theorem buildPass_keepsComm : ∀ (level : OptLevel), Pass.KeepsComm (buildPass level)
-  | .none => Pass.KeepsComm.id
-  | .default => Circuit.optimize_keepsComm
-  | .full => Circuit.optimizeFull_keepsComm
-  | .max => Circuit.optimizeMax_keepsComm
+/-- Every level's pass, with or without the ledger passes, keeps the
+    circuit's interface: name, arguments, inputs, result, commitment flag,
+    builder errors, output types, and the signature of every witness call
+    (`Pass.KeepsInterface`). -/
+theorem buildPassWith_keepsInterface (level : OptLevel) (ledgerOpt : Bool) :
+    Pass.KeepsInterface (buildPassWith level ledgerOpt) := by
+  have hl : Pass.KeepsInterface level.pass := by
+    cases level
+    · exact Pass.KeepsInterface.id
+    · exact Circuit.optimize_keepsInterface
+    · exact Circuit.optimizeFull_keepsInterface
+    · exact Circuit.optimizeMax_keepsInterface
+  cases ledgerOpt
+  · exact hl
+  · intro c
+    refine (runPasses_keepsInterface _ ?_ _).trans (hl c)
+    split
+    · exact ledgerMaxPasses_keepsInterface
+    · exact ledgerPasses_keepsInterface
+
+/-- A circuit the builder flagged is not emitted. -/
+theorem Emit.circuit_errors {c : Circuit} {e : String} {es : List String} (h : c.errors = e :: es) :
+    Emit.circuit c = .error e := by
+  unfold Emit.circuit; rw [h]; rfl
+
+/-- ... at any level: the passes keep the builder's errors, so a circuit with
+    any is refused after optimizing as before (`Emit.circuit` reads `errors`
+    only on the shipped circuit). -/
+theorem Emit.circuit_buildPassWith_errors (level : OptLevel) (ledgerOpt : Bool) {c : Circuit} {e : String}
+    {es : List String} (h : c.errors = e :: es) : Emit.circuit (buildPassWith level ledgerOpt c) = .error e :=
+  Emit.circuit_errors (((buildPassWith_keepsInterface level ledgerOpt) c).errors.trans h)
+
+/-- The `.zkir` files written: one for each emitted circuit that needs a proof
+    and is not the constructor, named after it, holding its ZKIR. -/
+theorem mem_zkirFiles {srcs : List (Circuit × Zkir.IrSource)} {name text : String} :
+    (name, text) ∈ zkirFiles srcs ↔ ∃ x ∈ srcs, x.1.needsProof = true ∧ x.1.name ≠ "constructor" ∧
+      name = s!"{x.1.name}.zkir" ∧ text = x.2.toJson.pretty ++ "\n" := by
+  simp only [zkirFiles, List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨circ, src⟩, hx, h⟩
+    split at h
+    · next hc =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
+      exact ⟨(circ, src), hx, hc.1, hc.2, h.1.symm, h.2.symm⟩
+    · cases h
+  · rintro ⟨⟨circ, src⟩, hx, hn, hc, rfl, rfl⟩
+    refine ⟨(circ, src), hx, ?_⟩
+    simp [hn, hc]
 
 theorem shipped_allCircuits (c : Contract) (level : OptLevel) (ledgerOpt : Bool := false) :
     (c.optimize level ledgerOpt).allCircuits = c.allCircuits.map (buildPassWith level ledgerOpt) := by
@@ -275,6 +324,22 @@ structure ShippedBase (circ s : Circuit) (src : Zkir.IrSource) : Prop where
       `Json.parse`, is tested, not proved (`test/jsontext.sh`). -/
   readsBackText : ∀ text, Zkir.Text.lex text = .ok (Zkir.Text.toks src.toJson) →
     (Zkir.Text.parse text >>= Zkir.IrSource.ofJson) = .ok src
+  /-- (8) The shipped circuit has the original's interface: name, arguments,
+      inputs, result, commitment flag, builder errors and output types, and
+      every witness call it makes has the name and shape of one the original
+      makes (`Circuit.SameInterface`, from `Pass.KeepsInterface`). These are
+      what `contract.json` tells the JS executor to convert arguments, results
+      and witness answers with, and what decides whether the proof binds a
+      communications commitment. -/
+  interface : s.SameInterface circ
+  /-- (9) If the shipped circuit needs no proof (no `.zkir` file is written
+      for it, `mem_zkirFiles`), it has no public inputs: no run its ZKIR
+      accepts declares any, and no call the executor completes on it records
+      any (`Circuit.run_groups_of_needsProof`, `Exec.run_groups_of_needsProof`). -/
+  noProof : s.needsProof = false →
+    (∀ (p : Prims) (inputs priv pub : List Fr) (o : Outcome), src.run p inputs priv pub = some o → o.groups = []) ∧
+    ∀ {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (inputs : List Fr) (w : ω) (l : σ)
+      (r : Exec.Result ω σ), Exec.run p O s inputs w l = some r → r.groups = []
 
 /-- Everything proved about the ZKIR `src` shipped for the contract circuit
     `circ`, when the shipped circuit is `s` and the build ran without
@@ -409,7 +474,7 @@ theorem ShippedAs.base {sound : Prims → Prop} {ledgerOpt : Bool} {circ s : Cir
 
 theorem shippedBase_of {f : Pass} {circ : Circuit} {src : Zkir.IrSource}
     (hd : circ.checkDisclosure = .ok ()) (hl : (f circ).checkLedger = .ok ())
-    (he : Emit.circuit (f circ) = .ok src) : ShippedBase circ (f circ) src where
+    (he : Emit.circuit (f circ) = .ok src) (hi : (f circ).SameInterface circ) : ShippedBase circ (f circ) src where
   disclosure := hd
   exact p inputs priv pub :=
     Emit.circuitCore_correct p _ src (Emit.circuit_eq_core _ src he) inputs priv pub
@@ -420,6 +485,10 @@ theorem shippedBase_of {f : Pass} {circ : Circuit} {src : Zkir.IrSource}
   producer := Emit.circuit_checkProducer _ src he
   readsBack := Zkir.IrSource.ofJson_toJson_of_emitted he
   readsBackText := Zkir.IrSource.ofText_of_emitted he
+  interface := hi
+  noProof hn := ⟨fun p inputs priv pub _ h =>
+      Circuit.run_groups_of_needsProof hn ((Emit.circuit_exact p _ src he inputs priv pub).symm.trans h),
+    fun _ _ _ _ _ _ h => Exec.run_groups_of_needsProof hn h⟩
 
 /-- **Noninterference of the shipped ZKIR.** For a pass sound at `p` and a
     circuit that passes the disclosure check, two runs the ZKIR emitted for
@@ -452,22 +521,22 @@ theorem shipped_noninterference {p : Prims} {f : Pass} (hf : Pass.SoundFor p f) 
   simp only [Zkir.Outcome.activeInputs, hg]
 
 theorem shippedOK_of {f : Pass} {sound : Prims → Prop} (hf : ∀ p, sound p → Pass.SoundFor p f)
-    (hk : Pass.KeepsComm f) {circ : Circuit} {src : Zkir.IrSource}
+    (hi : Pass.KeepsInterface f) {circ : Circuit} {src : Zkir.IrSource}
     (hd : circ.checkDisclosure = .ok ()) (hl : (f circ).checkLedger = .ok ())
     (he : Emit.circuit (f circ) = .ok src) : ShippedOK sound circ (f circ) src :=
-  { shippedBase_of hd hl he with
+  { shippedBase_of hd hl he (hi circ) with
     complete := fun p hp inputs priv pub => by
       rw [Emit.circuit_exact p _ src he]; exact (hf p hp).run circ inputs priv pub
-    sameAsNoOpt := fun p hp src₀ h₀ pre => shipped_preprocessFor (hf p hp) hk circ src src₀ he h₀ pre
+    sameAsNoOpt := fun p hp src₀ h₀ pre => shipped_preprocessFor (hf p hp) hi.keepsComm circ src src₀ he h₀ pre
     noninterference := fun p hp in₁ in₂ priv₁ priv₂ pub o₁ o₂ h₁ h₂ hagree =>
       shipped_noninterference (hf p hp) hd he in₁ in₂ priv₁ priv₂ pub o₁ o₂ h₁ h₂ hagree
     exec_same := fun p hp O inputs w l => (hf p hp).exec O circ inputs w l }
 
 theorem shippedLedgerOK_of {f : Pass} {sound : Prims → Prop} (hf : ∀ p, sound p → Pass.SoundLedgerFor p f)
-    {circ : Circuit} {src : Zkir.IrSource}
+    (hi : Pass.KeepsInterface f) {circ : Circuit} {src : Zkir.IrSource}
     (hd : circ.checkDisclosure = .ok ()) (hl : (f circ).checkLedger = .ok ())
     (he : Emit.circuit (f circ) = .ok src) : ShippedLedgerOK sound circ (f circ) src :=
-  have hb := shippedBase_of hd hl he
+  have hb := shippedBase_of hd hl he (hi circ)
   { hb with
     exec_ledger := fun p hp {_} H w hw inputs private_ σ hσ => (hf p hp).exec H w hw circ inputs private_ σ hσ
     complete_exec := fun p hp {_} H w hw inputs private_ σ hσ r hr => by
@@ -502,8 +571,11 @@ theorem shippedLedgerOK_of {f : Pass} {sound : Prims → Prop} (hf : ∀ p, soun
     bindings included), accepts what the executor records on the shipped
     circuit, the shipped circuit passes the ledger check (with its
     consequence for the executor's public inputs), the ZKIR meets the
-    producer obligations, and its JSON reads back as itself, as a JSON tree
-    and as text (for every text that lexes as its tokens). Without
+    producer obligations, its JSON reads back as itself, as a JSON tree
+    and as text (for every text that lexes as its tokens), the shipped
+    circuit has the original's interface, and if it needs no proof it has no
+    public inputs. The `.zkir` files written (`zkirFiles srcs`) are those of
+    the shipped circuits that need a proof, other than the constructor. Without
     `--ledger-opt` (`ShippedOK`), the ZKIR accepts exactly the runs the
     original circuit accepts with the same observable outcome, accepts
     exactly the proof data the `--no-opt` ZKIR accepts, satisfies the
@@ -519,13 +591,15 @@ theorem build_correct {c : Contract} {level : OptLevel} {ledgerOpt : Bool} {ship
     {srcs : List (Circuit × Zkir.IrSource)} (h : c.buildCore level ledgerOpt = .ok (shipped, srcs)) :
     shipped = c.optimize level ledgerOpt ∧
     shipped.check = .ok () ∧
-    srcs.map (·.1) = c.allCircuits.map (buildPassWith level ledgerOpt) ∧
+    (srcs.map (·.1) = c.allCircuits.map (buildPassWith level ledgerOpt) ∧
+      ∀ name text, (name, text) ∈ zkirFiles srcs → ∃ x ∈ srcs, x.1.needsProof = true ∧
+        x.1.name ≠ "constructor" ∧ name = s!"{x.1.name}.zkir" ∧ text = x.2.toJson.pretty ++ "\n") ∧
     ∀ circ ∈ c.allCircuits, ∃ src, (buildPassWith level ledgerOpt circ, src) ∈ srcs ∧
       ShippedAs level.SoundAt ledgerOpt circ (buildPassWith level ledgerOpt circ) src := by
   obtain ⟨hs, hd, hl, hc, hm, he⟩ := buildCore_ok h
   subst hs
   rw [shipped_allCircuits c level ledgerOpt] at hl hm
-  refine ⟨rfl, hc, hm, ?_⟩
+  refine ⟨rfl, hc, ⟨hm, fun _ _ hz => mem_zkirFiles.mp hz⟩, ?_⟩
   intro circ hcirc
   have hmem : buildPassWith level ledgerOpt circ ∈ srcs.map (·.1) := by
     rw [hm]; exact List.mem_map_of_mem hcirc
@@ -533,10 +607,10 @@ theorem build_correct {c : Contract} {level : OptLevel} {ledgerOpt : Bool} {ship
   simp only at hs; subst hs
   refine ⟨src, hx, ?_⟩
   cases ledgerOpt
-  · exact shippedOK_of (buildPass_soundFor level) (buildPass_keepsComm level) (hd circ hcirc)
+  · exact shippedOK_of (buildPass_soundFor level) (buildPassWith_keepsInterface level false) (hd circ hcirc)
       (hl _ (List.mem_map_of_mem hcirc)) (he _ hx)
-  · exact shippedLedgerOK_of (buildPass_soundLedgerFor level) (hd circ hcirc)
-      (hl _ (List.mem_map_of_mem hcirc)) (he _ hx)
+  · exact shippedLedgerOK_of (buildPass_soundLedgerFor level) (buildPassWith_keepsInterface level true)
+      (hd circ hcirc) (hl _ (List.mem_map_of_mem hcirc)) (he _ hx)
 
 /-- `build_correct` for a build without `--ledger-opt`, in the form it had
     before the flag existed: `ShippedOK`, `Pass.Sound` strength. -/
@@ -544,7 +618,9 @@ theorem build_correct_sound {c : Contract} {level : OptLevel} {shipped : Contrac
     {srcs : List (Circuit × Zkir.IrSource)} (h : c.buildCore level = .ok (shipped, srcs)) :
     shipped = c.optimize level ∧
     shipped.check = .ok () ∧
-    srcs.map (·.1) = c.allCircuits.map (buildPass level) ∧
+    (srcs.map (·.1) = c.allCircuits.map (buildPass level) ∧
+      ∀ name text, (name, text) ∈ zkirFiles srcs → ∃ x ∈ srcs, x.1.needsProof = true ∧
+        x.1.name ≠ "constructor" ∧ name = s!"{x.1.name}.zkir" ∧ text = x.2.toJson.pretty ++ "\n") ∧
     ∀ circ ∈ c.allCircuits, ∃ src, (buildPass level circ, src) ∈ srcs ∧
       ShippedOK level.SoundAt circ (buildPass level circ) src :=
   build_correct h
@@ -555,10 +631,33 @@ theorem build_correct_ledgerOpt {c : Contract} {level : OptLevel} {shipped : Con
     {srcs : List (Circuit × Zkir.IrSource)} (h : c.buildCore level true = .ok (shipped, srcs)) :
     shipped = c.optimize level true ∧
     shipped.check = .ok () ∧
-    srcs.map (·.1) = c.allCircuits.map (buildPassWith level true) ∧
+    (srcs.map (·.1) = c.allCircuits.map (buildPassWith level true) ∧
+      ∀ name text, (name, text) ∈ zkirFiles srcs → ∃ x ∈ srcs, x.1.needsProof = true ∧
+        x.1.name ≠ "constructor" ∧ name = s!"{x.1.name}.zkir" ∧ text = x.2.toJson.pretty ++ "\n") ∧
     ∀ circ ∈ c.allCircuits, ∃ src, (buildPassWith level true circ, src) ∈ srcs ∧
       ShippedLedgerOK level.SoundAt circ (buildPassWith level true circ) src :=
   build_correct h
+
+/-- **A circuit the builder flagged is refused at every level.** If a circuit
+    of the contract has builder errors, `buildCore` fails, whatever the level
+    and with or without `--ledger-opt`. -/
+theorem buildCore_refuses_errors {c : Contract} {level : OptLevel} {ledgerOpt : Bool} {circ : Circuit}
+    (hc : circ ∈ c.allCircuits) (he : circ.errors ≠ []) :
+    ∀ r, c.buildCore level ledgerOpt ≠ .ok r := by
+  rintro ⟨shipped, srcs⟩ h
+  obtain ⟨hs, -, -, -, hm, hemit⟩ := buildCore_ok h
+  subst hs
+  rw [shipped_allCircuits c level ledgerOpt] at hm
+  have hmem : buildPassWith level ledgerOpt circ ∈ srcs.map (·.1) := by
+    rw [hm]; exact List.mem_map_of_mem hc
+  obtain ⟨⟨s, src⟩, hx, rfl⟩ := List.mem_map.mp hmem
+  obtain ⟨e, es, hes⟩ : ∃ e es, circ.errors = e :: es := by
+    cases h' : circ.errors with
+    | nil => exact absurd h' he
+    | cons e es => exact ⟨e, es, rfl⟩
+  have := hemit _ hx
+  rw [Emit.circuit_buildPassWith_errors level ledgerOpt hes] at this
+  cases this
 
 /-- **What `contract.json` gives the executor.** If `buildCore` succeeds, the
     contract written to `contract.json` is the shipped contract `c.optimize level`,

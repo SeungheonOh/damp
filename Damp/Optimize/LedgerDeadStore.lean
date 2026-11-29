@@ -14,6 +14,9 @@ constant guard 1. Only what the dropped write would have left can differ, and
 the second write replaces it; a failure of the first write (the key does not
 fit the state, the state has no such slot) is a failure of the second on the
 same state.
+A checkpoint (`Kernel.checkpoint`, the statement `[ckpt]`) is a ledger statement, so it
+ends the search like any other: a write before a checkpoint is what the guaranteed part
+of the transaction leaves, and is never dropped because of a write after it.
 Typed statements: a typed witness call is a witness call, and typed bindings,
 unpackings and equality constraints are passed like bindings; a typed ledger
 statement ends the search. A variable that may hold a typed value does not make

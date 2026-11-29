@@ -23,7 +23,20 @@ then leaves
 * the same outputs,
 * the same private transcript (witness results),
 * the same private state,
-* the same ledger state: contract state, call context and effects.
+* the same ledger state: contract state, call context, effects, and the
+  checkpoint log (`LedgerState.ckpts`).
+
+The checkpoint log is what makes the place of `Kernel.checkpoint` part of the
+comparison. A `ckpt` is where Midnight may cut the call's transcript into a
+guaranteed and a fallible part: the guaranteed part's state change and effects
+stand even if the fallible part fails. The model's `ckpt` therefore appends
+the VM's stack at that point to a log (`Damp/Ledger/Vm.lean`), and two runs
+leave the same log exactly when they pass the same number of checkpoints and,
+at each in order, have made the same contract state and the same effects. A
+pass that moves a write or a claim to the other side of a checkpoint, drops a
+write before one because of an overwrite after it, or adds or removes a
+checkpoint is not sound in this sense, although the final state and the final
+effects of a completed call are the same.
 
 What it does **not** promise, by design:
 
@@ -31,7 +44,30 @@ What it does **not** promise, by design:
   and the public inputs (`Result.groups`): the rewritten circuit sends fewer
   or different Impact programs, so its transcript is different, and so is its
   verifier key;
-* gas, which is a function of the programs sent (and is not modelled);
+* gas, which is a function of the programs sent (and is not modelled), and
+  with it which of several checkpoints Midnight cuts at (it fills the
+  guaranteed part up to its budget): the log pins what every possible cut
+  leaves, not the choice;
+* the effects of the part after a cut *counted from nothing*. The log holds
+  the effects claimed up to each checkpoint and the final state those at the
+  end; the fallible part of a transaction declares what was claimed after
+  the cut only. A claim after a checkpoint of something already claimed
+  before it changes the second and not the first. No pass adds or drops such
+  a claim, but the notion does not rule it out;
+* on which side of a checkpoint a *read* stands. A `popeq` changes neither the
+  state nor the effects, and the executor gathers what it reads without
+  checking anything, so the log does not see it: a pass that answered a read
+  after a checkpoint from one before it, or moved a read across one, would be
+  sound in this sense. It matters on chain: within one transaction another
+  call's part may run between this call's guaranteed and fallible parts, and
+  the read's `popeq` in the fallible part is what would notice. The passes
+  therefore do neither, by their own rules: `ledgerReuse` forgets every fact
+  at a statement with a `ckpt` (`keepsFactExt`), `ledgerQueryReuse` and
+  `ledgerDupRead` take no query or read block with a `ckpt` and none across
+  one, `ledgerHoist` stops at one (`Stmt.hasCkpt`), `ledgerSink` exchanges two
+  ledger statements only when neither has a `ckpt`, and `ledgerMerge` keeps
+  the order. Those rules are held by the examples (`Examples/OptLedger*.lean`)
+  and by `test/ledger-opt.sh`, not by a theorem;
 * anything about ledger oracles other than the model (a pass sound in this
   sense may be wrong against a ledger that answers two identical reads
   differently, which the real one does not);
@@ -57,8 +93,9 @@ open Damp.Zkir (Prims)
 open Damp.Exec Damp.Ledger
 
 /-- What a completed call leaves that `Pass.SoundLedger` keeps: the outputs,
-    the private transcript, the private state and the ledger state. Not the
-    public transcript or the public inputs. -/
+    the private transcript, the private state and the ledger state (for the
+    modelled ledger: contract state, call context, effects and the checkpoint
+    log). Not the public transcript or the public inputs. -/
 def _root_.Damp.Exec.Result.ledgerObservable {ω σ : Type} (r : Exec.Result ω σ) :
     List Fr × List Fr × ω × σ :=
   (r.outputs, r.priv, r.private_, r.ledger)

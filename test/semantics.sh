@@ -9,6 +9,11 @@
 #    (executor/test/semantics-vectors.mjs) into $DAMP_SEM_OUT (default build/semantics).
 # 3. Runs the Lean evaluator on every vector (lake exe damp-semantics-test):
 #    one ok/FAIL line per check, then a summary. Exits non-zero on any FAIL.
+# 4. The typed instructions: executor/test/typed-ops.mjs checks every typed
+#    operation of the executor against independent computations and against
+#    Midnight's real checker on one synthetic circuit per case, and writes those
+#    circuits with the checker's verdicts as vectors into $DAMP_SEM_OUT/typed;
+#    the Lean evaluator must reach the same verdict on each.
 #
 # SEM_REUSE=1 skips step 1 when $DAMP_ORACLE already holds a build.
 set -euo pipefail
@@ -36,3 +41,7 @@ rm -rf "$out"; mkdir -p "$out"
 .lake/build/bin/damp-semantics-test "$out/vectors.json" \
   --emitted "$oracle"/lean/*/zkir/*.zkir \
   --other "$out"/synthetic/*.zkir "$oracle"/compact/*/zkir/*.zkir
+
+mkdir -p "$out/typed"
+(cd executor && TYPED_VECTORS="../$out/typed" node test/typed-ops.mjs)
+.lake/build/bin/damp-semantics-test "$out/typed/vectors.json"

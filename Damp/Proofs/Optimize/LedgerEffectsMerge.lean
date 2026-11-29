@@ -176,6 +176,9 @@ theorem ledgerOracle_effectsMerge (H : Hooks) (p : Prims) (env : Env)
                 rw [popeqAligns_append, hpeq1, hpeq2]; rfl
               have hnr1 := LedgerSink.noPopeq_toR p env hno1 hreq1 htor1
               have hnr2 := LedgerSink.noPopeq_toR p env hno2 hreq2 htor2
+              -- neither program has a `ckpt`: no run of either records a checkpoint
+              have hnc1 := noCkpt_toR (LedgerSink.effectsSlots_noCkpt heff1) hreq1 htor1
+              have hnc2 := noCkpt_toR (LedgerSink.effectsSlots_noCkpt heff2) hreq2 htor2
               rcases LedgerSink.effectsSlotsGo_runR H p env ops₁.length ops₁ fops₁ rops₁ [.st, .eff, .ctx]
                   S₁ l.vm l.vm (Nat.le_refl _) hgo1 (fun _ h => h) hreq1 htor1 hinit1 with
                 ⟨hn1, _⟩ | ⟨s₁, _, hr1, _, hrel1⟩
@@ -187,6 +190,7 @@ theorem ledgerOracle_effectsMerge (H : Hooks) (p : Prims) (env : Env)
                 have hrds1 : s₁.reads = [] := by
                   have hr := LedgerSink.noPopeq_runR_reads H hnr1 hr1
                   simpa [LedgerState.vm, VmState.init] using hr
+                have hck1 : s₁.ckpts = [] := runR_ckpts_eq H _ rops₁ (Nat.le_refl _) hnc1 _ _ hr1
                 cases hdec1 : (a₁.zipIdx 0).mapM slotDecode with
                 | none =>
                     have hdec_a1 : decodeEffects e_eff.val = none := by
@@ -236,7 +240,8 @@ theorem ledgerOracle_effectsMerge (H : Hooks) (p : Prims) (env : Env)
                     let l₁ : LedgerState := { l with effects := .array d₁ }
                     have hq1_some : ledgerOracle H fops₁ l = some ([], l₁) := by
                       simp only [ledgerOracle, htor1, query, hr1, hs1, Option.bind_eq_bind, Option.bind_some]
-                      simp only [he_st, ite_true, hdec_a1, Option.pure_def, hpeq1, hrds1, readBack]
+                      simp only [he_st, ite_true, hdec_a1, Option.pure_def, hpeq1, hrds1, readBack, hck1,
+                        List.append_nil]
                       rfl
                     have hagree2 : ∀ i ∈ S₂, a₁[i]? = d₁[i]? := by
                       intro i hiS2
@@ -280,6 +285,9 @@ theorem ledgerOracle_effectsMerge (H : Hooks) (p : Prims) (env : Env)
                         have hr := LedgerSink.noPopeq_runR_reads H hnr2 hr2b
                         simpa [LedgerState.vm, VmState.init] using hr
                       have hrds2a : s₂.reads = [] := hreads2.trans hrds2b
+                      have hck2a : s₂.ckpts = [] :=
+                        (runR_ckpts_eq H _ rops₂ (Nat.le_refl _) hnc2 _ _ hr2a).trans hck1
+                      have hck2b : s₂'.ckpts = [] := runR_ckpts_eq H _ rops₂ (Nat.le_refl _) hnc2 _ _ hr2b
                       have hzip_eq : (a₂.zipIdx 0).mapM slotDecode = (d₂.zipIdx 0).mapM slotDecode := by
                         apply mapM_zipIdx_ext slotDecode a₂ d₂ 0 (by omega)
                         intro i x₁ x₂ ha2i hd2i
@@ -308,7 +316,7 @@ theorem ledgerOracle_effectsMerge (H : Hooks) (p : Prims) (env : Env)
                       | none => rfl
                       | some eff'' =>
                           simp only [hpeq12, hpeq2, hrds2a, hrds2b, readBack,
-                            Option.bind_some, Option.pure_def]
+                            Option.bind_some, Option.pure_def, hck2a, hck2b, List.append_nil]
                           rfl
 
 /-- Executing a merged effects-only ledger pair equals executing the two sequentially. -/

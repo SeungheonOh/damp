@@ -29,6 +29,10 @@ private def wr (g : Expr) (i : Nat) (e : Expr) : Stmt :=
 private def ctx (g : Expr) (i v : Nat) : Stmt :=
   .ledger g [v] [.dup 2, .idx true false [key i], .popeq false [.bytes 8] [.var v]]
 
+/-- The instructions of a `Cell.write`. -/
+private def opsOfWr (i : Nat) (e : Expr) : List (Op Expr) :=
+  [.push false (key i), .push true ⟨[.field], [e]⟩, .ins false 1]
+
 private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit where
   name := "t"
   args := []
@@ -79,6 +83,13 @@ private def c2 := mk 1 [rd one 1 10, .bind 20 "t" (.add (.var 10) (.const 1)), w
 #guard hoisted (mk 1 [.ledger one [] [.pop, .pushNull false], wr (.var 0) 3 (.var 0), ctx one 2 12]
   [.var 12]) == "LLC"
 
+-- a checkpoint between: the read stays on its side of it (`Stmt.hasCkpt`), alone or in a longer program
+#guard hoisted (mk 1 [rd one 1 10, .ledger one [] [.ckpt], ctx one 2 12] [.var 12]) == "LLC"
+#guard hoisted (mk 1 [rd one 1 10, .ledger one [] ([.ckpt] ++ opsOfWr 3 (.var 0)), ctx one 2 12] [.var 12]) == "LLC"
+-- and still moves up as far as the checkpoint (it joins the checkpoint's own statement, after the `ckpt`)
+#guard hoisted (mk 1 [rd one 1 10, .ledger one [] [.ckpt], rd one 2 11, wr (.var 0) 3 (.var 0), ctx one 2 12]
+  [.var 12]) == "LLCLL"
+
 /-! ### Runs through the executor against the VM model -/
 
 private def σ₀ : LedgerState where
@@ -92,7 +103,7 @@ private def run (c : Circuit) (inputs : List Nat) : String :=
   match Exec.run Crypto.prims (oracles merkleHooks (Exec.liftWitness noWitness)) c (inputs.map Fr.ofNat) () σ₀ with
   | none => "fails"
   | some r => reprStr (r.ledgerObservable.1.map (·.val), r.priv.map (·.val), r.ledger.state, r.ledger.context,
-      r.ledger.effects)
+      r.ledger.effects, r.ledger.ckpts)
 private def same (c : Circuit) (inputs : List Nat) : Bool :=
   run c inputs == run c.ledgerHoist inputs && run c inputs == run c.ledgerHoist.ledgerMerge inputs
 
@@ -111,6 +122,13 @@ private def c4 := mk 1 [rd one 1 10, wr (.var 0) 3 (.var 0), ctx one 5 12] [.var
 #guard hoisted c4 == "LCL"
 #guard run c4 [1] == "fails"
 #guard same c4 [1]
+
+-- with a checkpoint: the same run, the same checkpoint log
+private def c5 := mk 1 [rd one 1 10, .ledger one [] [.ckpt], rd one 2 11, wr (.var 0) 3 (.var 0), ctx one 2 12]
+  [.var 10, .var 11, .var 12]
+#guard run c5 [1] != "fails"
+#guard same c5 [1]
+#guard same c5 [0]
 
 /-! ### Size: 32 context reads, each behind a write under another guard -/
 

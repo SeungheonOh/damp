@@ -151,7 +151,9 @@ def exprVars? : List Expr → Option (List Var)
   | .var v :: es => (exprVars? es).map (v :: ·)
   | _ => none
 
-/-- Match two consecutive identical read-only blocks when no prior jump is active (`remSkip == 0`). -/
+/-- Match two consecutive identical read-only blocks when no prior jump is active (`remSkip == 0`).
+    The block has no `ckpt` (`noCkpt`; `pureOpEffect` has none, so no run reaches one anyway): the
+    read that is dropped and the one that answers it are on the same side of every checkpoint. -/
 def matchDupBlock (ops : List (Op Expr)) : Option (List (Op Expr) × List Var × List (Var × Var)) :=
   match ops with
   | .dup 0 :: rest₁ =>
@@ -159,7 +161,8 @@ def matchDupBlock (ops : List (Op Expr)) : Option (List (Op Expr) × List Var ×
       | some (body₁, c₁, al₁, es₁, .dup 0 :: rest₂) =>
           match splitAtPopeq rest₂ with
           | some (body₂, _c₂, al₂, es₂, after₂) =>
-              if LedgerCompMerge.sameOps body₁ body₂ && (al₁ == al₂) && (checkReadBody body₁).isSome then
+              if LedgerCompMerge.sameOps body₁ body₂ && (al₁ == al₂) && (checkReadBody body₁).isSome &&
+                  noCkpt body₁ then
                 match exprVars? es₁, exprVars? es₂ with
                 | some vs₁, some vs₂ =>
                     if vs₁.length == alignWidth al₁ && vs₂.length == alignWidth al₁ then

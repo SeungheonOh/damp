@@ -767,12 +767,12 @@ private theorem exec_roOp_unary {H : Hooks} (rop₁ rop₂ : ROp)
       ROp.exec H s rop₁ = (do let (e, s') ← s.pop; let v ← stepFn e; pure (s'.pushNew (.cell v), 0)))
     {q₁ q₂ : LedgerState} {top : List Entry} (htop_len : top.length = d) (htop_key : ∀ e ∈ top, KeyGe2 e)
     {c : Cache} {reads : List AV} :
-    let s₁ : VmState := ⟨top ++ initStack q₁, c, reads⟩
-    let s₂ : VmState := ⟨top ++ initStack q₂, c, reads⟩
+    let s₁ : VmState := ⟨top ++ initStack q₁, c, reads, []⟩
+    let s₂ : VmState := ⟨top ++ initStack q₂, c, reads, []⟩
     (∃ s₁', ROp.exec H s₁ rop₁ = some (s₁', 0) ∧
       ∃ top' c' reads', top'.length = ((d : Int) + delta).toNat ∧ (∀ e ∈ top', KeyGe2 e) ∧
-        s₁' = ⟨top' ++ initStack q₁, c', reads'⟩ ∧
-        ROp.exec H s₂ rop₂ = some (⟨top' ++ initStack q₂, c', reads'⟩, 0)) ∨
+        s₁' = ⟨top' ++ initStack q₁, c', reads', []⟩ ∧
+        ROp.exec H s₂ rop₂ = some (⟨top' ++ initStack q₂, c', reads', []⟩, 0)) ∨
     (ROp.exec H s₁ rop₁ = none ∧ ROp.exec H s₂ rop₂ = none) := by
   subst heq hreq1 hdel0
   cases top with
@@ -787,7 +787,7 @@ private theorem exec_roOp_unary {H : Hooks} (rop₁ rop₂ : ROp)
       | none => right; simp [hv]
       | some v =>
           left
-          refine ⟨⟨{ val := .cell v, strong := true, key := none } :: top' ++ initStack q₁, c, reads⟩,
+          refine ⟨⟨{ val := .cell v, strong := true, key := none } :: top' ++ initStack q₁, c, reads, []⟩,
             by simp [hv, VmState.pushNew, VmState.push],
             { val := .cell v, strong := true, key := none } :: top', c, reads,
             by simpa using htop_len, ?_, rfl, by simp [hv, VmState.pushNew, VmState.push]⟩
@@ -804,12 +804,12 @@ private theorem exec_roOp_binary {H : Hooks} (rop₁ rop₂ : ROp)
       ROp.exec H s rop₁ = (do let (a, s1) ← s.pop; let (b, s2) ← s1.pop; let v ← stepFn a b; pure (s2.pushNew (.cell v), 0)))
     {q₁ q₂ : LedgerState} {top : List Entry} (htop_len : top.length = d) (htop_key : ∀ e ∈ top, KeyGe2 e)
     {c : Cache} {reads : List AV} :
-    let s₁ : VmState := ⟨top ++ initStack q₁, c, reads⟩
-    let s₂ : VmState := ⟨top ++ initStack q₂, c, reads⟩
+    let s₁ : VmState := ⟨top ++ initStack q₁, c, reads, []⟩
+    let s₂ : VmState := ⟨top ++ initStack q₂, c, reads, []⟩
     (∃ s₁', ROp.exec H s₁ rop₁ = some (s₁', 0) ∧
       ∃ top' c' reads', top'.length = ((d : Int) + delta).toNat ∧ (∀ e ∈ top', KeyGe2 e) ∧
-        s₁' = ⟨top' ++ initStack q₁, c', reads'⟩ ∧
-        ROp.exec H s₂ rop₂ = some (⟨top' ++ initStack q₂, c', reads'⟩, 0)) ∨
+        s₁' = ⟨top' ++ initStack q₁, c', reads', []⟩ ∧
+        ROp.exec H s₂ rop₂ = some (⟨top' ++ initStack q₂, c', reads', []⟩, 0)) ∨
     (ROp.exec H s₁ rop₁ = none ∧ ROp.exec H s₂ rop₂ = none) := by
   subst heq hreq2 hdel1
   cases top with
@@ -828,7 +828,7 @@ private theorem exec_roOp_binary {H : Hooks} (rop₁ rop₂ : ROp)
           | some v =>
               left
               have hd_len : d = top'.length + 2 := by simpa using htop_len.symm
-              refine ⟨⟨{ val := .cell v, strong := true, key := none } :: top' ++ initStack q₁, c, reads⟩,
+              refine ⟨⟨{ val := .cell v, strong := true, key := none } :: top' ++ initStack q₁, c, reads, []⟩,
                 by simp [hv, VmState.pushNew, VmState.push],
                 { val := .cell v, strong := true, key := none } :: top', c, reads,
                 ?_, ?_, rfl, by simp [hv, VmState.pushNew, VmState.push]⟩
@@ -890,12 +890,12 @@ private theorem exec_roOp_step {H : Hooks} {op : Op Expr} {p : Prims} {env : Env
     {q₁ q₂ : LedgerState} (hq : q₁.state = q₂.state)
     {top : List Entry} (htop_len : top.length = d) (htop_key : ∀ e ∈ top, KeyGe2 e)
     {c : Cache} {reads : List AV} :
-    let s₁ : VmState := ⟨top ++ initStack q₁, c, reads⟩
-    let s₂ : VmState := ⟨top ++ initStack q₂, c, reads⟩
+    let s₁ : VmState := ⟨top ++ initStack q₁, c, reads, []⟩
+    let s₂ : VmState := ⟨top ++ initStack q₂, c, reads, []⟩
     (∃ s₁', ROp.exec H s₁ rop₁ = some (s₁', 0) ∧
       ∃ top' c' reads', top'.length = ((d : Int) + delta).toNat ∧ (∀ e ∈ top', KeyGe2 e) ∧
-        s₁' = ⟨top' ++ initStack q₁, c', reads'⟩ ∧
-        ROp.exec H s₂ rop₂ = some (⟨top' ++ initStack q₂, c', reads'⟩, 0)) ∨
+        s₁' = ⟨top' ++ initStack q₁, c', reads', []⟩ ∧
+        ROp.exec H s₂ rop₂ = some (⟨top' ++ initStack q₂, c', reads', []⟩, 0)) ∨
     (ROp.exec H s₁ rop₁ = none ∧ ROp.exec H s₂ rop₂ = none) := by
   intro s₁ s₂
   have hns := roOpEffect_match heff p env opF₁ rop₁ hm1 hr1
@@ -924,7 +924,7 @@ private theorem exec_roOp_step {H : Hooks} {op : Op Expr} {p : Prims} {env : Env
           have hex1 : k + 1 ≤ top.length + (initStack q₁).length := by simp [initStack, htop_len]; omega
           have hex2 : k + 1 ≤ top.length + (initStack q₂).length := by simp [initStack, htop_len]; omega
           left
-          refine ⟨⟨e :: top ++ initStack q₁, c, reads⟩, ?_, e :: top, c, reads,
+          refine ⟨⟨e :: top ++ initStack q₁, c, reads, []⟩, ?_, e :: top, c, reads,
             by rw [List.length_cons, htop_len]; omega, ?_, rfl, ?_⟩
           · simp [ROp.exec, ROp.stackReq, hex1, he, VmState.push, s₁]
           · intro x hx
@@ -960,7 +960,7 @@ private theorem exec_roOp_step {H : Hooks} {op : Op Expr} {p : Prims} {env : Env
                     simp only [top', List.set_cons_zero, List.set_cons_succ, List.cons_append]
                     rw [set_append_left' rest (initStack q₂) k e0 hrest]
                   left
-                  refine ⟨⟨top' ++ initStack q₁, c, reads⟩, ?_, top', c, reads, by simp [top', ← htop_len], ?_, rfl, ?_⟩
+                  refine ⟨⟨top' ++ initStack q₁, c, reads, []⟩, ?_, top', c, reads, by simp [top', ← htop_len], ?_, rfl, ?_⟩
                   · have h0q1 : (e0 :: rest ++ initStack q₁)[0]? = some e0 := by simp
                     simp only [ROp.exec, ROp.stackReq,
                       show ¬ (e0 :: rest ++ initStack q₁).length < k + 2 by simp [initStack]; omega,
@@ -1010,9 +1010,9 @@ private theorem exec_roOp_step {H : Hooks} {op : Op Expr} {p : Prims} {env : Env
                           have hsr : (ROp.idx c0 false (avs.map Key.value)).stackReq = 1 := by
                             simp [ROp.stackReq, hnstack]
                           have hexec (q : LedgerState) :
-                              ROp.exec H ⟨curr :: top' ++ initStack q, c, reads⟩ (ROp.idx c0 false (avs.map Key.value)) =
+                              ROp.exec H ⟨curr :: top' ++ initStack q, c, reads, []⟩ (ROp.idx c0 false (avs.map Key.value)) =
                                 (idxRun c0 (avs.map fun v => { val := .cell v, strong := false, key := none }) c curr).map
-                                  (fun (c', e) => (⟨e :: top' ++ initStack q, c', reads⟩, 0)) := by
+                                  (fun (c', e) => (⟨e :: top' ++ initStack q, c', reads, []⟩, 0)) := by
                             have hflt (f : Key → Bool) (hf : ∀ v, f (.value v) = false) :
                                 (avs.map Key.value).filter f = [] := by
                               rw [List.filter_eq_nil_iff]
@@ -1044,7 +1044,7 @@ private theorem exec_roOp_step {H : Hooks} {op : Op Expr} {p : Prims} {env : Env
                           | some pr =>
                               left
                               have hke := idxRun_key c0 _ c curr pr.1 pr.2 hir (htop_key curr (List.mem_cons_self ..))
-                              refine ⟨⟨pr.2 :: top' ++ initStack q₁, pr.1, reads⟩, by simp,
+                              refine ⟨⟨pr.2 :: top' ++ initStack q₁, pr.1, reads, []⟩, by simp,
                                 pr.2 :: top', pr.1, reads, ?_, ?_, rfl, by simp⟩
                               · simp [← htop_len]
                               · intro x hx
@@ -1060,7 +1060,7 @@ private theorem exec_roOp_step {H : Hooks} {op : Op Expr} {p : Prims} {env : Env
       obtain rfl := ropSame_eq_of_not_popeq hsame (fun c h => by cases h)
       rename_i storage sv
       left
-      refine ⟨⟨{ val := sv, strong := storage, key := none } :: top ++ initStack q₁, c, reads⟩,
+      refine ⟨⟨{ val := sv, strong := storage, key := none } :: top ++ initStack q₁, c, reads, []⟩,
         by simp [ROp.exec, ROp.stackReq, VmState.push, s₁],
         { val := sv, strong := storage, key := none } :: top, c, reads,
         by simp [htop_len], ?_, rfl,
@@ -1076,7 +1076,7 @@ private theorem exec_roOp_step {H : Hooks} {op : Op Expr} {p : Prims} {env : Env
       rcases hns with ⟨rfl, rfl⟩
       obtain rfl := ropSame_eq_of_not_popeq hsame (fun c h => by cases h)
       left
-      refine ⟨⟨{ val := .null, strong := storage, key := none } :: top ++ initStack q₁, c, reads⟩,
+      refine ⟨⟨{ val := .null, strong := storage, key := none } :: top ++ initStack q₁, c, reads, []⟩,
         by simp [ROp.exec, ROp.stackReq, VmState.push, s₁],
         { val := .null, strong := storage, key := none } :: top, c, reads,
         by simp [htop_len], ?_, rfl,
@@ -1696,12 +1696,12 @@ private theorem runR_roQuery_aux (H : Hooks) (p : Prims) (env : Env)
         q₁.state = q₂.state →
         ds[pc]? = some (some top.length) →
         (∀ e ∈ top, KeyGe2 e) →
-        (∃ s₁', runR H (rops₁.drop pc) ⟨top ++ initStack q₁, c, reads⟩ = some s₁') →
+        (∃ s₁', runR H (rops₁.drop pc) ⟨top ++ initStack q₁, c, reads, []⟩ = some s₁') →
         ∃ s₁' s₂',
-          runR H (rops₁.drop pc) ⟨top ++ initStack q₁, c, reads⟩ = some s₁' ∧
-          runR H (rops₂.drop pc) ⟨top ++ initStack q₂, c, reads⟩ = some s₂' ∧
+          runR H (rops₁.drop pc) ⟨top ++ initStack q₁, c, reads, []⟩ = some s₁' ∧
+          runR H (rops₂.drop pc) ⟨top ++ initStack q₂, c, reads, []⟩ = some s₂' ∧
           s₁'.stack = initStack q₁ ∧ s₂'.stack = initStack q₂ ∧
-          s₁'.reads = s₂'.reads ∧ s₁'.cache = s₂'.cache := by
+          s₁'.reads = s₂'.reads ∧ s₁'.cache = s₂'.cache ∧ s₁'.ckpts = [] ∧ s₂'.ckpts = [] := by
   intro m
   induction m with
   | zero =>
@@ -1719,7 +1719,8 @@ private theorem runR_roQuery_aux (H : Hooks) (p : Prims) (env : Env)
       rw [hds_end] at hdp; simp only [Option.some.injEq] at hdp
       have hnil : top = [] := List.eq_nil_of_length_eq_zero hdp.symm
       subst hnil
-      exact ⟨⟨initStack q₁, c, reads⟩, ⟨initStack q₂, c, reads⟩, by simp [runR], by simp [runR], rfl, rfl, rfl, rfl⟩
+      exact ⟨⟨initStack q₁, c, reads, []⟩, ⟨initStack q₂, c, reads, []⟩, by simp [runR], by simp [runR], rfl, rfl, rfl, rfl,
+        rfl, rfl⟩
   | succ m ih =>
       intro pc hm hpc q₁ q₂ top c reads hq hdp hkey ⟨s₁', hs₁⟩
       by_cases hpc_end : pc = ops.length
@@ -1735,7 +1736,8 @@ private theorem runR_roQuery_aux (H : Hooks) (p : Prims) (env : Env)
         rw [hds_end] at hdp; simp at hdp
         have hnil : top = [] := List.eq_nil_of_length_eq_zero hdp.symm
         subst hnil
-        exact ⟨⟨initStack q₁, c, reads⟩, ⟨initStack q₂, c, reads⟩, by simp [runR], by simp [runR], rfl, rfl, rfl, rfl⟩
+        exact ⟨⟨initStack q₁, c, reads, []⟩, ⟨initStack q₂, c, reads, []⟩, by simp [runR], by simp [runR], rfl, rfl, rfl, rfl,
+        rfl, rfl⟩
       · have hlt : pc < ops.length := Nat.lt_of_le_of_ne hpc hpc_end
         obtain ⟨hl1, hl2, heval⟩ := request_eval_for_toR p env hreq₁ htor₁
         have hlen2 : rops₂.length = ops.length := by rw [← ropListEq_len hsame, ← hl2, ← hl1]
@@ -1771,9 +1773,9 @@ private theorem runR_roQuery_aux (H : Hooks) (p : Prims) (env : Env)
                 rw [runR] at hs₁ ⊢
                 rw [runR]
                 have hpop (q : LedgerState) :
-                    ROp.exec H ⟨ev :: top' ++ initStack q, c, reads⟩ (.branch skip) =
+                    ROp.exec H ⟨ev :: top' ++ initStack q, c, reads, []⟩ (.branch skip) =
                       (ev.val.asCell).map fun av =>
-                        (⟨top' ++ initStack q, c, reads⟩, if av.atoms = [0] then 0 else skip) := by
+                        (⟨top' ++ initStack q, c, reads, []⟩, if av.atoms = [0] then 0 else skip) := by
                   have hex : ¬ (ev :: top' ++ initStack q).length < 1 := by simp [initStack]
                   simp [ROp.exec, ROp.stackReq, hex, VmState.popCell, VmState.pop, List.cons_append]
                   cases ev.val.asCell <;> rfl
@@ -1821,9 +1823,9 @@ private theorem runR_roQuery_aux (H : Hooks) (p : Prims) (env : Env)
             rw [hrop2]
             rw [runR] at hs₁ ⊢
             rw [runR]
-            have hex1 : ROp.exec H ⟨top ++ initStack q₁, c, reads⟩ (.jmp skip) = some (⟨top ++ initStack q₁, c, reads⟩, skip) := by
+            have hex1 : ROp.exec H ⟨top ++ initStack q₁, c, reads, []⟩ (.jmp skip) = some (⟨top ++ initStack q₁, c, reads, []⟩, skip) := by
               simp [ROp.exec, ROp.stackReq]
-            have hex2 : ROp.exec H ⟨top ++ initStack q₂, c, reads⟩ (.jmp skip) = some (⟨top ++ initStack q₂, c, reads⟩, skip) := by
+            have hex2 : ROp.exec H ⟨top ++ initStack q₂, c, reads, []⟩ (.jmp skip) = some (⟨top ++ initStack q₂, c, reads, []⟩, skip) := by
               simp [ROp.exec, ROp.stackReq]
             rw [hex1] at hs₁ ⊢
             rw [hex2]
@@ -1875,7 +1877,9 @@ private theorem roQuery_preserves_state {H : Hooks} {p : Prims} {env : Env}
     (hreq : Exec.request p env ops = some req)
     (hor : ledgerOracle H req q = some (vals, q')) :
     q' = q := by
-  simp only [isReadOnlyQuery, checkQueryDepths] at hro
+  simp only [isReadOnlyQuery, Bool.and_eq_true] at hro
+  replace hro := hro.1
+  simp only [checkQueryDepths] at hro
   cases hcd : computeQueryDepths ops with
   | none => simp [hcd] at hro
   | some ds =>
@@ -1898,13 +1902,13 @@ private theorem roQuery_preserves_state {H : Hooks} {p : Prims} {env : Env}
                       simp only [hrb, Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hor
                       obtain ⟨_, rfl⟩ := hor
                       simp only [query, vm_eq, Option.bind_eq_bind, Option.pure_def] at hq
-                      cases hrr : runR H rops ⟨initStack q, [.full, .full, .part []], []⟩ with
+                      cases hrr : runR H rops ⟨initStack q, [.full, .full, .part []], [], []⟩ with
                       | none => simp [hrr] at hq
                       | some s1 =>
                           have hds0 : ds[0]? = some (some ([] : List Entry).length) := by
                             simp only [validQueryDepths, Bool.and_eq_true, beq_iff_eq] at hv
                             simpa using hv.1.1.2
-                          obtain ⟨s1', _, hs1', _, hst1, _, _, _⟩ :=
+                          obtain ⟨s1', _, hs1', _, hst1, _, _, _, hk1, _⟩ :=
                             runR_roQuery_aux H p env ops ds hv req rops rops hreq htor (ropListEq_refl rops)
                               ops.length 0 (by omega) (Nat.zero_le _) q q [] [.full, .full, .part []] []
                               rfl hds0 (fun _ hx => by simp at hx) ⟨s1, by simpa using hrr⟩
@@ -1915,7 +1919,7 @@ private theorem roQuery_preserves_state {H : Hooks} {p : Prims} {env : Env}
                           rw [hqwf] at hq
                           simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hq
                           obtain ⟨_, rfl⟩ := hq
-                          rfl
+                          simp [hk1]
 
 private theorem mapM_toR_isSome_of_sameQueryOps (p : Prims) (env : Env) :
     ∀ {ops₁ ops₂ : List (Op Expr)} {req₁ req₂ : List (Op Fr)},
@@ -1983,7 +1987,9 @@ private theorem roQuery_same_oracle {H : Hooks} {p : Prims} {env : Env}
     (hreq2 : Exec.request p env ops₂ = some req₂)
     (hor1 : ledgerOracle H req₁ q₁ = some (vals, q₁)) :
     ledgerOracle H req₂ q₂ = some (vals, q₂) := by
-  simp only [isReadOnlyQuery, checkQueryDepths] at hro
+  simp only [isReadOnlyQuery, Bool.and_eq_true] at hro
+  replace hro := hro.1
+  simp only [checkQueryDepths] at hro
   cases hcd : computeQueryDepths ops₁ with
   | none => simp [hcd] at hro
   | some ds =>
@@ -2012,13 +2018,13 @@ private theorem roQuery_same_oracle {H : Hooks} {p : Prims} {env : Env}
                       simp only [htor2, Option.bind_some]
                       have hfa := ropSame_of_sameQueryOps p env hsame hreq1 hreq2 htor1 htor2
                       simp only [query, vm_eq, Option.bind_eq_bind, Option.pure_def] at hq ⊢
-                      cases hrr1 : runR H rops₁ ⟨initStack q₁, [.full, .full, .part []], []⟩ with
+                      cases hrr1 : runR H rops₁ ⟨initStack q₁, [.full, .full, .part []], [], []⟩ with
                       | none => simp [hrr1] at hq
                       | some s1 =>
                           have hds0 : ds[0]? = some (some ([] : List Entry).length) := by
                             simp only [validQueryDepths, Bool.and_eq_true, beq_iff_eq] at hv
                             simpa using hv.1.1.2
-                          obtain ⟨s1', s2', hs1', hs2', hst1, hst2, hreads, _⟩ :=
+                          obtain ⟨s1', s2', hs1', hs2', hst1, hst2, hreads, _, _, hk2⟩ :=
                             runR_roQuery_aux H p env ops₁ ds hv req₁ rops₁ rops₂ hreq1 htor1 hfa
                               ops₁.length 0 (by omega) (Nat.zero_le _) q₁ q₂ [] [.full, .full, .part []] []
                               hst hds0 (fun _ hx => by simp at hx) ⟨s1, by simpa using hrr1⟩
@@ -2034,7 +2040,7 @@ private theorem roQuery_same_oracle {H : Hooks} {p : Prims} {env : Env}
                           rw [hq2]
                           simp only [Option.bind_some]
                           rw [← popeqAligns_sameQueryOps p env hsame hreq1 hreq2, ← hreads, hqr, hrb1]
-                          simp
+                          simp [hk2]
 
 /-! ### Request / `ledgerGroups` helpers for read-only cache hits -/
 
@@ -2393,7 +2399,9 @@ private theorem roQuery_same_state {H : Hooks} {p : Prims} {env : Env}
     (hreq : Exec.request p env ops = some req)
     (hor1 : ledgerOracle H req q₁ = some (vals, q₁)) :
     ledgerOracle H req q₂ = some (vals, q₂) := by
-  simp only [isReadOnlyQuery, checkQueryDepths] at hro
+  simp only [isReadOnlyQuery, Bool.and_eq_true] at hro
+  replace hro := hro.1
+  simp only [checkQueryDepths] at hro
   cases hcd : computeQueryDepths ops with
   | none => simp [hcd] at hro
   | some ds =>
@@ -2417,13 +2425,13 @@ private theorem roQuery_same_state {H : Hooks} {p : Prims} {env : Env}
                       simp only [hrb, Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hor1
                       obtain ⟨rfl, _⟩ := hor1
                       simp only [query, vm_eq, Option.bind_eq_bind, Option.pure_def] at hq ⊢
-                      cases hrr : runR H rops ⟨initStack q₁, [.full, .full, .part []], []⟩ with
+                      cases hrr : runR H rops ⟨initStack q₁, [.full, .full, .part []], [], []⟩ with
                       | none => simp [hrr] at hq
                       | some s1 =>
                           have hds0 : ds[0]? = some (some ([] : List Entry).length) := by
                             simp only [validQueryDepths, Bool.and_eq_true, beq_iff_eq] at hv
                             simpa using hv.1.1.2
-                          obtain ⟨s1', s2', hs1', hs2', hst1, hst2, hreads, _⟩ :=
+                          obtain ⟨s1', s2', hs1', hs2', hst1, hst2, hreads, _, _, hk2⟩ :=
                             runR_roQuery_aux H p env ops ds hv req rops rops hreq htor (ropListEq_refl rops)
                               ops.length 0 (by omega) (Nat.zero_le _) q₁ q₂ [] [.full, .full, .part []] []
                               hst hds0 (fun _ hx => by simp at hx) ⟨s1, by simpa using hrr⟩
@@ -2439,7 +2447,7 @@ private theorem roQuery_same_state {H : Hooks} {p : Prims} {env : Env}
                           rw [hq2]
                           simp only [Option.bind_some]
                           rw [← hreads, hqr, hrb]
-                          simp
+                          simp [hk2]
 
 private theorem keepDisjoint_inv {H : Hooks} {p : Prims} {env₁ env₂ : Env}
     {q₁ q₂ : LedgerState} {cache : List QEntry} (binds : List Var)

@@ -1,0 +1,15 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Bytes<10>"],
+ "instructions":
+ [{"op": "impact", "inputs": ["0x70", "0x01", "0x01", "0x00"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x0e", "0x01"], "guard": "0x01"},
+  {"op": "impact", "inputs": ["0xa1"], "guard": "0x01"},
+  {"output": "%t.2", "op": "concat", "inputs": ["%x.0", "%y.1"]},
+  {"output": "%t.3", "op": "nth", "index": 0, "bytes": "%x.0"},
+  {"output": "%t.4", "op": "nth", "index": 3, "bytes": "%y.1"},
+  {"output": "%t.5", "op": "concat", "inputs": ["%t.3", "%t.4"]},
+  {"output": "%t.6", "op": "concat", "inputs": ["%t.2", "%t.5"]},
+  {"vals": ["%t.6"], "op": "output"}],
+ "inputs":
+ [{"type": "Bytes<4>", "name": "%x.0"}, {"type": "Bytes<4>", "name": "%y.1"}],
+ "do_communications_commitment": true}

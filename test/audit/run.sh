@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The audit's tests (docs/audit.md). Run under the memory wrapper, from anywhere:
 #   timeout 1800 systemd-run --user --scope -q -p MemoryMax=10G -p MemorySwapMax=0 test/audit/run.sh
-# One line per test: PASS/FAIL, and for a FAIL the finding it exposes. The three tests marked
-# "regression" failed at ccd590e (findings F2 and F1); both findings are fixed (docs/audit.md, "Status
-# after fixes"), so every row must now PASS, and a FAIL is a regression. They must not be weakened.
+# One line per test: PASS/FAIL, and for a FAIL the finding it exposes. The tests marked
+# "regression" failed before their finding was fixed (F2 and F1 at ccd590e, C1 at 90d0ae6; docs/audit.md,
+# "Status after fixes"), so every row must now PASS, and a FAIL is a regression. They must not be weakened.
 # AUDIT_OUT overrides the output directory (default build/audit). AUDIT_VM_VECTORS points at a
 # test/vm.sh vectors.json (default build/vm-ledger/vectors/vectors.json; skipped if absent).
 set -uo pipefail
@@ -29,6 +29,11 @@ else row FAIL o3-range-forgery "regression F2: $(grep -m1 FAIL "$out/hr.log")"; 
 if lake env lean --run test/audit/LedgerWitness.lean "$out/lw" >"$out/lw.log" 2>&1 &&
    (cd executor && node test/audit-ledger-witness.mjs "../$out/lw") >>"$out/lw.log" 2>&1; then row PASS ledger-opt-witness ""
 else row FAIL ledger-opt-witness "regression F1: $(tail -1 "$out/lw.log")"; fi
+
+# C1 (fixed; regression): --ledger-opt must keep every claim and state write on its side of `kernel.checkpoint()`,
+# at the seven configurations, and a read after a checkpoint must stay after it.
+if lake env lean --run test/audit/Ckpt.lean >"$out/ckpt.log" 2>&1; then row PASS ckpt-parts "$(tail -1 "$out/ckpt.log")"
+else row FAIL ckpt-parts "regression C1: $(grep -m1 '^FAIL' "$out/ckpt.log")"; fi
 
 # Edge: IrSource.run vs Midnight's checker on operator edge cases (expected to pass).
 if (cd executor && node test/audit-zkir-edges.mjs "../$out/zedge") >"$out/zedge.log" 2>&1 &&

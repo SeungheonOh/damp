@@ -107,7 +107,8 @@ def CtxSlotWriter (k : Nat) (W : WitnessOracle ω LedgerState) (n : String) : Pr
     ∀ args x c r x' c', g args x c = some (r, x', c') → CtxAgreeExcept k c c'
 
 /-- **Reads the ledger**: the witness `n` may look at the contract state and the
-    call context (not the effects), and hands the ledger state back unchanged. -/
+    call context (not the effects, nor the checkpoint log, which only the
+    model keeps), and hands the ledger state back unchanged. -/
 def ReadsLedger (W : WitnessOracle ω LedgerState) (n : String) : Prop :=
   ∃ g : List Fr → ω → SV → SV → Option (List Fr × ω),
     ∀ args x l, W n args x l = (g args x l.context l.state).map fun (r, x') => (r, x', l)

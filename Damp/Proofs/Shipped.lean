@@ -18,10 +18,13 @@ is kept and emitted, as compactc keeps a checked cast nothing uses.
   ZKIR shipped for `c` (`--no-opt`) accept exactly the same proof data (inputs,
   private transcript, ledger reads, active public inputs, commitment), with the
   same outputs and active public inputs; at the default level and `--O2` for
-  every hash functions, at `--O3` for `Crypto.prims`.
+  every hash functions, at `--O3` for `Crypto.prims`. The commitment the
+  proof binds is the same because the passes keep the circuit's interface
+  (`Pass.KeepsInterface`, `Damp/Proofs/Optimize/Interface.lean`).
 -/
 import Damp.Proofs.Compiler
 import Damp.Proofs.Optimize.Bounds
+import Damp.Proofs.Optimize.Interface
 
 set_option linter.unusedSimpArgs false
 
@@ -499,52 +502,18 @@ theorem preprocess_congr (p : Prims) (src src₀ : Zkir.IrSource) (pre : Preimag
     commitment (`Emit.circuit_commCommitment`). -/
 def IR.Pass.KeepsComm (f : Pass) : Prop := ∀ c, (f c).commCommitment = c.commCommitment
 
-theorem IR.Pass.KeepsComm.id : Pass.KeepsComm fun c => c := fun _ => rfl
+/-- A pass that keeps the interface keeps the commitment flag. -/
+theorem IR.Pass.KeepsInterface.keepsComm {f : Pass} (h : Pass.KeepsInterface f) : Pass.KeepsComm f :=
+  fun c => (h c).commCommitment
 
-theorem IR.Pass.KeepsComm.choose {f g : Pass} {better : Circuit → Circuit → Bool} (hf : Pass.KeepsComm f)
-    (hg : Pass.KeepsComm g) : Pass.KeepsComm (Pass.choose f g better) := fun c => by
-  simp only [Pass.choose]; split
-  · exact hf c
-  · exact hg c
-
-theorem runPasses_keepsComm : ∀ (ps : List Pass), (∀ f ∈ ps, Pass.KeepsComm f) → Pass.KeepsComm (runPasses ps)
-  | [], _ => Pass.KeepsComm.id
-  | f :: ps, h => fun c =>
-      (runPasses_keepsComm ps (fun g hg => h g (List.mem_cons_of_mem _ hg)) (f c)).trans
-        (h f (List.mem_cons_self ..) c)
-
-theorem IR.Circuit.simplify_keepsComm : Pass.KeepsComm Circuit.simplify := fun c => by
-  simp only [Circuit.simplify]; split <;> rfl
-
-/-- Every pass of the levels keeps the commitment flag: each rewrites the body
-    and outputs of `c` only. -/
-theorem levelPasses_keepsComm : ∀ f ∈ maxPasses, Pass.KeepsComm f := by
-  have hs := Circuit.simplify_keepsComm
-  simp only [maxPasses, maxPassesWith, fullPasses, List.cons_append, List.nil_append, List.forall_mem_cons,
-    List.not_mem_nil, false_implies, forall_const, implies_true, and_true]
-  repeat' apply And.intro
-  all_goals first
-    | exact fun _ => rfl
-    | exact hs
-    | exact Pass.KeepsComm.choose (fun _ => (hs _).trans rfl) Pass.KeepsComm.id
-    | exact Pass.KeepsComm.choose (fun _ => rfl) Pass.KeepsComm.id
-
-theorem IR.Circuit.optimize_keepsComm : Pass.KeepsComm Circuit.optimize := by
-  refine runPasses_keepsComm _ ?_
-  simp only [defaultPasses, List.forall_mem_cons, List.not_mem_nil, false_implies, forall_const,
-    implies_true, and_true]
-  repeat' apply And.intro
-  all_goals first
-    | exact fun _ => rfl
-    | exact Circuit.simplify_keepsComm
-    | exact Pass.KeepsComm.choose (fun _ => rfl) Pass.KeepsComm.id
+theorem IR.Circuit.optimize_keepsComm : Pass.KeepsComm Circuit.optimize :=
+  Circuit.optimize_keepsInterface.keepsComm
 
 theorem IR.Circuit.optimizeFull_keepsComm : Pass.KeepsComm Circuit.optimizeFull :=
-  runPasses_keepsComm _ fun f hf => levelPasses_keepsComm f (by
-    simp only [maxPasses, maxPassesWith, List.mem_append, List.mem_cons]; exact .inl (.inr (.inr hf)))
+  Circuit.optimizeFull_keepsInterface.keepsComm
 
 theorem IR.Circuit.optimizeMax_keepsComm : Pass.KeepsComm Circuit.optimizeMax :=
-  runPasses_keepsComm _ levelPasses_keepsComm
+  Circuit.optimizeMax_keepsInterface.keepsComm
 
 /-- **The checker accepts the same proof data.** For `src` the ZKIR shipped for
     `f c` and `src₀` the ZKIR shipped for `c` without optimization, Midnight's

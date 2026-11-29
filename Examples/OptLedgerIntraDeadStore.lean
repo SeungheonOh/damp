@@ -94,4 +94,21 @@ private def checkAligned (a : Aligned Expr) (n : Int) : Bool :=
 #guard
   (runOn (writeOp (u64Expr 0) (u64Expr 2) ++ [.idx false true [u64Expr 0], .subi (.const 5), .ins true 1])).length == 6
 
+-- 11. Negative: a `ckpt` between the two writes (a merged `write; checkpoint; write`): the first
+-- write is what the checkpoint records, and stays
+#guard
+  (runOn (writeOp (u64Expr 0) (u64Expr 1) ++ [.ckpt] ++ writeOp (u64Expr 0) (u64Expr 2))).length == 7
+
+-- 12. A `ckpt` after the pair is no obstacle: `W(0, 1); W(0, 2); ckpt → W(0, 2); ckpt`
+#guard
+  match runOn (writeOp (u64Expr 0) (u64Expr 1) ++ writeOp (u64Expr 0) (u64Expr 2) ++ [.ckpt]) with
+  | [.push false k, .push true v, .ins false 1, .ckpt] => checkAligned k 0 && checkAligned v 2
+  | _ => false
+
+-- 13. Nor is one before it: `ckpt; W(0, 1); W(0, 2) → ckpt; W(0, 2)`
+#guard
+  match runOn ([.ckpt] ++ writeOp (u64Expr 0) (u64Expr 1) ++ writeOp (u64Expr 0) (u64Expr 2)) with
+  | [.ckpt, .push false k, .push true v, .ins false 1] => checkAligned k 0 && checkAligned v 2
+  | _ => false
+
 end Examples.OptLedgerIntraDeadStore

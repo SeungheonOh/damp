@@ -137,27 +137,29 @@ theorem steps_ctxmap (hW : WitnessesOK wit) : ∀ (P : List Stmt) (s : Exec.Stat
 
 theorem steps_quiet_frame (hW : WitnessesOK wit) : ∀ (P : List Stmt) (s r : Exec.State ω LedgerState),
     (∀ st ∈ P, DSQuiet st) → Exec.steps p (oracles H wit) P s = some r →
-      r.ledger.state = s.ledger.state ∧ r.ledger.effects = s.ledger.effects
-  | [], s, r, _, h => by simp [Exec.steps] at h; subst h; exact ⟨rfl, rfl⟩
+      r.ledger.state = s.ledger.state ∧ r.ledger.effects = s.ledger.effects ∧ r.ledger.ckpts = s.ledger.ckpts
+  | [], s, r, _, h => by simp [Exec.steps] at h; subst h; exact ⟨rfl, rfl, rfl⟩
   | st :: P, s, r, hq, h => by
       simp only [Exec.steps, Option.bind_eq_bind] at h
       cases hs : Exec.step p (oracles H wit) s st with
       | none => simp [hs] at h
       | some r₁ =>
         simp only [hs, Option.bind_some] at h
-        obtain ⟨h1, h2⟩ := steps_quiet_frame hW P r₁ r (fun x hx => hq x (List.mem_cons_of_mem _ hx)) h
+        obtain ⟨h1, h2, h3⟩ := steps_quiet_frame hW P r₁ r (fun x hx => hq x (List.mem_cons_of_mem _ hx)) h
         have hst := hq st (List.mem_cons_self ..)
-        have e : r₁.ledger.state = s.ledger.state ∧ r₁.ledger.effects = s.ledger.effects := by
+        have e : r₁.ledger.state = s.ledger.state ∧ r₁.ledger.effects = s.ledger.effects ∧
+            r₁.ledger.ckpts = s.ledger.ckpts := by
           cases st with
           | witness g name args outs sh | witnessTyped g name args outs sh =>
-            exact step_asks_rel p (oracles H wit) (fun l l' => l'.state = l.state ∧ l'.effects = l.effects)
-              (fun _ => ⟨rfl, rfl⟩) ((hW.ctxOnly (hst.2.2 name rfl)).step) rfl hs
+            exact step_asks_rel p (oracles H wit)
+              (fun l l' => l'.state = l.state ∧ l'.effects = l.effects ∧ l'.ckpts = l.ckpts)
+              (fun _ => ⟨rfl, rfl, rfl⟩) ((hW.ctxOnly (hst.2.2 name rfl)).step) rfl hs
           | ledger g rs ops => exact absurd rfl (hst.1 g rs ops)
           | ledgerTyped g rs ops => exact absurd rfl (hst.2.1 g rs ops)
           | _ =>
             rw [step_ledger_same p _ hs hst.1 (by intros; simp_all) hst.2.1 (by intros; simp_all)]
-            exact ⟨rfl, rfl⟩
-        exact ⟨h1.trans e.1, h2.trans e.2⟩
+            exact ⟨rfl, rfl, rfl⟩
+        exact ⟨h1.trans e.1, h2.trans e.2.1, h3.trans e.2.2⟩
 
 end
 
@@ -305,8 +307,8 @@ theorem cellWrite_ctx (k v : Aligned Fr) (q : LedgerState) (c : SV) :
   cases h3 : setCell q.state kv vv <;> simp
   cases h4 : decodeEffects q.effects <;> simp
 
-theorem ledger_eta_ctx {q q' : LedgerState} (h1 : q'.state = q.state) (h2 : q'.effects = q.effects) :
-    q' = { q with context := q'.context } := by
+theorem ledger_eta_ctx {q q' : LedgerState} (h1 : q'.state = q.state) (h2 : q'.effects = q.effects)
+    (h3 : q'.ckpts = q.ckpts) : q' = { q with context := q'.context } := by
   cases q; cases q'; simp_all
 
 theorem window (hW : WitnessesOK wit) {k : Aligned Expr} {v : Aligned Expr} (hk : k.vals.all Expr.isConst = true)
@@ -330,8 +332,8 @@ theorem window (hW : WitnessesOK wit) {k : Aligned Expr} {v : Aligned Expr} (hk 
   -- after the gap the ledger is the starting one with another call context
   have hgapL : ∀ sP, Exec.steps p (oracles H wit) P s = some sP →
       sP.ledger = { s.ledger with context := sP.ledger.context } := fun sP h => by
-    obtain ⟨h1, h2⟩ := steps_quiet_frame p H wit hW P s sP hP h
-    exact ledger_eta_ctx h1 h2
+    obtain ⟨h1, h2, h3⟩ := steps_quiet_frame p H wit hW P s sP hP h
+    exact ledger_eta_ctx h1 h2 h3
   have hW1 : ∀ sP, Exec.steps p (oracles H wit) P s = some sP →
       ledgerOracle H (writeOps k' v') sP.ledger =
         (ledgerOracle H (writeOps k' v') s.ledger).map fun r => (r.1, { r.2 with context := sP.ledger.context }) :=

@@ -177,7 +177,7 @@ private theorem idxOne_replay {c₀ c₁ c₂ : Cache} {curr next : Entry} {kv :
 
 private theorem idxWalk_false_replay (cached : Bool) :
     ∀ (refined stk : List Entry) (c₀ : Cache) (r₀ : List AV) (curr : Entry) (sFin : VmState),
-      idxWalk cached false refined { stack := stk, cache := c₀, reads := r₀ } curr = some sFin →
+      idxWalk cached false refined { stack := stk, cache := c₀, reads := r₀, ckpts := lg } curr = some sFin →
       ∃ eFin : Entry,
         sFin.stack = eFin :: stk ∧
         sFin.reads = r₀ ∧
@@ -185,8 +185,8 @@ private theorem idxWalk_false_replay (cached : Bool) :
         sFin.cache.length = c₀.length ∧
         ∀ (stk2 : List Entry) (c₂ : Cache) (r₂ : List AV),
           CacheLe sFin.cache c₂ → c₂.length = sFin.cache.length →
-          idxWalk cached false refined { stack := stk2, cache := c₂, reads := r₂ } curr =
-            some { stack := eFin :: stk2, cache := c₂, reads := r₂ }
+          idxWalk cached false refined { stack := stk2, cache := c₂, reads := r₂, ckpts := lg } curr =
+            some { stack := eFin :: stk2, cache := c₂, reads := r₂, ckpts := lg }
   | [], stk, c₀, r₀, curr, sFin, h => by
       simp only [idxWalk, Option.some.injEq] at h
       subst h
@@ -231,7 +231,7 @@ private theorem foldl_key_value (kvs : List AV) (init : List Entry × List Entry
 private theorem exec_pop2_push1 (fn : Option SV) (topTail base : List Entry)
     (c₀ : Cache) (r₀ : List AV) :
     ∀ (s' : VmState) (skip : Nat),
-      (fn.map fun v => (({ stack := topTail ++ base, cache := c₀, reads := r₀ } : VmState).pushNew v, 0)) =
+      (fn.map fun v => (({ stack := topTail ++ base, cache := c₀, reads := r₀, ckpts := lg } : VmState).pushNew v, 0)) =
         some (s', skip) →
       skip = 0 ∧
       ∃ (top' : List Entry),
@@ -242,8 +242,8 @@ private theorem exec_pop2_push1 (fn : Option SV) (topTail base : List Entry)
         s'.cache.length = c₀.length ∧
         ∀ (c₂ : Cache) (r₂ : List AV),
           CacheLe s'.cache c₂ → c₂.length = s'.cache.length →
-          (fn.map fun v => (({ stack := topTail ++ base, cache := c₂, reads := r₂ } : VmState).pushNew v, 0)) =
-            some ({ stack := top' ++ base, cache := c₂, reads := r₂ }, 0) := by
+          (fn.map fun v => (({ stack := topTail ++ base, cache := c₂, reads := r₂, ckpts := lg } : VmState).pushNew v, 0)) =
+            some ({ stack := top' ++ base, cache := c₂, reads := r₂, ckpts := lg }, 0) := by
   intro s' skip hex
   cases fn with
   | none => cases hex
@@ -256,7 +256,7 @@ private theorem exec_pop2_push1 (fn : Option SV) (topTail base : List Entry)
 private theorem exec_pop1_push1 {fn : Option SV} {topTail base : List Entry}
     {c₀ : Cache} {r₀ : List AV} :
     ∀ (s' : VmState) (skip : Nat),
-      (fn.map fun v => (({ stack := topTail ++ base, cache := c₀, reads := r₀ } : VmState).pushNew v, 0)) =
+      (fn.map fun v => (({ stack := topTail ++ base, cache := c₀, reads := r₀, ckpts := lg } : VmState).pushNew v, 0)) =
         some (s', skip) →
       skip = 0 ∧
       ∃ (top' : List Entry),
@@ -267,8 +267,8 @@ private theorem exec_pop1_push1 {fn : Option SV} {topTail base : List Entry}
         s'.cache.length = c₀.length ∧
         ∀ (c₂ : Cache) (r₂ : List AV),
           CacheLe s'.cache c₂ → c₂.length = s'.cache.length →
-          (fn.map fun v => (({ stack := topTail ++ base, cache := c₂, reads := r₂ } : VmState).pushNew v, 0)) =
-            some ({ stack := top' ++ base, cache := c₂, reads := r₂ }, 0) :=
+          (fn.map fun v => (({ stack := topTail ++ base, cache := c₂, reads := r₂, ckpts := lg } : VmState).pushNew v, 0)) =
+            some ({ stack := top' ++ base, cache := c₂, reads := r₂, ckpts := lg }, 0) :=
   exec_pop2_push1 fn topTail base c₀ r₀
 
 private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
@@ -281,7 +281,7 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
       ∀ (H : Hooks) (top base : List Entry) (c₀ : Cache) (r₀ : List AV),
         req ≤ top.length → (0 : Int) ≤ (top.length : Int) + delta →
         ∀ (s' : VmState) (skip : Nat),
-          r.exec H { stack := top ++ base, cache := c₀, reads := r₀ } = some (s', skip) →
+          r.exec H { stack := top ++ base, cache := c₀, reads := r₀, ckpts := lg } = some (s', skip) →
           skip = 0 ∧
           ∃ (top' : List Entry),
             s'.stack = top' ++ base ∧
@@ -291,8 +291,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
             s'.cache.length = c₀.length ∧
             ∀ (c₂ : Cache) (r₂ : List AV),
               CacheLe s'.cache c₂ → c₂.length = s'.cache.length →
-              r.exec H { stack := top ++ base, cache := c₂, reads := r₂ } =
-                some ({ stack := top' ++ base, cache := c₂, reads := r₂ }, 0)) := by
+              r.exec H { stack := top ++ base, cache := c₂, reads := r₂, ckpts := lg } =
+                some ({ stack := top' ++ base, cache := c₂, reads := r₂, ckpts := lg }, 0)) := by
   cases op with
   | dup n =>
       simp only [pureOpEffect, Option.some.injEq, Prod.mk.injEq] at hp
@@ -360,9 +360,9 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
                     List.drop_zero, List.take_zero, VmState.pop, Option.bind_eq_bind] at hex
                   rw [hfold _ (fun _ _ => rfl)] at hex
                   change (Option.bind (idxWalk cached false (kvs.map fun v => { val := .cell v, strong := false, key := none })
-                      { stack := topTail ++ base, cache := c₀, reads := r₀ } curr) fun s => some (s, 0)) = some (s', skip) at hex
+                      { stack := topTail ++ base, cache := c₀, reads := r₀, ckpts := lg } curr) fun s => some (s, 0)) = some (s', skip) at hex
                   cases hw : idxWalk cached false (kvs.map fun v => { val := .cell v, strong := false, key := none })
-                      { stack := topTail ++ base, cache := c₀, reads := r₀ } curr with
+                      { stack := topTail ++ base, cache := c₀, reads := r₀, ckpts := lg } curr with
                   | none => rw [hw] at hex; simp at hex
                   | some s1 =>
                       rw [hw] at hex
@@ -377,8 +377,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
                         List.drop_zero, List.take_zero, VmState.pop, Option.bind_eq_bind, Option.bind_some]
                       rw [hfold _ (fun _ _ => rfl)]
                       change (Option.bind (idxWalk cached false (kvs.map fun v => { val := .cell v, strong := false, key := none })
-                        { stack := topTail ++ base, cache := c₂, reads := r₂ } curr) fun s => some (s, 0)) =
-                        some ({ stack := eFin :: topTail ++ base, cache := c₂, reads := r₂ }, 0)
+                        { stack := topTail ++ base, cache := c₂, reads := r₂, ckpts := lg } curr) fun s => some (s, 0)) =
+                        some ({ stack := eFin :: topTail ++ base, cache := c₂, reads := r₂, ckpts := lg }, 0)
                       rw [hrep (topTail ++ base) c₂ r₂ hle2 hlen2]; rfl
       · simp [pureOpEffect] at hp
   | push storage k =>
@@ -441,8 +441,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
       · simp at hreq
       · let fn : Option SV := (typeTag e₁.val).map (fun t => SV.cell (AV.ofU8 t))
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := e₁ :: topTail ++ base, cache := c, reads := rds } .type =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := e₁ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .type =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases htt : typeTag e₁.val <;> simp [fn, htt, ROp.exec, ROp.stackReq, VmState.pop,
             Option.map_eq_bind, Function.comp_def, Option.bind_eq_bind]
@@ -466,8 +466,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
           | .array es => some (.cell (AV.ofU64 es.length))
           | _ => none
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds } .size =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .size =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ <;> simp [fn, ROp.exec, ROp.stackReq,
             VmState.pop]
@@ -487,8 +487,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
       · rcases e₁ with ⟨ev₁, est₁, ek₁⟩
         let fn : Option SV := (ev₁.asCell.bind AV.toBool).map (fun b => SV.cell (AV.ofBool !b))
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds } .neg =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .neg =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ with
           | cell cv => cases htb : cv.toBool <;> simp [fn, htb, ROp.exec, ROp.stackReq,
@@ -511,8 +511,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
       · rcases e₁ with ⟨ev₁, est₁, ek₁⟩
         let fn : Option SV := match ev₁ with | .bmt h leaves => (H.root h leaves).map SV.cell | _ => none
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds } .root =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .root =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ with
           | bmt h leaves => cases hr0 : H.root h leaves <;> simp [fn, hr0, ROp.exec, ROp.stackReq,
@@ -543,8 +543,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
                 let fn : Option SV := (ev₁.asCell.bind AV.toU64).bind fun a =>
                   if a + imm < 2 ^ 64 then some (.cell (AV.ofU64 (a + imm))) else none
                 have hfn : ∀ (c : Cache) (rds : List AV),
-                    ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds } (.addi imm) =
-                      fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+                    ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } (.addi imm) =
+                      fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
                   intro c rds
                   cases ev₁ with
                   | cell cv =>
@@ -582,8 +582,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
                 let fn : Option SV := (ev₁.asCell.bind AV.toU64).bind fun a =>
                   if imm ≤ a then some (.cell (AV.ofU64 (a - imm))) else none
                 have hfn : ∀ (c : Cache) (rds : List AV),
-                    ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds } (.subi imm) =
-                      fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+                    ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } (.subi imm) =
+                      fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
                   intro c rds
                   cases ev₁ with
                   | cell cv =>
@@ -612,8 +612,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
         let fn : Option SV := (ev₁.asCell.bind AV.toU64).bind fun b =>
           (ev₂.asCell.bind AV.toU64).map fun a => .cell (AV.ofBool (decide (a < b)))
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } .lt =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .lt =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ with
           | cell c1 =>
@@ -645,8 +645,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
           (ev₂.asCell.bind AV.toU64).bind fun b =>
             if a + b < 2 ^ 64 then some (.cell (AV.ofU64 (a + b))) else none
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } .add =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .add =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ with
           | cell c1 =>
@@ -678,8 +678,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
           (ev₂.asCell.bind AV.toU64).bind fun b =>
             if a ≤ b then some (.cell (AV.ofU64 (b - a))) else none
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } .sub =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .sub =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ with
           | cell c1 =>
@@ -714,8 +714,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
           | false, false => none | true, true => some (.cell (AV.ofBool (decide (a = b))))
           | _, _ => some (.cell (AV.ofBool false))
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } .eq =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .eq =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ with
           | cell a =>
@@ -741,8 +741,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
         let fn : Option SV := (ev₁.asCell.bind AV.toBool).bind fun a =>
           (ev₂.asCell.bind AV.toBool).map fun b => .cell (AV.ofBool (a && b))
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } .and =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .and =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ with
           | cell c1 =>
@@ -773,8 +773,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
         let fn : Option SV := (ev₁.asCell.bind AV.toBool).bind fun a =>
           (ev₂.asCell.bind AV.toBool).map fun b => .cell (AV.ofBool (a || b))
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } .or =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .or =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ with
           | cell c1 =>
@@ -805,8 +805,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
         let fn : Option SV := ev₁.asCell.bind fun k => match ev₂ with
           | .map m => some (.cell (AV.ofBool (assocGet k m).isSome)) | _ => none
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } .member =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } .member =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           cases ev₁ <;> cases ev₂ <;> simp [fn, ROp.exec, ROp.stackReq,
               VmState.popCell, VmState.pop, SV.asCell, Option.bind_eq_bind]
@@ -827,8 +827,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
           ev₁.asCell.bind fun a => ev₂.asCell.bind fun b =>
             if a.size + b.size ≤ n then some (.cell ⟨b.align ++ a.align, b.atoms ++ a.atoms⟩) else none
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } (.concat false n) =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } (.concat false n) =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           by_cases hcb : n > cellBound
           · simp [fn, hcb, ROp.exec, ROp.stackReq]
@@ -857,8 +857,8 @@ private theorem pureOp_props {op : Op Expr} {req : Nat} {delta : Int}
           ev₁.asCell.bind fun a => ev₂.asCell.bind fun b =>
             if a.size + b.size ≤ n then some (.cell ⟨b.align ++ a.align, b.atoms ++ a.atoms⟩) else none
         have hfn : ∀ (c : Cache) (rds : List AV),
-            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds } (.concat true n) =
-              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds } : VmState).pushNew v, 0) := by
+            ROp.exec H { stack := ⟨ev₁, est₁, ek₁⟩ :: ⟨ev₂, est₂, ek₂⟩ :: topTail ++ base, cache := c, reads := rds, ckpts := lg } (.concat true n) =
+              fn.map fun v => (({ stack := topTail ++ base, cache := c, reads := rds, ckpts := lg } : VmState).pushNew v, 0) := by
           intro c rds
           by_cases hcb : n > cellBound
           · simp [fn, hcb, ROp.exec, ROp.stackReq]
@@ -995,23 +995,23 @@ private theorem readBody_run_and_replay (p : Prims) (env : Env) (H : Hooks)
       body.length - i ≤ k → i ≤ body.length →
       ds[i]? = some (some top.length) →
       top.length + base.length ≤ maxStackHeight →
-      (runR H (rops.drop i) { stack := top ++ base, cache := c₀, reads := r₀ } = none →
-        runR H (rops.drop i ++ tail) { stack := top ++ base, cache := c₀, reads := r₀ } = none) ∧
+      (runR H (rops.drop i) { stack := top ++ base, cache := c₀, reads := r₀, ckpts := lg } = none →
+        runR H (rops.drop i ++ tail) { stack := top ++ base, cache := c₀, reads := r₀, ckpts := lg } = none) ∧
       (∀ s1 : VmState,
-        runR H (rops.drop i) { stack := top ++ base, cache := c₀, reads := r₀ } = some s1 →
+        runR H (rops.drop i) { stack := top ++ base, cache := c₀, reads := r₀, ckpts := lg } = some s1 →
         ∃ eFin : Entry,
           s1.stack = [eFin] ++ base ∧
           s1.reads = r₀ ∧
           CacheLe c₀ s1.cache ∧
           s1.cache.length = c₀.length ∧
-          runR H (rops.drop i ++ tail) { stack := top ++ base, cache := c₀, reads := r₀ } =
-            runR H tail { stack := [eFin] ++ base, cache := s1.cache, reads := r₀ } ∧
+          runR H (rops.drop i ++ tail) { stack := top ++ base, cache := c₀, reads := r₀, ckpts := lg } =
+            runR H tail { stack := [eFin] ++ base, cache := s1.cache, reads := r₀, ckpts := lg } ∧
           ∀ (c₂ : Cache) (r₂ : List AV),
             CacheLe s1.cache c₂ → c₂.length = s1.cache.length →
-            runR H (rops.drop i) { stack := top ++ base, cache := c₂, reads := r₂ } =
-              some { stack := [eFin] ++ base, cache := c₂, reads := r₂ } ∧
-            runR H (rops.drop i ++ tail) { stack := top ++ base, cache := c₂, reads := r₂ } =
-              runR H tail { stack := [eFin] ++ base, cache := c₂, reads := r₂ })
+            runR H (rops.drop i) { stack := top ++ base, cache := c₂, reads := r₂, ckpts := lg } =
+              some { stack := [eFin] ++ base, cache := c₂, reads := r₂, ckpts := lg } ∧
+            runR H (rops.drop i ++ tail) { stack := top ++ base, cache := c₂, reads := r₂, ckpts := lg } =
+              runR H tail { stack := [eFin] ++ base, cache := c₂, reads := r₂, ckpts := lg })
   | k, i, top, base, c₀, r₀, tail, hk, hi, hdi, hmx => by
       have hlenR : rops.length = body.length := execReq_length (p := p) (env := env) (by simp [execReq, hreq, hto])
       by_cases hdone : i = body.length
@@ -1062,7 +1062,7 @@ private theorem readBody_run_and_replay (p : Prims) (env : Env) (H : Hooks)
                     have hmxGt : ¬ (topTail.length + base.length > maxStackHeight) := by omega
                     simp only [hat, ite_true,
                       Nat.not_lt_zero, ite_false, List.length_append, hmxGt, List.drop_zero]
-                    have ih := readBody_run_and_replay p env H body ds reqBody rops hval hreq hto k' (i + 1)
+                    have ih := readBody_run_and_replay (lg := lg) p env H body ds reqBody rops hval hreq hto k' (i + 1)
                       topTail base c₀ r₀ tail (by omega) hilt (by simpa using hd1) hmx'
                     refine ⟨fun hn => ih.1 hn, fun s1 hs1 => ?_⟩
                     obtain ⟨eFin, hstk, hrds, hle1, hlen1, htail, hrep⟩ := ih.2 s1 hs1
@@ -1079,7 +1079,7 @@ private theorem readBody_run_and_replay (p : Prims) (env : Env) (H : Hooks)
                       rw [List.drop_append_of_le_length (by simp [List.length_drop]; omega), hdrop1]
                     simp only [hat, ite_false,
                       hle_r, hle_t, List.length_append, hmxGt, hdrop1, hdrop2]
-                    have ih := readBody_run_and_replay p env H body ds reqBody rops hval hreq hto k' (i + 1 + skip)
+                    have ih := readBody_run_and_replay (lg := lg) p env H body ds reqBody rops hval hreq hto k' (i + 1 + skip)
                       topTail base c₀ r₀ tail (by omega) hjb (by simpa using hdj) hmx'
                     refine ⟨fun hn => ih.1 hn, fun s1 hs1 => ?_⟩
                     obtain ⟨eFin, hstk, hrds, hle1, hlen1, htail, hrep⟩ := ih.2 s1 hs1
@@ -1102,7 +1102,7 @@ private theorem readBody_run_and_replay (p : Prims) (env : Env) (H : Hooks)
                 rw [List.drop_append_of_le_length (by simp [List.length_drop]; omega), hdrop1]
               simp only [runR, ROp.exec, ROp.stackReq, List.length_append, Nat.not_lt_zero, ite_false,
                 Option.pure_def, Option.bind_eq_bind, Option.bind_some, hle_r, hle_t, hmxGt, hdrop1, hdrop2]
-              have ih := readBody_run_and_replay p env H body ds reqBody rops hval hreq hto k' (i + 1 + skip)
+              have ih := readBody_run_and_replay (lg := lg) p env H body ds reqBody rops hval hreq hto k' (i + 1 + skip)
                 top base c₀ r₀ tail (by omega) hjb hdj hmx
               refine ⟨fun hn => ih.1 hn, fun s1 hs1 => ?_⟩
               obtain ⟨eFin, hstk, hrds, hle1, hlen1, htail, hrep⟩ := ih.2 s1 hs1
@@ -1112,11 +1112,11 @@ private theorem readBody_run_and_replay (p : Prims) (env : Env) (H : Hooks)
               obtain ⟨req, delta, hpe, hreqLen, hnonneg, hdnext⟩ :=
                 validOpAt_pure (fun s hs => hbr ⟨s, hs⟩)
                   (fun s hs => hjm ⟨s, hs⟩) hdi hvop
-              have ⟨_, hspec⟩ := pureOp_props hpe
+              have ⟨_, hspec⟩ := pureOp_props (lg := lg) hpe
               have ⟨hskMax, hstep⟩ := hspec p env op' rops[i] hopm hrop
               have hst := hstep H top base c₀ r₀ hreqLen hnonneg
               rw [runR]
-              cases hx : rops[i].exec H { stack := top ++ base, cache := c₀, reads := r₀ } with
+              cases hx : rops[i].exec H { stack := top ++ base, cache := c₀, reads := r₀, ckpts := lg } with
               | none =>
                   refine ⟨fun _ => by rw [runR]; simp [hx], fun s1 hs1 => by simp at hs1⟩
               | some sk =>
@@ -1129,12 +1129,16 @@ private theorem readBody_run_and_replay (p : Prims) (env : Env) (H : Hooks)
                     have hmxs : ¬ (top'.length + base.length > maxStackHeight) := by omega
                     have hdz : (rops.drop (i + 1)).drop 0 = rops.drop (i + 1) := List.drop_zero
                     have hdzt : (rops.drop (i + 1) ++ tail).drop 0 = rops.drop (i + 1) ++ tail := List.drop_zero
-                    rcases s' with ⟨s'stk, s'c, s'r⟩
-                    simp only at hstk' hrds' hle0' hlen0' hrep1
-                    subst s'stk; subst s'r
+                    -- a pure instruction is not `ckpt`: the checkpoint log is as it was
+                    have hlg' : s'.ckpts = lg := exec_ckpts_eq H (fun e => by
+                      have hop := toR_ckpt hopm (e ▸ hrop)
+                      rw [hop] at hpe; simp [pureOpEffect] at hpe) hx
+                    rcases s' with ⟨s'stk, s'c, s'r, s'l⟩
+                    simp only at hstk' hrds' hle0' hlen0' hrep1 hlg'
+                    subst s'stk; subst s'r; subst s'l
                     simp only [Option.bind_eq_bind, Option.bind_some, Nat.not_lt_zero, ite_false,
                       List.length_append, hmxs, hdz]
-                    have ih := readBody_run_and_replay p env H body ds reqBody rops hval hreq hto k' (i + 1)
+                    have ih := readBody_run_and_replay (lg := lg) p env H body ds reqBody rops hval hreq hto k' (i + 1)
                       top' base s'c r₀ tail (by omega) (by omega) (by simpa [hlen'] using hdnext) hmxOk
                     refine ⟨fun hn => by rw [runR]; simp [hx, hmxs, hdzt, ih.1 hn], fun s1 hs1 => ?_⟩
                     obtain ⟨eFin, hstk1, hrds1, hle1, hlen1, htail, hrep⟩ := ih.2 s1 hs1
@@ -1154,13 +1158,13 @@ private theorem readBody_run_and_replay (p : Prims) (env : Env) (H : Hooks)
 
 private theorem idxWalk_reads_gen (cached pushPath : Bool) :
     ∀ (keys : List Entry) (stk : List Entry) (c : Cache) (r₁ r₂ : List AV) (curr : Entry),
-      (idxWalk cached pushPath keys { stack := stk, cache := c, reads := r₁ } curr = none →
-        idxWalk cached pushPath keys { stack := stk, cache := c, reads := r₂ } curr = none) ∧
+      (idxWalk cached pushPath keys { stack := stk, cache := c, reads := r₁, ckpts := lg } curr = none →
+        idxWalk cached pushPath keys { stack := stk, cache := c, reads := r₂, ckpts := lg } curr = none) ∧
       (∀ s' : VmState,
-        idxWalk cached pushPath keys { stack := stk, cache := c, reads := r₁ } curr = some s' →
+        idxWalk cached pushPath keys { stack := stk, cache := c, reads := r₁, ckpts := lg } curr = some s' →
         s'.reads = r₁ ∧
-        idxWalk cached pushPath keys { stack := stk, cache := c, reads := r₂ } curr =
-          some { stack := s'.stack, cache := s'.cache, reads := r₂ })
+        idxWalk cached pushPath keys { stack := stk, cache := c, reads := r₂, ckpts := lg } curr =
+          some { stack := s'.stack, cache := s'.cache, reads := r₂, ckpts := s'.ckpts })
   | [], stk, c, r₁, r₂, curr => by
       simp only [idxWalk, VmState.push, Option.some.injEq]
       refine ⟨(fun h => nomatch h), fun s' hs => ?_⟩
@@ -1172,11 +1176,11 @@ private theorem idxWalk_reads_gen (cached pushPath : Bool) :
       | some kv =>
           simp only [Option.bind_some]
           let stk' := if pushPath = true then { val := key.val, strong := key.strong, key := none } :: curr :: stk else stk
-          have hstk1 : (if pushPath = true then ({ stack := stk, cache := c, reads := r₁ } : VmState).push curr |>.push { val := key.val, strong := key.strong, key := none } else { stack := stk, cache := c, reads := r₁ }) =
-              { stack := stk', cache := c, reads := r₁ } := by
+          have hstk1 : (if pushPath = true then ({ stack := stk, cache := c, reads := r₁, ckpts := lg } : VmState).push curr |>.push { val := key.val, strong := key.strong, key := none } else { stack := stk, cache := c, reads := r₁, ckpts := lg }) =
+              { stack := stk', cache := c, reads := r₁, ckpts := lg } := by
             by_cases hp : pushPath = true <;> simp [stk', hp, VmState.push]
-          have hstk2 : (if pushPath = true then ({ stack := stk, cache := c, reads := r₂ } : VmState).push curr |>.push { val := key.val, strong := key.strong, key := none } else { stack := stk, cache := c, reads := r₂ }) =
-              { stack := stk', cache := c, reads := r₂ } := by
+          have hstk2 : (if pushPath = true then ({ stack := stk, cache := c, reads := r₂, ckpts := lg } : VmState).push curr |>.push { val := key.val, strong := key.strong, key := none } else { stack := stk, cache := c, reads := r₂, ckpts := lg }) =
+              { stack := stk', cache := c, reads := r₂, ckpts := lg } := by
             by_cases hp : pushPath = true <;> simp [stk', hp, VmState.push]
           rw [hstk1, hstk2]
           dsimp only
@@ -1189,21 +1193,21 @@ private theorem idxWalk_reads_gen (cached pushPath : Bool) :
 
 private theorem idxWalk_bind_reads_gen (cached pp : Bool) (p : List Entry) (stk : List Entry) (c : Cache)
     (r₁ r₂ : List AV) (e : Entry) :
-    ((idxWalk cached pp p { stack := stk, cache := c, reads := r₁ } e).bind (fun s => some (s, 0)) = none →
-      (idxWalk cached pp p { stack := stk, cache := c, reads := r₂ } e).bind (fun s => some (s, 0)) = none) ∧
+    ((idxWalk cached pp p { stack := stk, cache := c, reads := r₁, ckpts := lg } e).bind (fun s => some (s, 0)) = none →
+      (idxWalk cached pp p { stack := stk, cache := c, reads := r₂, ckpts := lg } e).bind (fun s => some (s, 0)) = none) ∧
     (∀ s' skip,
-      (idxWalk cached pp p { stack := stk, cache := c, reads := r₁ } e).bind (fun s => some (s, 0)) = some (s', skip) →
+      (idxWalk cached pp p { stack := stk, cache := c, reads := r₁, ckpts := lg } e).bind (fun s => some (s, 0)) = some (s', skip) →
       ∃ delta : List AV, delta.length = 0 ∧ s'.reads = r₁ ++ delta ∧
-        (idxWalk cached pp p { stack := stk, cache := c, reads := r₂ } e).bind (fun s => some (s, 0)) =
-          some ({ stack := s'.stack, cache := s'.cache, reads := r₂ ++ delta }, skip)) := by
-  have h12 := idxWalk_reads_gen cached pp p stk c r₁ r₂ e
+        (idxWalk cached pp p { stack := stk, cache := c, reads := r₂, ckpts := lg } e).bind (fun s => some (s, 0)) =
+          some ({ stack := s'.stack, cache := s'.cache, reads := r₂ ++ delta, ckpts := s'.ckpts }, skip)) := by
+  have h12 := idxWalk_reads_gen (lg := lg) cached pp p stk c r₁ r₂ e
   constructor
   · intro hn
-    cases hres : idxWalk cached pp p { stack := stk, cache := c, reads := r₁ } e with
+    cases hres : idxWalk cached pp p { stack := stk, cache := c, reads := r₁, ckpts := lg } e with
     | none => rw [h12.1 hres]; rfl
     | some _ => simp [hres] at hn
   · intro s' skip hex
-    cases hres : idxWalk cached pp p { stack := stk, cache := c, reads := r₁ } e with
+    cases hres : idxWalk cached pp p { stack := stk, cache := c, reads := r₁, ckpts := lg } e with
     | none => simp [hres] at hex
     | some s1 =>
         simp only [hres, Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hex
@@ -1213,13 +1217,13 @@ private theorem idxWalk_bind_reads_gen (cached pp : Bool) (p : List Entry) (stk 
 
 private theorem insLoop_reads_gen (cached : Bool) :
     ∀ (n : Nat) (stk : List Entry) (c : Cache) (r₁ r₂ : List AV) (curr : Entry) (cc : CTree),
-      (insLoop cached n { stack := stk, cache := c, reads := r₁ } curr cc = none →
-        insLoop cached n { stack := stk, cache := c, reads := r₂ } curr cc = none) ∧
+      (insLoop cached n { stack := stk, cache := c, reads := r₁, ckpts := lg } curr cc = none →
+        insLoop cached n { stack := stk, cache := c, reads := r₂, ckpts := lg } curr cc = none) ∧
       (∀ (s' : VmState) (curr' : Entry) (cc' : CTree),
-        insLoop cached n { stack := stk, cache := c, reads := r₁ } curr cc = some (s', curr', cc') →
+        insLoop cached n { stack := stk, cache := c, reads := r₁, ckpts := lg } curr cc = some (s', curr', cc') →
         s'.reads = r₁ ∧
-        insLoop cached n { stack := stk, cache := c, reads := r₂ } curr cc =
-          some ({ stack := s'.stack, cache := s'.cache, reads := r₂ }, curr', cc'))
+        insLoop cached n { stack := stk, cache := c, reads := r₂, ckpts := lg } curr cc =
+          some ({ stack := s'.stack, cache := s'.cache, reads := r₂, ckpts := s'.ckpts }, curr', cc'))
   | 0, stk, c, r₁, r₂, curr, cc => by
       simp only [insLoop, Option.some.injEq, Prod.mk.injEq]
       refine ⟨(fun h => nomatch h), fun s' curr' cc' hs => ?_⟩
@@ -1291,15 +1295,15 @@ private def isPopeqR : ROp → Nat
   | _ => 0
 
 private theorem rop_exec_reads_gen (H : Hooks) (r : ROp) (stk : List Entry) (c : Cache) (r₁ r₂ : List AV) :
-    (r.exec H { stack := stk, cache := c, reads := r₁ } = none →
-      r.exec H { stack := stk, cache := c, reads := r₂ } = none) ∧
+    (r.exec H { stack := stk, cache := c, reads := r₁, ckpts := lg } = none →
+      r.exec H { stack := stk, cache := c, reads := r₂, ckpts := lg } = none) ∧
     (∀ s' skip,
-      r.exec H { stack := stk, cache := c, reads := r₁ } = some (s', skip) →
+      r.exec H { stack := stk, cache := c, reads := r₁, ckpts := lg } = some (s', skip) →
       ∃ delta : List AV,
         delta.length = isPopeqR r ∧
         s'.reads = r₁ ++ delta ∧
-        r.exec H { stack := stk, cache := c, reads := r₂ } =
-          some ({ stack := s'.stack, cache := s'.cache, reads := r₂ ++ delta }, skip)) := by
+        r.exec H { stack := stk, cache := c, reads := r₂, ckpts := lg } =
+          some ({ stack := s'.stack, cache := s'.cache, reads := r₂ ++ delta, ckpts := s'.ckpts }, skip)) := by
   cases r with
   | popeq cb =>
       by_cases hs : stk.length < (ROp.popeq cb).stackReq
@@ -1329,14 +1333,14 @@ private theorem rop_exec_reads_gen (H : Hooks) (r : ROp) (stk : List Entry) (c :
       · rcases stk with _ | ⟨e, es⟩
         · simp [ROp.stackReq] at hs
         · simp only [ROp.exec, hs, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some]
-          have hins := insLoop_reads_gen cached n es c r₁ r₂ e (c.get e.key)
+          have hins := insLoop_reads_gen (lg := lg) cached n es c r₁ r₂ e (c.get e.key)
           constructor
           · intro hn
-            cases hres : insLoop cached n { stack := es, cache := c, reads := r₁ } e (c.get e.key) with
+            cases hres : insLoop cached n { stack := es, cache := c, reads := r₁, ckpts := lg } e (c.get e.key) with
             | none => rw [hins.1 hres]; rfl
             | some _ => simp [hres] at hn
           · intro s' skip hex
-            cases hres : insLoop cached n { stack := es, cache := c, reads := r₁ } e (c.get e.key) with
+            cases hres : insLoop cached n { stack := es, cache := c, reads := r₁, ckpts := lg } e (c.get e.key) with
             | none => simp [hres] at hex
             | some p =>
                 obtain ⟨s1, curr1, t1⟩ := p
@@ -1381,7 +1385,7 @@ private theorem rop_exec_reads_gen (H : Hooks) (r : ROp) (stk : List Entry) (c :
       · simp [ROp.exec, hs]
       · simp only [ROp.exec, hs, ite_false, Option.pure_def, Option.some.injEq, Prod.mk.injEq]
         refine ⟨(fun h => nomatch h), fun s' skip hex => ?_⟩
-        obtain ⟨rfl, rfl⟩ := hex; exact ⟨[], rfl, by simp, by simp⟩
+        obtain ⟨rfl, rfl⟩ := hex; exact ⟨[], rfl, by simp, by simp [VmState.snapshot]⟩
   | push st v =>
       by_cases hs : stk.length < (ROp.push st v).stackReq
       · simp [ROp.exec, hs]
@@ -1706,15 +1710,15 @@ private theorem countPopeq_drop (n : Nat) : ∀ (l : List ROp), countPopeq (l.dr
 private theorem runR_reads_gen (H : Hooks) :
     ∀ (k : Nat) (rops : List ROp) (stk : List Entry) (c : Cache) (r₁ r₂ : List AV),
       rops.length ≤ k →
-      (runR H rops { stack := stk, cache := c, reads := r₁ } = none →
-        runR H rops { stack := stk, cache := c, reads := r₂ } = none) ∧
+      (runR H rops { stack := stk, cache := c, reads := r₁, ckpts := lg } = none →
+        runR H rops { stack := stk, cache := c, reads := r₂, ckpts := lg } = none) ∧
       (∀ s' : VmState,
-        runR H rops { stack := stk, cache := c, reads := r₁ } = some s' →
+        runR H rops { stack := stk, cache := c, reads := r₁, ckpts := lg } = some s' →
         ∃ delta : List AV,
           delta.length ≤ countPopeq rops ∧
           s'.reads = r₁ ++ delta ∧
-          runR H rops { stack := stk, cache := c, reads := r₂ } =
-            some { stack := s'.stack, cache := s'.cache, reads := r₂ ++ delta })
+          runR H rops { stack := stk, cache := c, reads := r₂, ckpts := lg } =
+            some { stack := s'.stack, cache := s'.cache, reads := r₂ ++ delta, ckpts := s'.ckpts })
   | k, [], stk, c, r₁, r₂, _ => by
       have hr0 : ∀ s, runR H [] s = some s := fun _ => by unfold runR; rfl
       rw [hr0, hr0]
@@ -1723,9 +1727,9 @@ private theorem runR_reads_gen (H : Hooks) :
       exact ⟨[], by simp, by simp, by simp⟩
   | 0, _ :: _, _, _, _, _, hk => by simp at hk
   | k + 1, op :: rest, stk, c, r₁, r₂, hk => by
-      have h1 := rop_exec_reads_gen H op stk c r₁ r₂
+      have h1 := rop_exec_reads_gen (lg := lg) H op stk c r₁ r₂
       rw [runR, runR]
-      cases hx : op.exec H { stack := stk, cache := c, reads := r₁ } with
+      cases hx : op.exec H { stack := stk, cache := c, reads := r₁, ckpts := lg } with
       | none =>
           rw [h1.1 hx]
           simp
@@ -1740,8 +1744,8 @@ private theorem runR_reads_gen (H : Hooks) :
             · simp [hlen, hmx]
             · simp only [hlen, ite_false, hmx]
               have hlenDrop : (rest.drop skip).length ≤ k := by simp; simp at hk; omega
-              have ih := runR_reads_gen H k (rest.drop skip) s'.stack s'.cache (r₁ ++ d1) (r₂ ++ d1) hlenDrop
-              rw [show s' = { stack := s'.stack, cache := s'.cache, reads := r₁ ++ d1 } from by
+              have ih := runR_reads_gen (lg := s'.ckpts) H k (rest.drop skip) s'.stack s'.cache (r₁ ++ d1) (r₂ ++ d1) hlenDrop
+              rw [show s' = { stack := s'.stack, cache := s'.cache, reads := r₁ ++ d1, ckpts := s'.ckpts } from by
                 cases s'; simp at hrds'; simp [hrds']]
               refine ⟨fun hn => ih.1 hn, fun sFin hsFin => ?_⟩
               obtain ⟨d2, hd2len, hrds2, h2⟩ := ih.2 sFin hsFin
@@ -1856,32 +1860,33 @@ private theorem dupReadBlock_collapse (p : Prims) (env : Env) (H : Hooks)
         s₁.stack = s₂.stack ∧
         s₁.cache = s₂.cache ∧
         s₁.reads = s.reads ++ [vFin, vFin] ++ delta ∧
-        s₂.reads = s.reads ++ [vFin] ++ delta) := by
+        s₂.reads = s.reads ++ [vFin] ++ delta ∧
+        s₁.ckpts = s₂.ckpts) := by
   intro rblk₁ rblk₂
   have hd0 : ds[0]? = some (some 1) := by
     simp only [validDepths, Bool.and_eq_true, beq_iff_eq] at hval; exact hval.1.1.2
   have hlenBody : rbody.length = body.length := execReq_length (p := p) (env := env) (by simp [execReq, hreq, hto])
   have hpopEq : ∀ (st : VmState), ROp.exec H st (.popeq c₂) = ROp.exec H st (.popeq c₁) := fun _ => rfl
-  rcases hs : s with ⟨stk, c₀, r₀⟩
+  rcases hs : s with ⟨stk, c₀, r₀, lg⟩
   rcases stk with _ | ⟨top0, rest⟩
   · -- Empty stack fails on `.dup 0`
-    have hn : ROp.exec H { stack := [], cache := c₀, reads := r₀ } (.dup 0) = none := by
+    have hn : ROp.exec H { stack := [], cache := c₀, reads := r₀, ckpts := lg } (.dup 0) = none := by
       simp [ROp.exec, ROp.stackReq]
-    have hl1 : runR H (rblk₁ ++ rblk₂ ++ rtail) { stack := [], cache := c₀, reads := r₀ } = none := by
+    have hl1 : runR H (rblk₁ ++ rblk₂ ++ rtail) { stack := [], cache := c₀, reads := r₀, ckpts := lg } = none := by
       simp only [rblk₁, List.cons_append]; rw [runR]; simp [hn]
-    have hl2 : runR H (rblk₁ ++ rtail) { stack := [], cache := c₀, reads := r₀ } = none := by
+    have hl2 : runR H (rblk₁ ++ rtail) { stack := [], cache := c₀, reads := r₀, ckpts := lg } = none := by
       simp only [rblk₁, List.cons_append]; rw [runR]; simp [hn]
     rw [hl1, hl2]
     exact ⟨Iff.rfl, fun _ _ h _ => by cases h⟩
   · by_cases hmx : (top0 :: top0 :: rest).length > maxStackHeight
-    · have hex0 : ROp.exec H { stack := top0 :: rest, cache := c₀, reads := r₀ } (.dup 0) =
-          some ({ stack := top0 :: top0 :: rest, cache := c₀, reads := r₀ }, 0) := by
+    · have hex0 : ROp.exec H { stack := top0 :: rest, cache := c₀, reads := r₀, ckpts := lg } (.dup 0) =
+          some ({ stack := top0 :: top0 :: rest, cache := c₀, reads := r₀, ckpts := lg }, 0) := by
         simp [ROp.exec, ROp.stackReq, VmState.push]
       have hmxGt : rest.length + 1 + 1 > maxStackHeight := by
         simp only [List.length_cons] at hmx; omega
-      have hl1 : runR H (rblk₁ ++ rblk₂ ++ rtail) { stack := top0 :: rest, cache := c₀, reads := r₀ } = none := by
+      have hl1 : runR H (rblk₁ ++ rblk₂ ++ rtail) { stack := top0 :: rest, cache := c₀, reads := r₀, ckpts := lg } = none := by
         simp only [rblk₁, List.cons_append]; rw [runR]; simp [hex0, hmxGt]
-      have hl2 : runR H (rblk₁ ++ rtail) { stack := top0 :: rest, cache := c₀, reads := r₀ } = none := by
+      have hl2 : runR H (rblk₁ ++ rtail) { stack := top0 :: rest, cache := c₀, reads := r₀, ckpts := lg } = none := by
         simp only [rblk₁, List.cons_append]; rw [runR]; simp [hex0, hmxGt]
       rw [hl1, hl2]
       exact ⟨Iff.rfl, fun _ _ h _ => by cases h⟩
@@ -1890,8 +1895,8 @@ private theorem dupReadBlock_collapse (p : Prims) (env : Env) (H : Hooks)
       have hmx' : ¬ (rest.length + 1 + 1 > maxStackHeight) := by
         simp only [List.length_cons] at hmx; omega
       have hstep0 : ∀ (tail : List ROp) (c : Cache) (rds : List AV),
-          runR H (.dup 0 :: (rbody ++ tail)) { stack := top0 :: rest, cache := c, reads := rds } =
-            runR H (rbody ++ tail) { stack := [top0] ++ (top0 :: rest), cache := c, reads := rds } := by
+          runR H (.dup 0 :: (rbody ++ tail)) { stack := top0 :: rest, cache := c, reads := rds, ckpts := lg } =
+            runR H (rbody ++ tail) { stack := [top0] ++ (top0 :: rest), cache := c, reads := rds, ckpts := lg } := by
         intro tail c rds
         rw [runR]
         simp [ROp.exec, ROp.stackReq, VmState.push, hmx']
@@ -1901,14 +1906,14 @@ private theorem dupReadBlock_collapse (p : Prims) (env : Env) (H : Hooks)
         simp [rblk₁, List.append_assoc]
       rw [hr1eq, hr2eq, hstep0, hstep0]
       have hdrop0 : rbody.drop 0 = rbody := List.drop_zero
-      have hb1 := readBody_run_and_replay p env H body ds reqBody rbody hval hreq hto body.length 0
+      have hb1 := readBody_run_and_replay (lg := lg) p env H body ds reqBody rbody hval hreq hto body.length 0
         [top0] (top0 :: rest) c₀ r₀ ([.popeq c₁] ++ rblk₂ ++ rtail) (by omega) (Nat.zero_le _) hd0 hmxOk
-      have hb2 := readBody_run_and_replay p env H body ds reqBody rbody hval hreq hto body.length 0
+      have hb2 := readBody_run_and_replay (lg := lg) p env H body ds reqBody rbody hval hreq hto body.length 0
         [top0] (top0 :: rest) c₀ r₀ ([.popeq c₁] ++ rtail) (by omega) (Nat.zero_le _) hd0 hmxOk
-      have hb3 := readBody_run_and_replay p env H body ds reqBody rbody hval hreq hto body.length 0
+      have hb3 := readBody_run_and_replay (lg := lg) p env H body ds reqBody rbody hval hreq hto body.length 0
         [top0] (top0 :: rest) c₀ r₀ ([.popeq c₂] ++ rtail) (by omega) (Nat.zero_le _) hd0 hmxOk
       rw [hdrop0] at hb1 hb2 hb3
-      cases hrunB : runR H rbody { stack := [top0] ++ (top0 :: rest), cache := c₀, reads := r₀ } with
+      cases hrunB : runR H rbody { stack := [top0] ++ (top0 :: rest), cache := c₀, reads := r₀, ckpts := lg } with
       | none =>
           rw [hb1.1 hrunB, hb2.1 hrunB]
           exact ⟨Iff.rfl, fun _ _ h _ => by cases h⟩
@@ -1923,7 +1928,7 @@ private theorem dupReadBlock_collapse (p : Prims) (env : Env) (H : Hooks)
           rw [htail1, htail2]
           cases hce : eFin.val.asCell with
           | none =>
-              have hpe1 : ∀ tail, runR H ([.popeq c₁] ++ tail) { stack := [eFin] ++ (top0 :: rest), cache := sB.cache, reads := r₀ } = none := by
+              have hpe1 : ∀ tail, runR H ([.popeq c₁] ++ tail) { stack := [eFin] ++ (top0 :: rest), cache := sB.cache, reads := r₀, ckpts := lg } = none := by
                 intro tail
                 rw [List.singleton_append, runR]
                 simp [ROp.exec, ROp.stackReq, VmState.popCell, VmState.pop, hce, Option.bind_eq_bind]
@@ -1932,8 +1937,8 @@ private theorem dupReadBlock_collapse (p : Prims) (env : Env) (H : Hooks)
           | some vFin =>
               have hstkOk : ¬ (rest.length + 1 > maxStackHeight) := by simp only [List.length_cons] at hmx; omega
               have hpeStep : ∀ (cb : Bool) (c : Cache) (rds : List AV) (tail : List ROp),
-                  runR H ([.popeq cb] ++ tail) { stack := [eFin] ++ (top0 :: rest), cache := c, reads := rds } =
-                    runR H tail { stack := top0 :: rest, cache := c, reads := rds ++ [vFin] } := by
+                  runR H ([.popeq cb] ++ tail) { stack := [eFin] ++ (top0 :: rest), cache := c, reads := rds, ckpts := lg } =
+                    runR H tail { stack := top0 :: rest, cache := c, reads := rds ++ [vFin], ckpts := lg } := by
                 intro cb c rds tail
                 rw [List.singleton_append, runR]
                 simp [ROp.exec, ROp.stackReq, VmState.popCell, VmState.pop, hce, hstkOk, Option.bind_eq_bind]
@@ -1944,9 +1949,9 @@ private theorem dupReadBlock_collapse (p : Prims) (env : Env) (H : Hooks)
               rw [hblk2eq, hs2]
               have hrepB := (hrep3 sB.cache (r₀ ++ [vFin]) (CacheLe.refl _) rfl).2
               rw [hrepB, hpeStep c₂ sB.cache (r₀ ++ [vFin]) rtail, List.append_assoc]
-              have htailGen := runR_reads_gen H rtail.length rtail (top0 :: rest) sB.cache
+              have htailGen := runR_reads_gen (lg := lg) H rtail.length rtail (top0 :: rest) sB.cache
                 (r₀ ++ [vFin, vFin]) (r₀ ++ [vFin]) (Nat.le_refl _)
-              have htailGenSym := runR_reads_gen H rtail.length rtail (top0 :: rest) sB.cache
+              have htailGenSym := runR_reads_gen (lg := lg) H rtail.length rtail (top0 :: rest) sB.cache
                 (r₀ ++ [vFin]) (r₀ ++ [vFin, vFin]) (Nat.le_refl _)
               constructor
               · exact ⟨fun hn => htailGen.1 hn, fun hn => htailGenSym.1 hn⟩
@@ -1955,7 +1960,8 @@ private theorem dupReadBlock_collapse (p : Prims) (env : Env) (H : Hooks)
                 rw [h2eq] at hs₂
                 simp only [Option.some.injEq] at hs₂
                 subst hs₂
-                exact ⟨vFin, delta, hdlen, rfl, rfl, by simpa [List.append_assoc] using hrds1, by simp [List.append_assoc]⟩
+                exact ⟨vFin, delta, hdlen, rfl, rfl, by simpa [List.append_assoc] using hrds1, by simp [List.append_assoc],
+                  rfl⟩
 
 /-! ## Section 5: Structural specs, jump-bounded splitting, single-collapse & multi-step soundness -/
 
@@ -2085,10 +2091,11 @@ private theorem matchDupBlock_spec {ops opsNext : List (Op Expr)} {dropped : Lis
                 | some p2 =>
                   obtain ⟨body₂, c₂, al₂, es₂, after₂⟩ := p2
                   simp only [hs2] at hm
-                  by_cases hcond : (LedgerCompMerge.sameOps body₁ body₂ && (al₁ == al₂) && (checkReadBody body₁).isSome) = true
+                  by_cases hcond : (LedgerCompMerge.sameOps body₁ body₂ && (al₁ == al₂) && (checkReadBody body₁).isSome &&
+                      noCkpt body₁) = true
                   · simp only [hcond, ite_true] at hm
                     simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hcond
-                    obtain ⟨⟨hsame, rfl⟩, ⟨ds, hds⟩⟩ := hcond
+                    obtain ⟨⟨⟨hsame, rfl⟩, ⟨ds, hds⟩⟩, -⟩ := hcond
                     have hbody := sameOps_eq hsame; subst hbody
                     simp only [checkReadBody] at hds
                     cases hcomp : computeDepths body₁ with
@@ -2557,7 +2564,7 @@ private theorem execLedger_collapse {H : Hooks} {p : Prims} {env : Env}
                   cases hc2 : runR H (ROp.dup 0 :: (rbody ++ ROp.popeq c₁ :: rtail)) sPre with
                   | none => exact False.elim (hc2_ne hc2)
                   | some s₂ =>
-                      obtain ⟨vFin, delta, hdtailLen, hstk, _, hrd1, hrd2⟩ :=
+                      obtain ⟨vFin, delta, hdtailLen, hstk, _, hrd1, hrd2, hlg12⟩ :=
                         hdup.2 s₁ s₂ (by simpa [List.append_assoc] using hc1) (by simpa [List.append_assoc] using hc2)
                       have htailReadsLen : delta.length ≤ (popeqAligns reqAfter).length := by
                         rw [← countPopeq_eq_popeqAligns hta]; exact hdtailLen
@@ -2587,7 +2594,7 @@ private theorem execLedger_collapse {H : Hooks} {p : Prims} {env : Env}
                                         dsimp only [Option.bind]
                                         exact ⟨Iff.rfl, fun _ _ _ _ h => by cases h⟩
                                     | some effects =>
-                                        simp only [Option.bind_some, Option.pure_def, hpaReq, hpaReq', hrd1, hrd2]
+                                        simp only [Option.bind_some, Option.pure_def, hpaReq, hpaReq', hrd1, hrd2, hlg12]
                                         have hlenSplit : ∀ (xs : List Fr),
                                             (readBack (popeqAligns reqPre ++ [al, al] ++ popeqAligns reqAfter) (sPre.reads ++ [vFin, vFin] ++ delta) = some xs ∨
                                              readBack (popeqAligns reqPre ++ [al] ++ popeqAligns reqAfter) (sPre.reads ++ [vFin] ++ delta) = some xs) →

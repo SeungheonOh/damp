@@ -15,6 +15,7 @@ included, for `Circuit.run` and for the executor (`hashRangesGo_execAll`,
 import Damp.Optimize.HashRanges
 import Damp.Proofs.Optimize.SoundFor
 import Damp.Crypto.Prims
+import Damp.Proofs.Optimize.Asks
 
 namespace Damp.IR
 open Damp.Zkir (Prims AlignAtom fitsBits)
@@ -684,9 +685,12 @@ end Stmts
 
 theorem hashRangesGo_snd (s : Stmt) (rest : List Stmt) :
     (hashRangesGo (s :: rest)).2 =
-      s.hashSlots ++ (hashRangesGo rest).2.filter (fun x => x.1.vars.all fun v => !s.binds.contains v) := by
+      s.hashSlots ++ if s.asksWitness then [] else
+        (hashRangesGo rest).2.filter (fun x => x.1.vars.all fun v => !s.binds.contains v) := by
   conv => lhs; unfold hashRangesGo
-  split <;> rfl
+  cases s with
+  | constrain e r => cases r <;> rfl
+  | _ => rfl
 
 section Pass
 variable {p : Prims} (hp : AlignChecked p)
@@ -703,7 +707,9 @@ theorem hashRangesGo_certain : ∀ (L : List Stmt) (y : Expr × Nat), y ∈ (has
       rcases List.mem_append.mp h with h | h
       · exact ⟨fun st hb => by simp [execAll, Stmt.exec_none_of_slot hp s y h hb],
                fun O st hb => by simp [Exec.steps, Stmt.step_none_of_slot hp s y h hb]⟩
-      · obtain ⟨h, hd⟩ := List.mem_filter.mp h
+      · split at h
+        · simp at h
+        obtain ⟨h, hd⟩ := List.mem_filter.mp h
         obtain ⟨ih1, ih2⟩ := hashRangesGo_certain rest y h
         refine ⟨fun st hb => ?_, fun O st hb => ?_⟩
         · simp only [execAll, Option.bind_eq_bind]
@@ -1004,6 +1010,121 @@ end Pass2
     functions (`--O3`). -/
 theorem Circuit.hashRanges_soundFor : Pass.SoundFor Crypto.prims Circuit.hashRanges :=
   Circuit.hashRanges_soundForOf Crypto.prims_alignChecked
+
+/-! ## The questions asked of the witnesses -/
+
+section Asks
+variable {p : Prims} (hp : AlignChecked p)
+
+include hp in
+/-- A statement asks no witness when something it certainly hashes is bad:
+    the only thing a witness statement certainly hashes is in its guard, which
+    is evaluated before the witness is asked. -/
+theorem Stmt.ask_none_of_slot {ω σ : Type} {st : Exec.State ω σ} :
+    ∀ (s : Stmt) (y : Expr × Nat), y ∈ s.hashSlots → SlotBad p st.env y → Stmt.ask p st s = none
+  | .witness g .., y, h, hb => by
+      simp [Stmt.ask, Expr.eval_none_of_slot hp g y h hb]
+  | .witnessTyped g .., y, h, hb => by
+      simp [Stmt.ask, Expr.eval_none_of_slot hp g y h hb]
+  | .bind .., _, _, _ | .bindVal .., _, _, _ | .assert .., _, _, _ | .constrain .., _, _, _
+  | .constrainEq .., _, _, _ | .unpack .., _, _, _ | .ledger .., _, _, _ | .ledgerTyped .., _, _, _ => rfl
+
+theorem Stmt.ask_none_of_not_asksWitness {ω σ : Type} {st : Exec.State ω σ} :
+    ∀ (s : Stmt), s.asksWitness = false → Stmt.ask p st s = none
+  | .witness .., h | .witnessTyped .., h => by
+      simp only [Stmt.asksWitness, Bool.not_eq_false'] at h
+      simp [Stmt.ask, h]
+  | .bind .., _ | .bindVal .., _ | .assert .., _ | .constrain .., _
+  | .constrainEq .., _ | .unpack .., _ | .ledger .., _ | .ledgerTyped .., _ => rfl
+
+include hp in
+/-- When something `hashRangesGo` collects is bad, the statements fail without
+    asking a witness on the way: no witness statement lies between a dropped
+    check and the hash that implies it. -/
+theorem hashRangesGo_certain_asks {ω σ : Type} (O : Oracles ω σ) : ∀ (L : List Stmt) (y : Expr × Nat),
+    y ∈ (hashRangesGo L).2 → ∀ st : Exec.State ω σ, SlotBad p st.env y → asks p O L st = []
+  | [], y, h => by simp [hashRangesGo] at h
+  | s :: rest, y, h => fun st hb => by
+      rw [hashRangesGo_snd] at h
+      rcases List.mem_append.mp h with h | h
+      · simp [asks, Stmt.ask_none_of_slot hp s y h hb, Stmt.step_none_of_slot hp s y h hb]
+      · split at h
+        · simp at h
+        rename_i hw
+        obtain ⟨h, hd⟩ := List.mem_filter.mp h
+        rw [asks_cons_of_ask_none (Stmt.ask_none_of_not_asksWitness s (by simpa using hw))]
+        cases he : Exec.step p O st s with
+        | none => rfl
+        | some st' =>
+            exact hashRangesGo_certain_asks O rest y h st'
+              (hb.congr (hr_agree_of_keeps (Stmt.step_keeps s he) hd))
+
+include hp in
+/-- On the body with the redundant range checks dropped, the executor asks the
+    witnesses the same questions as on the original, in the same order, also
+    when the call fails. -/
+theorem hashRangesGo_asks {ω σ : Type} (O : Oracles ω σ) : ∀ (L : List Stmt) (st : Exec.State ω σ),
+    asks p O (hashRangesGo L).1 st = asks p O L st
+  | [], _ => rfl
+  | s :: rest, st => by
+      have ih := hashRangesGo_asks O rest
+      have cert : ∀ st y, y ∈ (hashRangesGo rest).2 → SlotBad p st.env y → asks p O rest st = [] :=
+        fun st y hy hb => hashRangesGo_certain_asks hp O rest y hy st hb
+      cases s with
+      | constrain e r =>
+          cases r with
+          | bits n =>
+              simp only [hashRangesGo]
+              split
+              · rename_i hi
+                simp only [hashImplied, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true,
+                  beq_iff_eq] at hi
+                obtain ⟨hn, y, hy, hye, hyw⟩ := hi
+                rw [ih, asks_cons_of_ask_none rfl]
+                simp only [Exec.step, Option.bind_eq_bind]
+                cases hev : e.eval p st.env with
+                | none =>
+                    apply cert st y hy
+                    intro w hw; rw [hye, hev] at hw; simp at hw
+                | some x =>
+                    simp only [Option.bind_some]
+                    by_cases hh : Range.holds x (.bits n) = true
+                    · simp [hh]
+                    · simp only [hh, Bool.false_eq_true, ite_false]
+                      apply cert st y hy
+                      intro w hw; rw [hye, hev] at hw
+                      simp only [Option.some.injEq] at hw
+                      rw [← hw]; exact hr_not_lt_of_not_holds hn hyw hh
+              · simp only [asks, ih]
+          | zero | bool | below _ _ => simp only [hashRangesGo, asks, ih]
+      | witness g name args outs shape =>
+          simp only [hashRangesGo]
+          rw [asks_cons, asks_cons]
+          have hask : Stmt.ask p st (.witness g name args (weakenOuts (hashRangesGo rest).2 outs) shape) =
+              Stmt.ask p st (.witness g name args outs shape) := rfl
+          rw [hask]
+          congr 2
+          simp only [ih]
+          refine step_witness_weaken O _ ?_ st g name args outs shape
+          intro st' y hy hb
+          simp [cert st' y hy hb]
+      | bind | assert | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped =>
+          simp only [hashRangesGo, asks, ih]
+
+include hp in
+/-- `Circuit.hashRanges` asks the witnesses the same questions, completed
+    calls or not, for hash functions that refuse inputs that do not fit their
+    alignment. -/
+theorem Circuit.hashRanges_asksSameOf : Pass.AsksSame p Circuit.hashRanges :=
+  fun O c inputs private_ ledger => by
+    simp only [runAsks, Circuit.hashRanges, List.toList_toArray, hashRangesGo_asks hp O]
+
+end Asks
+
+/-- `Circuit.hashRanges` asks the witnesses the same questions with Damp's
+    implementation of Midnight's hash functions (`--O3`). -/
+theorem Circuit.hashRanges_asksSame : Pass.AsksSame Crypto.prims Circuit.hashRanges :=
+  Circuit.hashRanges_asksSameOf Crypto.prims_alignChecked
 
 /-! ## Ledger statements are untouched -/
 

@@ -6,7 +6,11 @@ constraint system itself does not enforce them. They are decidable, and every
 circuit Damp emits is checked against all three:
 
 * O1, single assignment: `IrSource.checkSingleAssignment` in `Damp/Zkir/Basic.lean`;
-* O2, value typing: every operand has the type its instruction expects;
+* O2, value typing: every operand has the type its instruction expects, and
+  every instruction is one Midnight's key generation can synthesize for those
+  types (it refuses some combinations the off-circuit checker evaluates, such
+  as `cond_select` on byte strings; test/keygen-types.sh compares the two on
+  one probe circuit per instruction and type);
 * O3, bit bounds: the widths given to range checks and comparisons are legal.
 
 A fourth check is about the file rather than the spec: every immediate is one
@@ -96,6 +100,9 @@ def IrSource.checkTyped (s : IrSource) : Except String Unit := do
         let ta ← tyOf tys a
         let tb ← tyOf tys b
         unless ta == tb do throw "cond_select: branch types do not match"
+        -- Key generation has no selection of byte strings (it refuses `cond_select` on
+        -- `Bytes<n>`), although the off-circuit checker evaluates one.
+        if let .bytes _ := ta then throw "cond_select: byte string branches not allowed"
         tys := (out, ta) :: tys
     | .constrainBits v _ => nat "constrain_bits" [v]
     | .constrainEq a b => do

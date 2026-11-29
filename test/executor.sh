@@ -13,6 +13,14 @@
 # 3. `damp-executor-test check` replays each call through the Lean definition
 #    with scripted oracles: one ok/FAIL line per call, then a summary. Exits
 #    non-zero on any disagreement.
+# 4. executor/test/typed-contract.mjs: the hand-written typed contract.json fixtures of
+#    executor/fixtures/typed through the executor, against compactc's generated modules
+#    for them (checked in) and Midnight's ZKIR checker.
+#
+# The example contracts include the typed ones (crypto_hashes, jubjub, secp256k1,
+# secp256r1, ed25519, zkir_full), with the calls of executor/test/crypto-calls.mjs, and
+# the synthetic contract has typed statements (bindVal, constrainEq, unpack,
+# witnessTyped, every kind of zop argument the clauses distinguish).
 #
 # Needs nothing from the Compact toolchain beyond the runtime in executor/node_modules.
 set -euo pipefail
@@ -24,3 +32,4 @@ rm -rf "$out"; mkdir -p "$out"
 .lake/build/bin/damp-executor-test export "$out" >/dev/null
 (cd executor && node test/conformance.mjs "../$out" >/dev/null)
 .lake/build/bin/damp-executor-test check "$out"
+(cd executor && node test/typed-contract.mjs)

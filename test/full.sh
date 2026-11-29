@@ -8,7 +8,7 @@ log="${FULL_LOG:-build/full}"
 mkdir -p "$log"
 fail=0
 # `audit` is test/audit/run.sh (docs/audit.md): it reads test/vm.sh's recorded states, so it runs after vm.
-for t in all golden executor semantics opt vm bench jsontext loader ledger-opt calls-isolation prune-sound \
+for t in all golden executor semantics opt vm bench jsontext loader keygen-types ledger-opt calls-isolation prune-sound \
          witness-effects o3-fold audit; do
   start=$SECONDS
   script="./test/$t.sh"; [[ $t == audit ]] && script=./test/audit/run.sh

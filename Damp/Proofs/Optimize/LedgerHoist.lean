@@ -296,9 +296,10 @@ theorem findCtxRead_spec {g : Expr} {rs : List Var} {ops : List (Op Expr)} :
         | some t =>
           obtain ⟨mid', r', rest'⟩ := t
           simp only [h', Option.bind_some] at h
-          by_cases hc : (lcommutes true r' x && !x.emptyLedger) = true
+          by_cases hc : (lcommutes true r' x && !x.emptyLedger && !x.hasCkpt) = true
           · rw [ite_eq_left_of_eq_true _ _ (eq_true hc)] at h
             simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+            replace hc := hc.1
             simp only [Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨rfl, rfl, rfl⟩ := h
             obtain ⟨rfl, hr, hm⟩ := findCtxRead_spec h'

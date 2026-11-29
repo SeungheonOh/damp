@@ -815,14 +815,14 @@ theorem exec_idxs_gen (H : Hooks) (c : Bool) (kvs : List AV) (s : VmState) :
   rw [List.filter_append, filter_values _ _ (fun _ => rfl)]
   simp only [List.foldl_append]
   rw [foldl_values _ (fun _ _ => rfl)]
-  obtain ⟨st, c0, r0⟩ := s
+  obtain ⟨st, c0, r0, l0⟩ := s
   rcases st with _ | ⟨sk, _ | ⟨curr, rest⟩⟩
   · simp [ROp.stackReq, filter_values]
   · simp [ROp.stackReq, filter_values]
   · simp only [List.nil_append, List.filter_cons, List.filter_nil, ROp.stackReq, List.filter_append]
     rw [filter_values _ _ (fun _ => rfl)]
     simp [VmState.pop]
-    cases idxWalk c false (kvs.map keyEntry ++ [sk]) ⟨rest, c0, r0⟩ curr <;> rfl
+    cases idxWalk c false (kvs.map keyEntry ++ [sk]) ⟨rest, c0, r0, l0⟩ curr <;> rfl
 
 theorem exec_ins_gen (H : Hooks) (c : Bool) (n : Nat) (s : VmState) :
     ROp.exec H s (.ins c n) =
@@ -844,7 +844,7 @@ theorem exec_rem_gen (H : Hooks) (c : Bool) (s : VmState) :
       (s.popCell).bind fun r => (r.2.pop).bind fun r' =>
         if (c && !r'.2.cache.contains (r'.1.key.push r.1)) = true then none
         else (remNext r'.1.val r.1).map fun next => (r'.2.push { r'.1 with val := next }, 0) := by
-  obtain ⟨st, c0, r0⟩ := s
+  obtain ⟨st, c0, r0, l0⟩ := s
   rcases st with _ | ⟨a, _ | ⟨b, rest⟩⟩
   · simp [ROp.exec, ROp.stackReq, VmState.popCell, VmState.pop]
   · simp [ROp.exec, ROp.stackReq, VmState.popCell, VmState.pop]
@@ -1324,27 +1324,398 @@ theorem mstep_ok (H : Hooks) {p : Prims} {env : Env} {op : Op Expr} {r : ROp} (h
 
 end Step
 
+/-! ## The checkpoint log
+
+No instruction looks at the log and only `ckpt` writes it: a run from a state
+whose log has `c` in front does the same and leaves `c` in front (`runR_pc`),
+and an instruction other than `ckpt` leaves the log as it is (`exec_ckpts_eq`). -/
+
+/-- The state with `c` in front of its checkpoint log. -/
+def VmState.pc (c : List (List (SV × Bool))) (s : VmState) : VmState := { s with ckpts := c ++ s.ckpts }
+
+@[simp] theorem pc_stack (c : List (List (SV × Bool))) (s : VmState) : (s.pc c).stack = s.stack := rfl
+@[simp] theorem pc_cache (c : List (List (SV × Bool))) (s : VmState) : (s.pc c).cache = s.cache := rfl
+@[simp] theorem pc_reads (c : List (List (SV × Bool))) (s : VmState) : (s.pc c).reads = s.reads := rfl
+@[simp] theorem pc_ckpts (c : List (List (SV × Bool))) (s : VmState) : (s.pc c).ckpts = c ++ s.ckpts := rfl
+@[simp] theorem pc_snapshot (c : List (List (SV × Bool))) (s : VmState) : (s.pc c).snapshot = s.snapshot := rfl
+
+theorem pc_nil (s : VmState) : s.pc [] = s := rfl
+
+theorem pop_pc (c : List (List (SV × Bool))) (s : VmState) :
+    (s.pc c).pop = s.pop.map fun r => (r.1, r.2.pc c) := by
+  obtain ⟨st, ca, r, l⟩ := s
+  cases st <;> rfl
+
+theorem popCell_pc (c : List (List (SV × Bool))) (s : VmState) :
+    (s.pc c).popCell = s.popCell.map fun r => (r.1, r.2.pc c) := by
+  simp only [VmState.popCell, pop_pc, Option.bind_eq_bind]
+  cases s.pop with
+  | none => rfl
+  | some r => simp; cases r.1.val.asCell <;> rfl
+
+theorem popU64_pc (c : List (List (SV × Bool))) (s : VmState) :
+    (s.pc c).popU64 = s.popU64.map fun r => (r.1, r.2.pc c) := by
+  simp only [VmState.popU64, popCell_pc, Option.bind_eq_bind]
+  cases s.popCell with
+  | none => rfl
+  | some r => simp; cases r.1.toU64 <;> rfl
+
+theorem popBool_pc (c : List (List (SV × Bool))) (s : VmState) :
+    (s.pc c).popBool = s.popBool.map fun r => (r.1, r.2.pc c) := by
+  simp only [VmState.popBool, popCell_pc, Option.bind_eq_bind]
+  cases s.popCell with
+  | none => rfl
+  | some r => simp; cases r.1.toBool <;> rfl
+
+theorem pushNew_pc (c : List (List (SV × Bool))) (s : VmState) (v : SV) : (s.pc c).pushNew v = (s.pushNew v).pc c := rfl
+theorem push_pc (c : List (List (SV × Bool))) (s : VmState) (e : Entry) : (s.pc c).push e = (s.push e).pc c := rfl
+
+theorem idxWalk_pc (c : List (List (SV × Bool))) (cached pp : Bool) : ∀ (keys : List Entry) (s : VmState) (curr : Entry),
+    idxWalk cached pp keys (s.pc c) curr = (idxWalk cached pp keys s curr).map (·.pc c)
+  | [], s, curr => by simp [idxWalk, push_pc]
+  | key :: keys, s, curr => by
+      simp only [idxWalk, Option.bind_eq_bind]
+      cases key.val.asCell with
+      | none => rfl
+      | some k =>
+        simp only [Option.bind_some]
+        cases hx : idxOne (if pp = true then ((s.pc c).push curr).push { key with key := none } else s.pc c).cache curr k cached with
+        | none =>
+          have : idxOne (if pp = true then (s.push curr).push { key with key := none } else s).cache curr k cached = none := by
+            cases pp <;> exact hx
+          simp [this]
+        | some r =>
+          have : idxOne (if pp = true then (s.push curr).push { key with key := none } else s).cache curr k cached = some r := by
+            cases pp <;> exact hx
+          simp only [this, Option.bind_some]
+          rw [← idxWalk_pc c cached pp keys]
+          cases pp <;> rfl
+
+theorem insLoop_pc (c : List (List (SV × Bool))) (cached : Bool) : ∀ (n : Nat) (s : VmState) (curr : Entry) (cc : CTree),
+    insLoop cached n (s.pc c) curr cc = (insLoop cached n s curr cc).map fun x => (x.1.pc c, x.2)
+  | 0, s, curr, cc => by simp [insLoop]
+  | n + 1, s, curr, cc => by
+      rw [insLoop_succ, insLoop_succ, pop_pc]
+      cases s.pop with
+      | none => rfl
+      | some r =>
+        simp only [Option.map_some, Option.bind_some, pop_pc]
+        cases r.2.pop with
+        | none => rfl
+        | some r' =>
+          simp only [Option.map_some, Option.bind_some]
+          cases r.1.val.asCell with
+          | none => rfl
+          | some k =>
+            simp only [Option.bind_some, show insBlocked cached (r'.2.pc c) r'.1 k = insBlocked cached r'.2 r'.1 k from rfl]
+            by_cases hb : insBlocked cached r'.2 r'.1 k = true
+            · simp [hb]
+            · simp only [hb, Bool.false_eq_true, ite_false]
+              cases insNext r'.1.val k curr.val with
+              | none => rfl
+              | some next => simp only [Option.bind_some]; exact insLoop_pc c cached n _ _ _
+
+/-- No instruction looks at the checkpoint log: with `c` in front of it, an
+    instruction does the same and leaves `c` in front. -/
+theorem exec_pc (H : Hooks) (c : List (List (SV × Bool))) (s : VmState) (r : ROp) :
+    ROp.exec H (s.pc c) r = (ROp.exec H s r).map fun x => (x.1.pc c, x.2) := by
+  by_cases hl : s.stack.length < r.stackReq
+  · simp [ROp.exec, hl]
+  cases r
+  case idx cached pp path =>
+    simp only [ROp.exec, pc_stack, hl, ite_false, Option.bind_eq_bind]
+    have e : ∀ st, ({ stack := st, cache := (s.pc c).cache, reads := (s.pc c).reads, ckpts := (s.pc c).ckpts } : VmState) =
+        VmState.pc c { s with stack := st } := fun _ => rfl
+    rw [e, pop_pc]
+    cases VmState.pop _ with
+    | none => rfl
+    | some r =>
+      simp only [Option.map_some, Option.bind_some, idxWalk_pc]
+      cases idxWalk _ _ _ _ _ <;> rfl
+  case ins cached n =>
+    simp only [ROp.exec, pc_stack, hl, ite_false, Option.bind_eq_bind]
+    rw [pop_pc]
+    cases s.pop with
+    | none => rfl
+    | some r =>
+      simp only [Option.map_some, Option.bind_some, insLoop_pc, pc_cache]
+      cases insLoop _ _ _ _ _ <;> rfl
+  case swap n =>
+    simp only [ROp.exec, pc_stack, hl, ite_false]
+    cases s.stack[0]? <;> cases s.stack[n + 1]? <;> rfl
+  case dup n =>
+    simp only [ROp.exec, pc_stack, hl, ite_false]
+    cases s.stack[n]? <;> rfl
+  case ckpt =>
+    simp [ROp.exec, VmState.pc, hl, VmState.snapshot]
+  all_goals
+    simp only [ROp.exec, pc_stack, hl, ite_false]
+    simp [Function.comp_def, popU64_pc, popCell_pc, popBool_pc, pop_pc, Option.map_bind, Option.bind_map,
+        pushNew_pc, push_pc]
+  case eq =>
+    congr 1; funext x; congr 1; funext y
+    cases decide (x.1.size ≤ 64) <;> cases decide (y.1.size ≤ 64) <;> rfl
+  case size => congr 1; funext x; split <;> rfl
+  case root =>
+    congr 1; funext x
+    split
+    · cases H.root _ _ <;> rfl
+    · rfl
+  case popeq => rfl
+  case concat c0 n =>
+    by_cases hn : cellBound < n
+    · simp [hn]
+    · simp only [hn, ite_false, Option.map_bind, Function.comp_def]
+      congr 1; funext x; congr 1; funext y
+      by_cases h2 : x.1.size + y.1.size ≤ n <;> simp [h2]
+  case member => congr 1; funext x; congr 1; funext y; split <;> rfl
+  case rem c0 =>
+    congr 1; funext x; congr 1; funext y
+    by_cases h1 : c0 = true ∧ y.2.cache.contains (y.1.key.push x.1) = false
+    · simp [h1]
+    · simp only [h1, ite_false]
+      generalize y.1.val = v
+      cases v with
+      | bmt h leaves =>
+        cases x.1.toU64 with
+        | none => rfl
+        | some i => by_cases h2 : h < 64 ∧ 2 ^ h ≤ i <;> simp [h2]
+      | _ => rfl
+
+/-- A program does not look at the checkpoint log either. -/
+theorem runR_pc (H : Hooks) (c : List (List (SV × Bool))) :
+    ∀ (n : Nat) (rops : List ROp), rops.length ≤ n → ∀ s,
+      runR H rops (s.pc c) = (runR H rops s).map (·.pc c)
+  | _, [], _, s => by simp [runR]
+  | 0, _ :: _, hn, _ => by simp at hn
+  | n + 1, r :: rest, hn, s => by
+      rw [runR_cons, runR_cons, exec_pc]
+      cases hex : r.exec H s with
+      | none => rfl
+      | some x =>
+        obtain ⟨s1, k⟩ := x
+        simp only [Option.bind_some, Option.map_some, pc_stack]
+        by_cases hk : k > rest.length
+        · simp [hk]
+        · by_cases hh : s1.stack.length > maxStackHeight
+          · simp [hk, hh]
+          · simp only [hk, hh, ite_false]
+            exact runR_pc H c n (rest.drop k) (by simp at hn ⊢; omega) s1
+
+theorem idxWalk_ckpts (c pp : Bool) : ∀ (keys : List Entry) (s : VmState) (curr : Entry) (s' : VmState),
+    idxWalk c pp keys s curr = some s' → s'.ckpts = s.ckpts
+  | [], s, curr, s', h => by simp [idxWalk, VmState.push] at h; subst h; rfl
+  | key :: keys, s, curr, s', h => by
+      cases hkv : key.val.asCell with
+      | none => simp [idxWalk, hkv] at h
+      | some k =>
+        rw [idxWalk_cons _ _ _ _ _ _ _ hkv] at h
+        obtain ⟨r, _, h⟩ := bind_some_elim h
+        rw [idxWalk_ckpts c pp keys _ r.2 s' h]
+        cases pp <;> rfl
+
+theorem insLoop_ckpts (c : Bool) : ∀ (n : Nat) (s : VmState) (curr : Entry) (cc : CTree) (s' : VmState) (curr' : Entry)
+    (cc' : CTree), insLoop c n s curr cc = some (s', curr', cc') → s'.ckpts = s.ckpts
+  | 0, s, curr, cc, s', curr', cc', h => by simp [insLoop] at h; obtain ⟨rfl, -, -⟩ := h; rfl
+  | n + 1, s, curr, cc, s', curr', cc', h => by
+      rw [insLoop_succ] at h
+      obtain ⟨⟨key, s1⟩, h1, h⟩ := bind_some_elim h
+      obtain ⟨⟨cont, s2⟩, h2, h⟩ := bind_some_elim h
+      obtain ⟨k, _, h⟩ := bind_some_elim h
+      split at h; · simp at h
+      obtain ⟨next, _, h⟩ := bind_some_elim h
+      rw [insLoop_ckpts c n _ _ _ s' curr' cc' h, (pop_eq h2).2, (pop_eq h1).2]
+
+/-- An instruction other than `ckpt` leaves the checkpoint log as it is. -/
+theorem exec_ckpts_eq (H : Hooks) {s s' : VmState} {op : ROp} {k : Nat} (hc : op ≠ .ckpt)
+    (h : op.exec H s = some (s', k)) : s'.ckpts = s.ckpts := by
+  cases op
+  case ckpt => exact absurd rfl hc
+  case idx c pp path =>
+    simp only [ROp.exec, Option.bind_eq_bind] at h
+    split at h; · simp at h
+    obtain ⟨⟨curr, s1⟩, h1, h⟩ := bind_some_elim h
+    obtain ⟨s2, h2, h⟩ := bind_some_elim h
+    simp at h; obtain ⟨rfl, -⟩ := h
+    rw [idxWalk_ckpts _ _ _ _ _ _ h2, (pop_eq h1).2]
+  case ins c n =>
+    rw [exec_ins_gen] at h
+    split at h; · simp at h
+    obtain ⟨⟨curr, s1⟩, h1, h⟩ := bind_some_elim h
+    obtain ⟨⟨s2, curr', cc'⟩, h2, h⟩ := Option.map_eq_some_iff.mp h
+    simp at h; obtain ⟨rfl, -⟩ := h
+    show s2.ckpts = s.ckpts
+    rw [insLoop_ckpts _ _ _ _ _ _ _ _ h2, (pop_eq h1).2]
+  case root =>
+    simp only [ROp.exec, Option.bind_eq_bind] at h
+    split at h; · simp at h
+    obtain ⟨⟨e, s1⟩, h1, h⟩ := bind_some_elim h
+    obtain ⟨hs, hc⟩ := pop_eq h1
+    split at h
+    · obtain ⟨r, _, h⟩ := bind_some_elim h
+      simp [VmState.pushNew, VmState.push] at h; obtain ⟨rfl, rfl⟩ := h
+      rw [hc]
+    · simp at h
+  case rem c =>
+    simp only [ROp.exec, Option.bind_eq_bind] at h
+    split at h; · simp at h
+    obtain ⟨⟨kv, s1⟩, h1, h⟩ := bind_some_elim h
+    obtain ⟨⟨cont, s2⟩, h2, h⟩ := bind_some_elim h
+    have hc1 : s1.ckpts = s.ckpts := by
+      simp only [VmState.popCell, Option.bind_eq_bind] at h1
+      obtain ⟨⟨e, s0⟩, h0, h1⟩ := bind_some_elim h1
+      obtain ⟨_, _, h1⟩ := bind_some_elim h1
+      simp at h1; obtain ⟨_, rfl⟩ := h1
+      rw [(pop_eq h0).2]
+    have hc2 : s2.ckpts = s1.ckpts := by rw [(pop_eq h2).2]
+    split at h; · simp at h
+    obtain ⟨cv, cs, ck⟩ := cont
+    cases cv <;> simp [VmState.push] at h
+    · obtain ⟨rfl, rfl⟩ := h; simp [hc2, hc1]
+    · cases hi : kv.toU64 <;> simp [hi] at h
+      obtain ⟨_, rfl, rfl⟩ := h; simp [hc2, hc1]
+  all_goals
+    simp [ROp.exec, VmState.pushNew, VmState.push, VmState.popU64, VmState.popCell, VmState.popBool,
+      VmState.pop, Option.bind_eq_some_iff] at h <;>
+    grind
+
+/-- A program without `ckpt` leaves the checkpoint log as it is. -/
+theorem runR_ckpts_eq (H : Hooks) : ∀ (n : Nat) (rops : List ROp), rops.length ≤ n → (∀ r ∈ rops, r ≠ .ckpt) →
+    ∀ s s', runR H rops s = some s' → s'.ckpts = s.ckpts
+  | _, [], _, _, s, s', h => by simp [runR] at h; subst h; rfl
+  | 0, _ :: _, hn, _, _, _, _ => by simp at hn
+  | n + 1, r :: rest, hn, hr, s, s', h => by
+      rw [runR_cons] at h
+      obtain ⟨⟨s1, k⟩, hex, h⟩ := bind_some_elim h
+      simp only at h
+      split at h; · simp at h
+      split at h; · simp at h
+      rw [runR_ckpts_eq H n (rest.drop k) (by simp at hn ⊢; omega)
+        (fun r' hr' => hr r' (List.mem_cons_of_mem _ (List.mem_of_mem_drop hr'))) s1 s' h,
+        exec_ckpts_eq H (hr r (by simp)) hex]
+
+/-- Only Damp's `ckpt` becomes the VM's. -/
+theorem toR_ckpt {p : Prims} {env : Env} {op : Op Expr} {op' : Op Fr}
+    (hm : op.mapM (Expr.eval p env) = some op') (hr : Op.toR (Exec.blank op') = some .ckpt) : op = .ckpt := by
+  cases op <;>
+    simp [Op.mapM, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hm <;>
+    (try obtain ⟨_, _, rfl⟩ := hm) <;> (try subst hm) <;>
+    simp [Exec.blank, Op.toR, Option.bind_eq_some_iff] at hr ⊢
+
+/-- A program without a `ckpt` instruction (`noCkpt`), as the VM gets it, has none. -/
+theorem noCkpt_rops {p : Prims} {env : Env} : ∀ {ops : List (Op Expr)} {req : List (Op Fr)} {rops : List ROp},
+    noCkpt ops = true → Exec.request p env ops = some req → req.mapM Op.toR = some rops → ∀ r ∈ rops, r ≠ .ckpt
+  | [], req, rops, _, h1, h2 => by
+      simp [Exec.request] at h1; subst h1; simp at h2; subst h2; simp
+  | op :: ops, req, rops, hn, h1, h2 => by
+      simp only [Exec.request, Option.bind_eq_bind] at h1
+      obtain ⟨op', hop, h1⟩ := bind_some_elim h1
+      obtain ⟨rest, hrest, h1⟩ := bind_some_elim h1
+      simp at h1; subst h1
+      simp only [List.mapM_cons, Option.bind_eq_bind] at h2
+      obtain ⟨r, hr, h2⟩ := bind_some_elim h2
+      obtain ⟨rs, hrs, h2⟩ := bind_some_elim h2
+      simp at h2; subst h2
+      simp only [noCkpt, List.all_cons, Bool.and_eq_true] at hn
+      intro r' hr'
+      rcases List.mem_cons.mp hr' with rfl | hr'
+      · rintro rfl
+        cases op <;>
+          simp [Op.mapM, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hop hn <;>
+          (try obtain ⟨_, _, rfl⟩ := hop) <;> (try subst hop) <;>
+          simp [Exec.blank, Op.toR, Option.bind_eq_some_iff] at hr
+      · exact noCkpt_rops (by simpa [noCkpt] using hn.2) hrest hrs r' hr'
+
+/-- The same of the operands evaluated without blanking the `popeq` results. -/
+theorem noCkpt_toR {p : Prims} {env : Env} : ∀ {ops : List (Op Expr)} {fops : List (Op Fr)} {rops : List ROp},
+    noCkpt ops = true → ops.mapM (Op.mapM (Expr.eval p env)) = some fops → fops.mapM Op.toR = some rops →
+    ∀ r ∈ rops, r ≠ .ckpt
+  | [], fops, rops, _, h1, h2 => by
+      simp at h1; subst h1; simp at h2; subst h2; simp
+  | op :: ops, fops, rops, hn, h1, h2 => by
+      simp only [List.mapM_cons, Option.bind_eq_bind] at h1
+      obtain ⟨op', hop, h1⟩ := bind_some_elim h1
+      obtain ⟨rest, hrest, h1⟩ := bind_some_elim h1
+      simp at h1; subst h1
+      simp only [List.mapM_cons, Option.bind_eq_bind] at h2
+      obtain ⟨r, hr, h2⟩ := bind_some_elim h2
+      obtain ⟨rs, hrs, h2⟩ := bind_some_elim h2
+      simp at h2; subst h2
+      simp only [noCkpt, List.all_cons, Bool.and_eq_true] at hn
+      intro r' hr'
+      rcases List.mem_cons.mp hr' with rfl | hr'
+      · rintro rfl
+        cases op <;>
+          simp [Op.mapM, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hop hn <;>
+          (try obtain ⟨_, _, rfl⟩ := hop) <;> (try subst hop) <;>
+          simp [Op.toR, Option.bind_eq_some_iff] at hr
+      · exact noCkpt_toR (by simpa [noCkpt] using hn.2) hrest hrs r' hr'
+
+/-- A request without `ckpt` leaves the checkpoint log of the ledger state as it is. -/
+theorem query_ckpts_eq (H : Hooks) {rops : List ROp} (hn : ∀ r ∈ rops, r ≠ .ckpt) {q q' : LedgerState}
+    {reads : List AV} (h : query H rops q = some (reads, q')) : q'.ckpts = q.ckpts := by
+  unfold query at h
+  cases hr : runR H rops q.vm with
+  | none => simp [hr] at h
+  | some s =>
+    have hs : s.ckpts = [] := runR_ckpts_eq H _ rops (Nat.le_refl _) hn q.vm s hr
+    simp only [hr, Option.bind_eq_bind, Option.bind_some] at h
+    split at h
+    · split at h
+      · cases hd : decodeEffects _ with
+        | none => rw [hd] at h; simp at h
+        | some eff =>
+          rw [hd] at h
+          simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨_, rfl⟩ := h
+          simp [hs]
+      · simp at h
+    · simp at h
+
+/-- A ledger statement whose program has no `ckpt` leaves the checkpoint log as it is. -/
+theorem ledgerOracle_ckpts_eq (H : Hooks) {p : Prims} {env : Env} {ops : List (Op Expr)} {req : List (Op Fr)}
+    (hn : noCkpt ops = true) (hreq : Exec.request p env ops = some req) {q q' : LedgerState} {xs : List Fr}
+    (h : ledgerOracle H req q = some (xs, q')) : q'.ckpts = q.ckpts := by
+  unfold ledgerOracle at h
+  cases hr : req.mapM Op.toR with
+  | none => simp [hr] at h
+  | some rops =>
+    cases hq : query H rops q with
+    | none => simp [hr, hq] at h
+    | some r =>
+      obtain ⟨reads, q₁⟩ := r
+      cases hb : readBack (popeqAligns req) reads with
+      | none => simp [hr, hq, hb] at h
+      | some v =>
+        simp [hr, hq, hb] at h
+        obtain ⟨_, rfl⟩ := h
+        exact query_ckpts_eq H (noCkpt_rops hn hreq hr) hq
+
 /-! ## Forgetting the cache -/
 
 /-- An entry without its cache key. -/
 def Entry.er (e : Entry) : Entry := { e with key := none }
-def VmState.er (pre : List AV) (s : VmState) : VmState := ⟨s.stack.map Entry.er, [], pre ++ s.reads⟩
+def VmState.er (pre : List AV) (s : VmState) : VmState := ⟨s.stack.map Entry.er, [], pre ++ s.reads, s.ckpts⟩
 
 @[simp] theorem er_stack (pre : List AV) (s : VmState) : (s.er pre).stack = s.stack.map Entry.er := rfl
 @[simp] theorem er_cache (pre : List AV) (s : VmState) : (s.er pre).cache = [] := rfl
 @[simp] theorem er_reads (pre : List AV) (s : VmState) : (s.er pre).reads = pre ++ s.reads := rfl
+@[simp] theorem er_ckpts (pre : List AV) (s : VmState) : (s.er pre).ckpts = s.ckpts := rfl
+/-- A checkpoint records values and strengths, not cache keys. -/
+@[simp] theorem er_snapshot (pre : List AV) (s : VmState) : (s.er pre).snapshot = s.snapshot := by
+  simp [VmState.snapshot, VmState.er, Entry.er, List.map_map, Function.comp_def]
 @[simp] theorem Entry.er_val (e : Entry) : e.er.val = e.val := rfl
 @[simp] theorem Entry.er_strong (e : Entry) : e.er.strong = e.strong := rfl
 @[simp] theorem Entry.er_key (e : Entry) : e.er.key = none := rfl
 
 theorem pop_er (pre : List AV) (s : VmState) :
     (s.er pre).pop = s.pop.map fun r => (r.1.er, r.2.er pre) := by
-  obtain ⟨st, c, r⟩ := s
+  obtain ⟨st, c, r, l⟩ := s
   cases st <;> rfl
 
 theorem popCell_er (pre : List AV) (s : VmState) :
     (s.er pre).popCell = s.popCell.map fun r => (r.1, r.2.er pre) := by
-  obtain ⟨st, c, r⟩ := s
+  obtain ⟨st, c, r, l⟩ := s
   cases st with
   | nil => rfl
   | cons e es => simp [VmState.popCell, VmState.pop]; cases e.val.asCell <;> rfl
@@ -1445,16 +1816,16 @@ theorem exec_er (H : Hooks) (pre : List AV) (s : VmState) (r : ROp) (hr : r.deca
         rw [← this]
         cases idxWalk false pp (kvs.map keyEntry) r.2 r.1 <;> rfl
     · rw [exec_idxs_gen, exec_idxs_gen]
-      obtain ⟨st, c0, r0⟩ := s
+      obtain ⟨st, c0, r0, l0⟩ := s
       rcases st with _ | ⟨sk, _ | ⟨curr, rest⟩⟩
       · rfl
       · rfl
       · simp only [er_stack, List.map_cons]
-        have := idxWalk_er pre false (kvs.map keyEntry ++ [sk]) ⟨rest, c0, r0⟩ curr
+        have := idxWalk_er pre false (kvs.map keyEntry ++ [sk]) ⟨rest, c0, r0, l0⟩ curr
         simp only [List.map_append, keyEntry_er, List.map_cons, List.map_nil] at this
-        rw [show ({ VmState.er pre ⟨sk :: curr :: rest, c0, r0⟩ with stack := rest.map Entry.er } : VmState) =
-          VmState.er pre ⟨rest, c0, r0⟩ from rfl, ← this]
-        cases idxWalk false false (kvs.map keyEntry ++ [sk]) ⟨rest, c0, r0⟩ curr <;> rfl
+        rw [show ({ VmState.er pre ⟨sk :: curr :: rest, c0, r0, l0⟩ with stack := rest.map Entry.er } : VmState) =
+          VmState.er pre ⟨rest, c0, r0, l0⟩ from rfl, ← this]
+        cases idxWalk false false (kvs.map keyEntry ++ [sk]) ⟨rest, c0, r0, l0⟩ curr <;> rfl
   case ins c n =>
     simp only [ROp.decache, ROp.ins.injEq] at hr; obtain ⟨rfl, -⟩ := hr
     rw [exec_ins_gen, exec_ins_gen]
@@ -1488,7 +1859,7 @@ theorem exec_er (H : Hooks) (pre : List AV) (s : VmState) (r : ROp) (hr : r.deca
     simp only [ROp.exec, er_stack, List.length_map]
     split
     · rfl
-    · obtain ⟨st, c0, r0⟩ := s
+    · obtain ⟨st, c0, r0, l0⟩ := s
       simp only [List.getElem?_map]
       cases st[0]? <;> cases st[n + 1]? <;> simp [VmState.er, List.map_set]
   case popeq c =>
@@ -1499,6 +1870,9 @@ theorem exec_er (H : Hooks) (pre : List AV) (s : VmState) (r : ROp) (hr : r.deca
   case push st v =>
     simp only [ROp.exec, VmState.push]
     split <;> simp_all [VmState.er, Entry.er]
+  case ckpt =>
+    simp only [ROp.exec, er_stack, List.length_map, er_snapshot]
+    split <;> rfl
   case eq =>
     simp only [ROp.exec, er_stack, List.length_map]
     split
@@ -1927,7 +2301,8 @@ theorem shaped_decache (r : ROp) : r.decache.shaped ↔ r.shaped := by
 def finish (q : LedgerState) (s : VmState) : Option (List AV × LedgerState) :=
   match s.stack with
   | [st, eff, _] =>
-      if st.strong then (decodeEffects eff.val).map fun effects => (s.reads, { q with state := st.val, effects })
+      if st.strong then (decodeEffects eff.val).map fun effects =>
+        (s.reads, { q with state := st.val, effects, ckpts := q.ckpts ++ s.ckpts })
       else none
   | _ => none
 
@@ -1945,7 +2320,7 @@ theorem query_eq (H : Hooks) (rops : List ROp) (q : LedgerState) :
 theorem finish_er (q : LedgerState) (pre : List AV) (s : VmState) :
     finish q (s.er pre) = (finish q s).map fun x => (pre ++ x.1, x.2) := by
   unfold finish
-  obtain ⟨st, c, r⟩ := s
+  obtain ⟨st, c, r, l⟩ := s
   rcases st with _ | ⟨a, _ | ⟨b, _ | ⟨d, _ | ⟨e, rest⟩⟩⟩⟩ <;> simp [VmState.er]
   split <;> simp_all
   cases decodeEffects b.val <;> simp
@@ -2013,13 +2388,14 @@ theorem ledgerOracle_merge (H : Hooks) {p : Prims} {env : Env} {ops₁ ops₂ : 
   have heffs : eff.strong = false := hab.2.1.2.1 false hes
   have hctxv : ctx.val = q.context := by have := hab.2.2.1.1; rw [hcv] at this; exact this
   have hctxs : ctx.strong = false := hab.2.2.1.2.1 false hcs
-  have hfin₁ : finish q sb = some (sb.reads, { q with state := st.val, effects := eff.val }) := by
+  have hfin₁ : finish q sb =
+      some (sb.reads, { q with state := st.val, effects := eff.val, ckpts := q.ckpts ++ sb.ckpts }) := by
     unfold finish; rw [hst]
     simp only [hstrong, ite_true, hdec]
     rfl
   rw [hfin₁]
   simp only [Option.bind_some]
-  generalize hq₁ : ({ q with state := st.val, effects := eff.val } : LedgerState) = q₁
+  generalize hq₁ : ({ q with state := st.val, effects := eff.val, ckpts := q.ckpts ++ sb.ckpts } : LedgerState) = q₁
   have hq₁c : q₁.context = q.context := by rw [← hq₁]
   have hq₁e : q₁.effects = eff.val := by rw [← hq₁]
   have hq₁wf : q₁.WF := by rw [LedgerState.WF, hq₁e]; exact hdec
@@ -2036,19 +2412,23 @@ theorem ledgerOracle_merge (H : Hooks) {p : Prims} {env : Env} {ops₁ ops₂ : 
   have hs₂b := mcheck_sound (qV q₁) H f₂ ops₂ rops₂ minit sb hm₂ he₂ hinit_b
   have hs₂f := mcheck_sound (qV q₁) H f₂ ops₂ rops₂ minit q₁.vm hm₂ he₂ (minit_ok q₁ hq₁wf)
   have hprops := AllEval.props he₂
-  have hsb : sb.er [] = q₁.vm.er sb.reads := by
+  -- the second program starts from the fresh stack of its own request, but for
+  -- the cache, the reads so far and the checkpoints so far
+  have hsb : sb.er [] = (q₁.vm.er sb.reads).pc sb.ckpts := by
     rw [vm_eq]
-    simp only [VmState.er, hst, initStack, List.map_cons, List.map_nil, List.nil_append, List.append_nil]
+    simp only [VmState.er, VmState.pc, hst, initStack, List.map_cons, List.map_nil, List.nil_append, List.append_nil]
     simp [Entry.er, ← hq₁, hctxv, hstrong, heffs, hctxs]
-  have hmerged : (runR H rops₂ sb).map (·.er []) = (runR H rops₂ q₁.vm).map (·.er sb.reads) := by
+  have hmerged : (runR H rops₂ sb).map (·.er []) =
+      (runR H rops₂ q₁.vm).map (fun t => (t.pc sb.ckpts).er sb.reads) := by
     rw [hs₂b.2.1 rfl, hs₂f.2.1 rfl, runR_er H [] _ _ (Nat.le_refl _) hprops, hsb,
-      ← runR_er H sb.reads _ _ (Nat.le_refl _) hprops]
+      runR_pc H _ _ _ (Nat.le_refl _), ← runR_er H sb.reads _ _ (Nat.le_refl _) hprops, Option.map_map]
+    rfl
   have hfinq : ∀ t : VmState, finish q t = finish q (t.er []) := by
     intro t; rw [finish_er]; cases finish q t <;> rfl
-  have hfinq₁ : ∀ t : VmState, finish q t = finish q₁ t := by
-    intro t; unfold finish; split
+  have hfinq₁ : ∀ t : VmState, finish q (t.pc sb.ckpts) = finish q₁ t := by
+    intro t; subst hq₁; unfold finish; simp only [pc_stack, pc_reads, pc_ckpts]; split
     · split
-      · cases decodeEffects _ <;> simp [hq₁c]
+      · cases decodeEffects _ <;> simp [List.append_assoc]
       · rfl
     · rfl
   have hq₂ : (runR H rops₂ sb).bind (finish q) =
@@ -2113,5 +2493,27 @@ theorem ledgerOracle_merge (H : Hooks) {p : Prims} {env : Env} {ops₁ ops₂ : 
           | none => rfl
           | some f => exact absurd (readBack_length h) hlen
         rw [hnone, hnone₁]; rfl
+
+/-- **What a checkpoint records is what the transaction cut there leaves.** If
+    `ops₁` leaves the stack as a request starts it (`mcheck false mboundary`:
+    the operations of `Damp/Lang/Ledger.lean` and what `ledgerMerge` makes of
+    them), then on a well-formed state the request of `ops₁` followed by a
+    `ckpt` is the request of `ops₁` with one more entry in the checkpoint log:
+    the contract state, the effects and the call context that request leaves.
+    That is the ledger state and the effects of the guaranteed part when
+    Midnight cuts the transcript at this `ckpt`. -/
+theorem ledgerOracle_then_ckpt (H : Hooks) {p : Prims} {env : Env} {ops₁ : List (Op Expr)} {f₁ : Nat}
+    (hm₁ : mcheck false mboundary f₁ ops₁ minit = true) {req₁ : List (Op Fr)}
+    (hr₁ : Exec.request p env ops₁ = some req₁) (q : LedgerState) (hq : q.WF) :
+    ledgerOracle H (req₁ ++ [.ckpt]) q =
+      (ledgerOracle H req₁ q).map fun r =>
+        (r.1, { r.2 with ckpts := r.2.ckpts ++ [[(r.2.state, true), (r.2.effects, false), (r.2.context, false)]] }) := by
+  have hm₂ : mcheck true (fun _ => true) 2 [.ckpt] minit = true := rfl
+  have hr₂ : Exec.request p env [.ckpt] = some [.ckpt] := rfl
+  rw [ledgerOracle_merge H hm₁ hm₂ hr₁ hr₂ q hq]
+  cases h : ledgerOracle H req₁ q with
+  | none => rfl
+  | some r =>
+    simp only [Option.bind_some, Option.map_some, ledgerOracle_ckpt H r.2 (ledgerOracle_wf h), List.append_nil]
 
 end Damp.Ledger

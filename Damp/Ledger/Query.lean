@@ -22,6 +22,14 @@ unshielded inputs, outputs and spends (6 to 8), keyed by `TokenType` and
 `(TokenType, PublicAddress)`. A key or value that is not a well-formed value
 of its type makes the query fail, as in the runtime. See
 `docs/ledger-model.md`.
+
+One thing the ledger state here holds that the runtime's `QueryContext` does
+not: the checkpoint log (`LedgerState.ckpts`). A `ckpt` does nothing to the
+runtime's state, but Midnight may cut the call's transcript there, keeping
+what was done before the cut even if what comes after fails. The log records,
+for every `ckpt` a request executes, the VM's stack at that point, so that two
+executor runs leave the same ledger state only if they passed the same
+checkpoints having done the same to the contract state and the effects.
 -/
 import Damp.Ledger.Vm
 import Damp.Executor.Spec
@@ -35,6 +43,14 @@ structure LedgerState where
   context : SV
   effects : SV
   state : SV
+  /-- The checkpoint log of the call so far: for each `ckpt` executed by a
+      request, in order, the VM's stack at that point (`VmState.ckpts`: top
+      first, so the contract state, the effects and the call context as they
+      were there when the `ckpt` stands where a request could end). The
+      runtime keeps no such log; it is what makes the place of a checkpoint
+      among the other instructions part of the ledger state the theorems
+      compare. -/
+  ckpts : List (List (SV × Bool)) := []
   deriving Inhabited
 
 /-- The VM stack `QueryContext::to_vm_stack` builds. -/
@@ -155,14 +171,15 @@ def decodeEffects : SV → Option SV
       else none
   | _ => none
 
-/-- `QueryContext::query`, gathering: the values read, and the context after. -/
+/-- `QueryContext::query`, gathering: the values read, and the context after.
+    The checkpoints the program executed are appended to the log. -/
 def query (H : Hooks) (rops : List ROp) (q : LedgerState) : Option (List AV × LedgerState) := do
   let s ← runR H rops q.vm
   match s.stack with
   | [st, eff, _] =>
       if st.strong then do
         let effects ← decodeEffects eff.val
-        pure (s.reads, { q with state := st.val, effects })
+        pure (s.reads, { q with state := st.val, effects, ckpts := q.ckpts ++ s.ckpts })
       else none
   | _ => none
 

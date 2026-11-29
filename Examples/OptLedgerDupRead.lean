@@ -75,4 +75,44 @@ private def branchTargetCircuit : Circuit :=
 #guard dupCellCircuit.ledgerDupRead.checkLedger.toBool
 #guard dupBranchCircuit.ledgerDupRead.checkLedger.toBool
 
+/-- The same read on each side of a `ckpt` (a merged `read; checkpoint; read`): both stay. The second
+    is what checks the cell in the part after the checkpoint. -/
+private def dupAcrossCkpt : Circuit :=
+  mkC "dupAcrossCkpt"
+    [ .ledger one [0, 1]
+        [ .dup 0, .idx false false [keyExpr 0], .popeq false [.field] [.var 0]
+        , .ckpt
+        , .dup 0, .idx false false [keyExpr 0], .popeq false [.field] [.var 1] ] ]
+    [ .var 0, .var 1 ]
+
+#guard match dupAcrossCkpt.ledgerDupRead.body.toList with
+  | [.ledger _ [0, 1] ops] => ops.length == 7
+  | _ => false
+
+/-- Two reads after the `ckpt` still collapse into one; the one before it stays. -/
+private def dupAfterCkpt : Circuit :=
+  mkC "dupAfterCkpt"
+    [ .ledger one [0, 1, 2]
+        [ .dup 0, .idx false false [keyExpr 0], .popeq false [.field] [.var 0]
+        , .ckpt
+        , .dup 0, .idx false false [keyExpr 0], .popeq false [.field] [.var 1]
+        , .dup 0, .idx false false [keyExpr 0], .popeq false [.field] [.var 2] ] ]
+    [ .var 0, .var 1, .var 2 ]
+
+#guard match dupAfterCkpt.ledgerDupRead.body.toList with
+  | [.ledger _ [0, 1] ops, .bind 2 "" (.var 1)] => ops.length == 7
+  | _ => false
+
+/-- A read block with a `ckpt` no run reaches is not collapsed (`noCkpt`). -/
+private def dupDeadCkpt : Circuit :=
+  mkC "dupDeadCkpt"
+    [ .ledger one [0, 1]
+        [ .dup 0, .jmp 1, .ckpt, .idx false false [keyExpr 0], .popeq false [.field] [.var 0]
+        , .dup 0, .jmp 1, .ckpt, .idx false false [keyExpr 0], .popeq false [.field] [.var 1] ] ]
+    [ .var 0, .var 1 ]
+
+#guard match dupDeadCkpt.ledgerDupRead.body.toList with
+  | [.ledger _ [0, 1] ops] => ops.length == 10
+  | _ => false
+
 end Examples.OptLedgerDupRead

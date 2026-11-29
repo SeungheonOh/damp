@@ -303,6 +303,36 @@ the callee's own code: give midnight-js (or the runtime's circuit context) a
 | `transientCommit x r` | `Field`, with opening `r : Field` |
 | `persistentHash x` | `Bytes 32` |
 | `persistentCommit x r` | `Bytes 32`, with opening `r : Bytes 32` |
+| `keccak256 x` | `Bytes 32` |
+| `sha512 x` | `Bytes 64` |
+| `hashToCurve x` | `JubjubPoint` |
+
+## Curves, foreign fields and typed values
+
+`Damp/Lang/Crypto.lean` gives the values ZKIR v3.2 has besides the native field. They are held
+as typed ZKIR values (not as field elements) and compile to the typed instructions; arguments,
+results, witness results and ledger cells may have these types.
+
+| Type | What |
+|---|---|
+| `JubjubPoint`, `JubjubScalar` | a point of Jubjub and its scalar field (the base field is `Field`) |
+| `Secp256k1Point`, `Secp256k1Scalar`, `Secp256k1Base` | Secp256k1, its scalar and base fields; likewise `Secp256r1…` and `Curve25519…` |
+| `Bit`, `Byte`, `ByteString n` | ZKIR's `Bool`, `Byte` and `Bytes<n>` (a byte string held as one value, not as limbs) |
+
+Operations: `ecAdd`, `ecMul`, `ecMulGenerator`, `ecNeg` (Jubjub), the coordinates (`pointX`,
+`pointY`, `jubjubPointX`, ...), `constructJubjubPoint`; `+`, `-`, `*`, `neg`, `inv` and numeric
+literals on a scalar or base field; `Field.inv`; conversions between `Field`, `Uint`, `Bytes` and
+the scalar types (`Field.toJubjubScalar`, `toForeign`, `toCurve25519Scalar`, `Wire.toBytes`, ...);
+on `ByteString`: `reverse`, `slice`, `nth`, `append`, `ofLowHigh`, `lowHigh`, `toBytes`; on `Bit`:
+`and`, `or`, `xor`, `not`; `requireSame` for equality of any value. The signature checks are
+`jubjubSchnorrVerify`, `secp256k1EcdsaVerify`, `secp256r1EcdsaVerify` and `ed25519Verify`, and
+`secp256k1EthereumAddress` derives an address. `Examples/CryptoHashes.lean`, `Jubjub.lean`,
+`Secp256k1.lean`, `Secp256r1.lean`, `Ed25519.lean` and `ZkirFull.lean` use all of them, each
+with a compactc counterpart in `test/oracle/`.
+
+Midnight's key generation cannot synthesize every combination its checker evaluates; the emitter
+refuses those (for example a conditional between two `ByteString`s), so that every emitted
+circuit can be proved (`test/keygen-types.sh`).
 
 ## Disclosure
 

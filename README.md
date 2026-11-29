@@ -12,6 +12,12 @@ ZKIR circuits Midnight executes.
   operations, the built-in witnesses, and how they match compactc.
 - [docs/calls.md](docs/calls.md): cross-contract calls: contract types, the
   call's circuit, the executor's part, casting an address, the network trial.
+- [docs/parity.md](docs/parity.md): the known differences from compactc's
+  output (six kinds, each undone exactly by `test/zkir-normalize.py` for the
+  circuits of `test/oracle/known-differences`), and what is not yet at parity
+  with Compact 0.36.1.
+- [docs/audit.md](docs/audit.md): two audits of what the proofs prove, their
+  findings and status, and the trusted base link by link.
 
 ## Layout
 
@@ -100,21 +106,22 @@ lake build
 
 | Script | Checks | Needs |
 |---|---|---|
-| `./test/golden.sh` | emitted ZKIR and contract data equal the checked-in copies | Lean only |
-| `./test/all.sh` | verifier keys equal compactc's; executor equals compactc's module; ZKIR checker accepts | compactc, Node |
-| `./test/semantics.sh` | the Lean ZKIR evaluator agrees with Midnight's real checker | compactc, Node |
-| `./test/executor.sh` | the JavaScript executor does what its Lean definition says | compactc, Node |
+| `./test/golden.sh` | emitted ZKIR and contract data of every example equal the checked-in copies, at all seven flag sets (`test/golden/`, `test/golden-levels/`); an emitted file without a reference, or a reference no longer emitted, fails too | Lean only |
+| `./test/all.sh` | verifier keys equal compactc's, up to the known differences ([docs/parity.md](docs/parity.md)); executor equals compactc's module, typed contracts included (`executor/test/crypto-contracts.mjs`); ZKIR checker accepts | compactc, Node |
+| `./test/semantics.sh` | the Lean ZKIR evaluator agrees with Midnight's real checker, on real calls of every example and on every typed instruction (`executor/test/typed-ops.mjs`) | compactc, Node |
+| `./test/executor.sh` | the JavaScript executor does what its Lean definition says, typed statements and the typed examples included; the typed fixtures against compactc's modules (`executor/test/typed-contract.mjs`) | compactc, Node |
 | `./test/vm.sh` | the Lean model of the ledger VM agrees with Midnight's runtime | Node |
-| `./test/opt.sh` | optimized and unoptimized circuits agree; prints sizes | compactc's `zkir-v3`, Node |
+| `./test/opt.sh` | optimized and unoptimized circuits agree; calls that fail fail alike at every level, asking user witnesses an initial segment of `--no-opt`'s questions, with the same message or a merge naming it (`executor/test/fail-calls.mjs`); prints sizes | compactc's `zkir-v3`, Node |
 | `./test/bench.sh` | Damp against compactc on the benchmark programs at every level and with `--ledger-opt`: instructions, rows, size classes; executor equals compactc's module | compactc, Node |
 | `./test/jsontext.sh` | the JSON text written reads back with Damp's reference parser as Lean's parser reads it | Lean only |
 | `./test/loader.sh` | Midnight's ZKIR loader reads every emitted file as Damp's reader does | compactc's `zkir-v3` |
-| `./test/ledger-opt.sh` | `--O2 --ledger-opt` against `--O2` through the real runtime: same results, ledger and private state; gas | compactc's `zkir-v3`, Node |
+| `./test/keygen-types.sh` | Damp's producer type check (`checkTyped`) refuses exactly the typed instruction and operand combinations Midnight's key generation refuses, on one probe circuit each (`test/keygen/`) | compactc's `zkir-v3` |
+| `./test/ledger-opt.sh` | `--O2 --ledger-opt` against `--O2` through the real runtime: same results, ledger and private state; gas; the checkpoint contract `lo_ckpt`: at every `ckpt` the transcript prefix replayed on the runtime gives `--no-opt`'s state and effects, at all seven configurations | compactc's `zkir-v3`, Node |
 | `./test/calls-isolation.sh` | a cross-contract call leaves the caller's ledger state unchanged, and re-entrant calls are refused (the assumption `--ledger-opt` relies on) | compactc, Node |
 | `./test/prune-sound.sh` | the shipped ZKIR refuses, at every level, what the `--no-opt` ZKIR refuses, on the pruning cases of audit finding F2 (Midnight's checker), and the JS executor agrees | compactc's `zkir-v3`, Node |
 | `./test/witness-effects.sh` | what each kind of witness does to the ledger state on the runtime (the footprints `WitnessesOK` states) | Node |
 | `./test/o3-fold.sh` | a call whose success depends on hashes of constants `--O3` folds runs through the executor and the runtime, and Midnight's checker accepts its proof data (audit finding F3) | compactc's `zkir-v3`, Node |
-| `./test/audit/run.sh` | the audit's regressions (docs/audit.md: findings F1 and F2 must stay fixed), operator edge vectors against the checker, well-formedness of recorded real ledger states | Node; `test/vm.sh` first |
+| `./test/audit/run.sh` | the first audit's regressions (docs/audit.md: findings F1 and F2 must stay fixed), operator edge vectors against the checker, well-formedness of recorded real ledger states | Node; `test/vm.sh` first |
 | `./test/full.sh` | every suite above but the deploy, in order, one line each | all of the above |
 | `deploy/scripts/all.sh` | deploys and calls contracts on a fresh local network | Docker, Node |
 

@@ -1509,7 +1509,7 @@ theorem go_other_inv_ext (ext : Bool) {D : Defs} {g : Expr} {rs : List Var} {ops
     have henv_s : ∀ w ∈ f.vars, r.env w = s.env w := fun w hw => hframe w (by simpa [Stmt.lrBinds] using hf2 w hw)
     have hfe := (hinv.2 f hf1).env p henv_s
     simp only [keepsFactExt, keepsFact, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true] at hk
-    rcases hk with (hn | ⟨hn, hk⟩) | ⟨_, hnot⟩
+    rcases hk with ⟨-, (hn | ⟨hn, hk⟩) | ⟨_, hnot⟩⟩
     · exact hfe.ledger p (by rw [hn]; exact hq.2.1)
     · exact hfe.frame p hn (hq.2.2 _ hk)
     · exact LFact.Holds.comp_guard p H wit hD hnot hfe henv_s h
@@ -1706,7 +1706,7 @@ theorem inv_asks (hW : WitnessesOK wit) {st : Stmt} {name : String} (hname : st.
         obtain ⟨path', xs, h1, h2, h3⟩ := hon hb1
         refine ⟨path', xs, h1, ?_, h3⟩
         rw [hn] at h2 ⊢
-        rw [readSpec_ctx_frame h1 f.align hkv hk1 hstep.2.2]; exact h2
+        rw [readSpec_ctx_frame h1 f.align hkv hk1 hstep.2.2.1]; exact h2
       · simp at hkeep
     · apply hold.ledger
       have hle := hold.1

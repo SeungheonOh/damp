@@ -124,7 +124,10 @@ def canStrengthenGuard (D : Defs) (g : Expr) (bound : List Var) (rest : List Stm
       | none => false)
 
 /-- Drop `.constrain (.var v) r` and redundant `.witness` inline range checks implied by a later local check,
-    and strengthen `.witness` / `.ledger` guards implied equal to `1` by a later local check. -/
+    and strengthen `.ledger` guards implied equal to `1` by a later local check. A witness's guard is
+    not strengthened: where it is 0 the call fails at the later check, and the witness would be asked
+    first. A ledger statement run in a call that fails is not observable: the call's ledger programs
+    run on a copy of the contract's state, which the failing call discards. -/
 def backwardCheckGo (D : Defs) : List Stmt → List Stmt
   | [] => []
   | s :: rest =>
@@ -134,10 +137,7 @@ def backwardCheckGo (D : Defs) : List Stmt → List Stmt
           if laterImplies v r rest then backwardCheckGo D' rest
           else s :: backwardCheckGo D' rest
       | .witness g name args outs hint =>
-          let outs' := dropWitnessRanges rest outs
-          let bound := outs'.map Prod.fst
-          let g' := if canStrengthenGuard D g bound rest then .const 1 else g
-          .witness g' name args outs' hint :: backwardCheckGo D' rest
+          .witness g name args (dropWitnessRanges rest outs) hint :: backwardCheckGo D' rest
       | .ledger g rs ops =>
           let g' := if canStrengthenGuard D g rs rest then .const 1 else g
           .ledger g' rs ops :: backwardCheckGo D' rest

@@ -9,13 +9,16 @@ the test found, and what remains unvalidated.
 
 Run it with `./test/semantics.sh` (about 30 s; `SEM_REUSE=1` skips rebuilding
 the example contracts). It prints one `ok`/`FAIL` line per check and a
-summary, and exits non-zero on any `FAIL`. Last run (2026-11-16):
+summary, and exits non-zero on any `FAIL`. Last run (2026-11-29; the second
+block is the typed instructions of `executor/test/typed-ops.mjs`):
 
 ```
 crypto: 111 ok, 0 FAIL
-zkir reader and round trip: 182 ok, 0 FAIL
-vectors: 2725 ok, 0 FAIL
-semantics: all 3018 checks passed
+zkir reader and round trip: 591 ok, 0 FAIL
+vectors: 7179 ok, 0 FAIL
+semantics: all 7881 checks passed
+vectors: 1516 ok, 0 FAIL
+semantics: all 1516 checks passed
 ```
 
 ## 1. Discrepancies found, and the fixes
@@ -69,21 +72,29 @@ because `Fr::from_le_bytes` takes at most 32 bytes. Fixed before release.
 
 ## 2. What is modelled
 
+All 47 instructions of ZKIR v3.2 (`zkir/src/ir.rs` of midnight-zkir 3.2.x; `Damp/Zkir/Basic.lean`
+`Instr` has the same variants with the same operand fields), over all 16 types.
+
 | | modelled | source |
 |---|---|---|
-| instructions | `assert`, `cond_select`, `constrain_bits`, `constrain_eq`, `constrain_to_boolean`, `copy`, `test_eq`, `add`, `mul`, `neg`, `not`, `less_than`, `transient_hash`, `persistent_hash`, `bytes_into_natives`, `private_input`, `public_input`, `impact`, `output` | `ir_vm.rs` `preprocess` |
-| values | native field elements; byte strings (only `persistent_hash` makes them) | |
+| native and control | `assert`, `cond_select`, `constrain_bits`, `constrain_eq`, `constrain_to_boolean`, `copy`, `test_eq`, `add`, `mul`, `neg`, `inv`, `not`, `less_than`, `div_mod_power_of_two`, `reconstitute_field`, `load_constant`, `private_input`, `public_input`, `impact`, `output`, `encode` | `ir_vm.rs` `preprocess` |
+| hashes | `transient_hash`, `persistent_hash`, `keccak256`, `sha512`, `hash_to_curve` | see §3 |
+| byte strings | `bytes_into_natives`, `bytes_from_natives`, `to_bytes`, `from_bytes`, `into_bytes32`, `from_bytes32`, `bytes32_into_low_high`, `bytes32_from_low_high`, `reverse`, `reverse_bytes`, `slice`, `nth`, `concat` | `ir_vm.rs` |
+| booleans | `and`, `or`, `xor` (on `Bool`) | `ir_vm.rs` |
+| curves | `ec_mul`, `ec_mul_generator`, `into_coordinates`, `from_coordinates`, `jubjub_scalar_from_native`, and `add` / `neg` / `test_eq` / `cond_select` / `constrain_eq` on points | `Damp/Crypto/Curves.lean` (Jubjub, Secp256k1, Secp256r1, Curve25519 and their scalar and base fields) |
+| values (`Zkir.Value`) | native field elements, `Bool`, `Byte`, `Bytes<n>` (`0 < n ≤ maxBytesLen`), points of the four curves (with the identity), elements of their scalar and base fields | `ir.rs` `IrType` |
+| inputs | of every type; a typed input decodes from its field encoding and must be a value of the type (a point on its curve, a field element below its modulus) | `ir_vm.rs` |
 | checks after the run | transcripts used up (TC1), active-`impact` inputs equal the claimed public transcript inputs, communications commitment (TC2) | `ir_vm.rs` |
-| `transient_hash` | Poseidon, `Damp/Crypto/Poseidon.lean` | see §3 |
 | `transient_commit` | `transient_hash(opening :: values)` | transient-crypto 3.0.1 `hash.rs` |
-| `persistent_hash` | `parse_field_repr`, `binary_repr`, SHA-256, `Damp/Crypto/Prims.lean` | see §3 |
 
-Not modelled (the Lean evaluator rejects where the Rust may accept): every other
-instruction (`inv`, `encode`, `div_mod_power_of_two`, `reconstitute_field`,
-elliptic-curve and byte-string instructions, `bytes_from_natives`, ...), every
-type other than `Scalar<BLS12-381>` for inputs, `private_input` and
-`public_input`, and `Option` alignment segments (`Zkir.Alignment` has none).
-The binding input is not modelled; `preprocess` only passes it through.
+The evaluator follows the off-circuit checker (`check`), which evaluates some instruction and
+type combinations that Midnight's key generation refuses to synthesize (`cond_select` on byte
+strings, among others). Damp's producer check (`Zkir.IrSource.checkTyped`, run on every emitted
+circuit) follows key generation instead, so Damp emits none of them; `test/keygen-types.sh`
+compares `checkTyped` with `zkir-v3 mock-compile` on one probe circuit per instruction and type.
+
+Not modelled: `Option` alignment segments (`Zkir.Alignment` has none). The binding input is not
+modelled; `preprocess` only passes it through.
 
 Two differences in *when* a failure is noticed, which never change the verdict:
 the Rust compares each active `impact`'s inputs with the transcript as it runs
@@ -257,11 +268,11 @@ Every instruction `Instr.step` handles is exercised in both directions, on all
 ten example contracts (including the byte-string, hash, Map/Set/List/Merkle
 and nested-ledger examples) and synthetic circuits. Not exercised:
 
-- the `| _ => none` fallback (instructions not modelled; see §2), and
-  `private_input`/`public_input`/inputs of non-native type;
-- `bytesToNatives` on lengths other than 32 (only the persistent-hash digest
-  reaches it); `cond_select` on byte strings of different lengths (no
-  instruction in the model makes one);
+- in the vectors from contract calls (the table above): the typed
+  instructions are exercised by the typed examples' calls and by the 1,516
+  circuits of `executor/test/typed-ops.mjs` (`test/semantics.sh`, last step),
+  one per typed operation and argument case, each with the real checker's
+  verdict; the table counts the native vectors only;
 - a circuit with a commitment and a preimage without one (the runtime always
   supplies it).
 
@@ -412,10 +423,14 @@ each, is `build/semantics/vectors.json` and the output of `test/semantics.sh`.
 
 - The relation between `preprocess` and the constraint system: that is the
   upstream result (`circuit-faithful`), not tested here.
-- Instructions, types and alignments outside the model (§2).
+- `Option` alignment segments (§2).
+- The curve and foreign-field arithmetic of `Damp/Crypto/Curves.lean`, and
+  Keccak-256, SHA-512 and hash-to-curve: checked against the runtime's own
+  functions and independent computations (`executor/test/typed-ops.mjs`) and
+  through the real checker (the typed vectors), not proved.
 - The Poseidon constants and permutation are validated only through outputs
   (33 direct comparisons with the runtime, 36 vectors through the real
   evaluator, and every communications commitment), not against the Grain LFSR
   generation script.
 - `persistent_hash` with a `compress` atom is only checked to fail.
-- `test/all.sh` does not run `test/semantics.sh`; run it separately.
+- `test/all.sh` does not run `test/semantics.sh`; `test/full.sh` runs both.

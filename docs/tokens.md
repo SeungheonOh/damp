@@ -293,6 +293,9 @@ exactly where the variants above show compactc demands it.
 
 ## Differences from compactc
 
+All six kinds of difference are summarized in [parity.md](parity.md); the
+evidence for each is here.
+
 `pay` and `payImm` (`sendShielded` / `sendImmediateShielded` with a recipient
 that is not a constant `left`, whose `change` is stored) do not get
 compactc's verifier key, for two reasons, both in the emitter:

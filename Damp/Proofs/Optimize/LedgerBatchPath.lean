@@ -719,16 +719,16 @@ private theorem rBody_step (H : Hooks) (b : RBody)
     (child₂ cont₂ : Entry) (c₂ : Cache)
     (hval : child₂.val = child.val) (hst₂ : child₂.strong = true ∨ child₂.strong = cont₂.strong)
     (hc₂ : c₂.contains ck₂ = true) :
-    match runR H b.ops ⟨child :: keyE :: cont :: st, c, reads⟩,
-          runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st, c₂, reads⟩ with
+    match runR H b.ops ⟨child :: keyE :: cont :: st, c, reads, log⟩,
+          runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st, c₂, reads, log⟩ with
     | none, none => True
-    | some ⟨child' :: keyE' :: cont' :: st', c', reads'⟩,
-      some ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', reads₂'⟩ =>
+    | some ⟨child' :: keyE' :: cont' :: st', c', reads', log'⟩,
+      some ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', reads₂', log₂'⟩ =>
         child'.val = child₂'.val ∧ keyE' = keyE ∧ cont' = cont ∧ st' = st ∧ reads' = reads ∧
         keyE₂' = keyE ∧ cont₂' = cont₂ ∧ st₂' = st ∧ reads₂' = reads ∧
         (child'.strong = true ∨ child'.strong = cont.strong) ∧
         (child₂'.strong = true ∨ child₂'.strong = cont₂.strong) ∧
-        c'.contains ck₁ = true ∧ c₂'.contains ck₂ = true
+        c'.contains ck₁ = true ∧ c₂'.contains ck₂ = true ∧ log' = log ∧ log₂' = log
     | _, _ => False := by
   cases b with
   | addi imm =>
@@ -822,16 +822,16 @@ private theorem rBodies_runR (H : Hooks) :
       ∀ (child₂ cont₂ : Entry) (c₂ : Cache),
         child₂.val = child.val → (child₂.strong = true ∨ child₂.strong = cont₂.strong) →
         c₂.contains ck₂ = true →
-        match runR H (bs.flatMap RBody.ops) ⟨child :: keyE :: cont :: st, c, reads⟩,
-              runR H (bs.flatMap RBody.ops) ⟨child₂ :: keyE :: cont₂ :: st, c₂, reads⟩ with
+        match runR H (bs.flatMap RBody.ops) ⟨child :: keyE :: cont :: st, c, reads, log⟩,
+              runR H (bs.flatMap RBody.ops) ⟨child₂ :: keyE :: cont₂ :: st, c₂, reads, log⟩ with
         | none, none => True
-        | some ⟨child' :: keyE' :: cont' :: st', c', reads'⟩,
-          some ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', reads₂'⟩ =>
+        | some ⟨child' :: keyE' :: cont' :: st', c', reads', log'⟩,
+          some ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', reads₂', log₂'⟩ =>
             child'.val = child₂'.val ∧ keyE' = keyE ∧ cont' = cont ∧ st' = st ∧ reads' = reads ∧
             keyE₂' = keyE ∧ cont₂' = cont₂ ∧ st₂' = st ∧ reads₂' = reads ∧
             (child'.strong = true ∨ child'.strong = cont.strong) ∧
             (child₂'.strong = true ∨ child₂'.strong = cont₂.strong) ∧
-            c'.contains ck₁ = true ∧ c₂'.contains ck₂ = true
+            c'.contains ck₁ = true ∧ c₂'.contains ck₂ = true ∧ log' = log ∧ log₂' = log
         | _, _ => False
   | [], child, keyE, cont, st, c, reads, _, _, hck, hst, _, child₂, cont₂, c₂, hval, hst₂, hc₂ => by
       simp [runR]
@@ -840,23 +840,23 @@ private theorem rBodies_runR (H : Hooks) :
       simp only [List.flatMap_cons]
       rw [runR_append H (bs.flatMap RBody.ops) b.ops.length b.ops (Nat.le_refl _) (rBody_jclosed b),
         runR_append H (bs.flatMap RBody.ops) b.ops.length b.ops (Nat.le_refl _) (rBody_jclosed b)]
-      have hs := rBody_step H b child keyE cont st c reads ck₁ ck₂ hck hst hlen child₂ cont₂ c₂ hval hst₂ hc₂
-      cases h1 : runR H b.ops ⟨child :: keyE :: cont :: st, c, reads⟩ with
+      have hs := rBody_step (log := log) H b child keyE cont st c reads ck₁ ck₂ hck hst hlen child₂ cont₂ c₂ hval hst₂ hc₂
+      cases h1 : runR H b.ops ⟨child :: keyE :: cont :: st, c, reads, log⟩ with
       | none =>
-          cases h2 : runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st, c₂, reads⟩ with
+          cases h2 : runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st, c₂, reads, log⟩ with
           | none => simp
           | some x => simp [h1, h2] at hs
       | some s1 =>
-          cases h2 : runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st, c₂, reads⟩ with
+          cases h2 : runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st, c₂, reads, log⟩ with
           | none => simp [h1, h2] at hs
           | some s2 =>
               rw [h1, h2] at hs
-              rcases s1 with ⟨_ | ⟨child', _ | ⟨keyE', _ | ⟨cont', st'⟩⟩⟩, c', reads'⟩ <;>
+              rcases s1 with ⟨_ | ⟨child', _ | ⟨keyE', _ | ⟨cont', st'⟩⟩⟩, c', reads', log'⟩ <;>
                 try contradiction
-              rcases s2 with ⟨_ | ⟨child₂', _ | ⟨keyE₂', _ | ⟨cont₂', st₂'⟩⟩⟩, c₂', reads₂'⟩ <;>
+              rcases s2 with ⟨_ | ⟨child₂', _ | ⟨keyE₂', _ | ⟨cont₂', st₂'⟩⟩⟩, c₂', reads₂', log₂'⟩ <;>
                 try contradiction
-              obtain ⟨hv', e1, e2, e3, e4, e5, e6, e7, e8, hs1', hs2', hc1', hc2'⟩ := hs
-              subst e1; subst e2; subst e3; subst e4; subst e5; subst e6; subst e7; subst e8
+              obtain ⟨hv', e1, e2, e3, e4, e5, e6, e7, e8, hs1', hs2', hc1', hc2', el1, el2⟩ := hs
+              subst e1; subst e2; subst e3; subst e4; subst e5; subst e6; subst e7; subst e8; subst el1; subst el2
               simp only [Option.bind_some]
               exact rBodies_runR H bs child' _ _ _ c' _ ck₁ ck₂ hc1' hs1' hlen child₂' _ c₂' hv'.symm hs2' hc2'
 
@@ -872,9 +872,9 @@ private theorem toU64_ofU64 (x : Nat) (hx : x < 2 ^ 64) : (AV.ofU64 x).toU64 = s
 
 private theorem rBody_u64_post (H : Hooks) (b : RBody) (hb : (∃ imm, b = .addi imm) ∨ (∃ imm, b = .subi imm))
     (child keyE cont : Entry) (st : List Entry) (c : Cache) (reads : List AV)
-    (s' : VmState) (h : runR H b.ops ⟨child :: keyE :: cont :: st, c, reads⟩ = some s') :
+    (s' : VmState) (h : runR H b.ops ⟨child :: keyE :: cont :: st, c, reads, log⟩ = some s') :
     ∃ (x : Nat) (c' : Cache), x < 2 ^ 64 ∧
-      s' = ⟨{ val := .cell (AV.ofU64 x), strong := true, key := none } :: keyE :: cont :: st, c', reads⟩ := by
+      s' = ⟨{ val := .cell (AV.ofU64 x), strong := true, key := none } :: keyE :: cont :: st, c', reads, log⟩ := by
   have h1 : ¬ (st.length + 1 + 1 + 1 < 1) := by omega
   rcases hb with ⟨imm, rfl⟩ | ⟨imm, rfl⟩
   · rw [RBody.ops, runR_cons] at h
@@ -926,7 +926,7 @@ private theorem rBody_u64_post (H : Hooks) (b : RBody) (hb : (∃ imm, b = .addi
 private theorem rBody_cellIns_not_cell_null (H : Hooks) (mk mv : AV)
     (child keyE cont : Entry) (st : List Entry) (c : Cache) (reads : List AV)
     (hcn : (∃ av, child.val = .cell av) ∨ child.val = .null) :
-    runR H (RBody.cellIns mk mv).ops ⟨child :: keyE :: cont :: st, c, reads⟩ = none := by
+    runR H (RBody.cellIns mk mv).ops ⟨child :: keyE :: cont :: st, c, reads, log⟩ = none := by
   have h0 : ¬ (st.length + 1 + 1 + 1 + 1 + 1 < 3) := by omega
   have h02 : ¬ (0 > 2) := by omega
   have h01 : ¬ (0 > 1) := by omega
@@ -993,7 +993,7 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
         | none => none
         | some (c0, child0) =>
             if st.length + 3 > maxStackHeight then none
-            else some ⟨child0 :: keyEntry kv :: cont :: st, c0, s.reads⟩ := by
+            else some ⟨child0 :: keyEntry kv :: cont :: st, c0, s.reads, s.ckpts⟩ := by
       rw [runR_cons]
       have hx := exec_idx_gen H false true [kv] s
       simp only [List.map_cons, List.map_nil] at hx
@@ -1040,47 +1040,47 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                   have hmaxle : st.length + 3 ≤ maxStackHeight := by omega
                   cases hrb1 : runR H b₁.ops
                       ⟨{ val := childVal0, strong := cont.strong, key := cont.key.push kv } ::
-                        keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads⟩ with
+                        keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads, s.ckpts⟩ with
                   | none => simp
                   | some s1 =>
-                      have hstep1 := rBody_step H b₁
+                      have hstep1 := rBody_step (log := s.ckpts) H b₁
                         { val := childVal0, strong := cont.strong, key := cont.key.push kv }
                         (keyEntry kv) cont st (s.cache.visit (cont.key.push kv)).1
                         s.reads (cont.key.push kv) (cont.key.push kv) hvisitContains (Or.inr rfl) hmaxle
                         { val := childVal0, strong := cont.strong, key := cont.key.push kv }
                         cont (s.cache.visit (cont.key.push kv)).1 rfl (Or.inr rfl) hvisitContains
                       rw [hrb1] at hstep1
-                      rcases s1 with ⟨_ | ⟨child1, _ | ⟨keyE1, _ | ⟨cont1, st1⟩⟩⟩, c1, reads1⟩ <;>
+                      rcases s1 with ⟨_ | ⟨child1, _ | ⟨keyE1, _ | ⟨cont1, st1⟩⟩⟩, c1, reads1, lgs1⟩ <;>
                         try contradiction
-                      obtain ⟨_, rfl, hco1, hst1, rfl, _, _, _, _, hstr1, _, hck1, _⟩ := hstep1
+                      obtain ⟨_, rfl, hco1, hst1, rfl, _, _, _, _, hstr1, _, hck1, _, rfl, _⟩ := hstep1
                       subst cont1
                       subst st1
                       simp only [Option.bind_some]
                       let cL0 := (c1.keyFor (insCache (c1.get cont.key) kv (c1.get child1.key))).1
                       let contL : Entry := ⟨.array (es.set i child1.val), cont.strong,
                         (c1.keyFor (insCache (c1.get cont.key) kv (c1.get child1.key))).2⟩
-                      have hinsExec : ROp.exec H ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ (.ins true 1) =
-                          some (⟨contL :: st, cL0, s.reads⟩, 0) := by
-                        have hins := exec_ins_gen H true 1 ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩
+                      have hinsExec : ROp.exec H ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ (.ins true 1) =
+                          some (⟨contL :: st, cL0, s.reads, s.ckpts⟩, 0) := by
+                        have hins := exec_ins_gen H true 1 ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩
                         simp only [List.length_cons] at hins
                         have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                         simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
                           insLoop, keyEntry, SV.asCell, hcv, hi, hiLen, ite_true,
                           Bool.not_true, Bool.and_false, strong_and_eq hstr1] at hins
                         exact hins
-                      have hLins : runR H [.ins true 1] ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ =
-                          some ⟨contL :: st, cL0, s.reads⟩ := by
+                      have hLins : runR H [.ins true 1] ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ =
+                          some ⟨contL :: st, cL0, s.reads, s.ckpts⟩ := by
                         rw [runR_cons, hinsExec]
                         have h1m : ¬ (st.length + 1 > maxStackHeight) := by omega
                         simp [h1m, runR]
                       rw [hLins, Option.bind_some]
                       rw [List.append_assoc [.idx false true [.value kv]] ((b₂ :: bs).flatMap RBody.ops) [.ins true 1]]
                       rw [runR_append H _ 1 [.idx false true [.value kv]] (Nat.le_refl _) jIdx]
-                      have hLidx : runR H [.idx false true [.value kv]] ⟨contL :: st, cL0, s.reads⟩ =
+                      have hLidx : runR H [.idx false true [.value kv]] ⟨contL :: st, cL0, s.reads, s.ckpts⟩ =
                           some ⟨{ val := child1.val, strong := cont.strong, key := contL.key.push kv } ::
-                            keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads⟩ := by
+                            keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads, s.ckpts⟩ := by
                         rw [runR_cons]
-                        have hx := exec_idx_gen H false true [kv] ⟨contL :: st, cL0, s.reads⟩
+                        have hx := exec_idx_gen H false true [kv] ⟨contL :: st, cL0, s.reads, s.ckpts⟩
                         simp only [List.map_cons, List.map_nil] at hx
                         rw [hx]
                         have hgetSelf : (es.set i child1.val)[i]? = some child1.val := List.getElem?_set_self hiLen
@@ -1091,10 +1091,10 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                         have h3m : ¬ (st.length + 1 + 1 + 1 > maxStackHeight) := by omega
                         simp only [h3m, ite_false, runR]
                       rw [hLidx, Option.bind_some]
-                      have hCacheOkL : CacheKeysOk ⟨contL :: st, cL0, s.reads⟩ := by
-                        have hs1Ok : CacheKeysOk ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ := by
+                      have hCacheOkL : CacheKeysOk ⟨contL :: st, cL0, s.reads, s.ckpts⟩ := by
+                        have hs1Ok : CacheKeysOk ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ := by
                           have hpreOk : CacheKeysOk ⟨{ val := childVal0, strong := cont.strong, key := cont.key.push kv } ::
-                              keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads⟩ := by
+                              keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads, s.ckpts⟩ := by
                             intro e he n p hn
                             rcases List.mem_cons.mp he with rfl | he
                             · simp only [cache_visit_length]
@@ -1120,7 +1120,7 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                               obtain ⟨rfl, _⟩ := hp; exact hcok np.1 np.2 hck
                       rw [runR_append H [.ins true 1] _ _ (Nat.le_refl _) hbs,
                         runR_append H [.ins true 1] _ _ (Nat.le_refl _) hbs]
-                      have hmid := rBodies_runR H (b₂ :: bs)
+                      have hmid := rBodies_runR (log := s.ckpts) H (b₂ :: bs)
                         { val := child1.val, strong := cont.strong, key := contL.key.push kv }
                         (keyEntry kv) contL st
                         (cL0.visit (contL.key.push kv)).1 s.reads (contL.key.push kv) (cont.key.push kv)
@@ -1128,38 +1128,38 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                       simp only [List.flatMap_cons] at hmid ⊢
                       cases h1 : runR H (b₂.ops ++ bs.flatMap RBody.ops)
                           ⟨{ val := child1.val, strong := cont.strong, key := contL.key.push kv } ::
-                            keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads⟩ with
+                            keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads, s.ckpts⟩ with
                       | none =>
                           cases h2 : runR H (b₂.ops ++ bs.flatMap RBody.ops)
-                              ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ with
+                              ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ with
                           | none => simp
                           | some x => simp [h1, h2] at hmid
                       | some sL =>
                           cases h2 : runR H (b₂.ops ++ bs.flatMap RBody.ops)
-                              ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ with
+                              ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ with
                           | none => simp [h1, h2] at hmid
                           | some sR =>
                               rw [h1, h2] at hmid
-                              rcases sL with ⟨_ | ⟨cLfin, _ | ⟨kLfin, _ | ⟨coLfin, stLfin⟩⟩⟩, caLfin, rdLfin⟩ <;>
+                              rcases sL with ⟨_ | ⟨cLfin, _ | ⟨kLfin, _ | ⟨coLfin, stLfin⟩⟩⟩, caLfin, rdLfin, lgsL⟩ <;>
                                 try contradiction
-                              rcases sR with ⟨_ | ⟨cRfin, _ | ⟨kRfin, _ | ⟨coRfin, stRfin⟩⟩⟩, caRfin, rdRfin⟩ <;>
+                              rcases sR with ⟨_ | ⟨cRfin, _ | ⟨kRfin, _ | ⟨coRfin, stRfin⟩⟩⟩, caRfin, rdRfin, lgsR⟩ <;>
                                 try contradiction
                               obtain ⟨hvFin, hkLf, hcoLf, hstLf, hrdLf, hkRf, hcoRf, hstRf, hrdRf,
-                                hsLfin, hsRfin, _, _⟩ := hmid
+                                hsLfin, hsRfin, _, _, rfl, rfl⟩ := hmid
                               subst kLfin; subst coLfin; subst stLfin; subst rdLfin
                               subst kRfin; subst coRfin; subst stRfin; subst rdRfin
                               simp only [Option.bind_some]
                               have hiLenL : i < (es.set i child1.val).length := by simp [hiLen]
-                              have hLfin : runR H [.ins true 1] ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads⟩ =
+                              have hLfin : runR H [.ins true 1] ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads, s.ckpts⟩ =
                                   some ⟨⟨.array ((es.set i child1.val).set i cLfin.val), cont.strong,
                                     (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).2⟩ :: st,
-                                    (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads⟩ := by
+                                    (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads, s.ckpts⟩ := by
                                 rw [runR_cons]
-                                have hinsExec : ROp.exec H ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads⟩ (.ins true 1) =
+                                have hinsExec : ROp.exec H ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads, s.ckpts⟩ (.ins true 1) =
                                     some (⟨⟨.array ((es.set i child1.val).set i cLfin.val), cont.strong,
                                       (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).2⟩ :: st,
-                                      (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads⟩, 0) := by
-                                  have hins := exec_ins_gen H true 1 ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads⟩
+                                      (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads, s.ckpts⟩, 0) := by
+                                  have hins := exec_ins_gen H true 1 ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads, s.ckpts⟩
                                   simp only [List.length_cons] at hins
                                   have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                                   simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
@@ -1169,16 +1169,16 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                                 rw [hinsExec]
                                 have h1m : ¬ (st.length + 1 > maxStackHeight) := by omega
                                 simp [h1m, runR]
-                              have hRfin : runR H [.ins true 1] ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads⟩ =
+                              have hRfin : runR H [.ins true 1] ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads, s.ckpts⟩ =
                                   some ⟨⟨.array (es.set i cRfin.val), cont.strong,
                                     (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).2⟩ :: st,
-                                    (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads⟩ := by
+                                    (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads, s.ckpts⟩ := by
                                 rw [runR_cons]
-                                have hinsExec : ROp.exec H ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads⟩ (.ins true 1) =
+                                have hinsExec : ROp.exec H ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads, s.ckpts⟩ (.ins true 1) =
                                     some (⟨⟨.array (es.set i cRfin.val), cont.strong,
                                       (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).2⟩ :: st,
-                                      (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads⟩, 0) := by
-                                  have hins := exec_ins_gen H true 1 ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads⟩
+                                      (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads, s.ckpts⟩, 0) := by
+                                  have hins := exec_ins_gen H true 1 ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads, s.ckpts⟩
                                   simp only [List.length_cons] at hins
                                   have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                                   simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
@@ -1202,28 +1202,28 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
           have hmaxle : st.length + 3 ≤ maxStackHeight := by omega
           cases hrb1 : runR H b₁.ops
               ⟨{ val := (assocGet kv m).getD .null, strong := cont.strong, key := cont.key.push kv } ::
-                keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads⟩ with
+                keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads, s.ckpts⟩ with
           | none => simp
           | some s1 =>
-              have hstep1 := rBody_step H b₁
+              have hstep1 := rBody_step (log := s.ckpts) H b₁
                 { val := (assocGet kv m).getD .null, strong := cont.strong, key := cont.key.push kv }
                 (keyEntry kv) cont st (s.cache.visit (cont.key.push kv)).1
                 s.reads (cont.key.push kv) (cont.key.push kv) hvisitContains (Or.inr rfl) hmaxle
                 { val := (assocGet kv m).getD .null, strong := cont.strong, key := cont.key.push kv }
                 cont (s.cache.visit (cont.key.push kv)).1 rfl (Or.inr rfl) hvisitContains
               rw [hrb1] at hstep1
-              rcases s1 with ⟨_ | ⟨child1, _ | ⟨keyE1, _ | ⟨cont1, st1⟩⟩⟩, c1, reads1⟩ <;>
+              rcases s1 with ⟨_ | ⟨child1, _ | ⟨keyE1, _ | ⟨cont1, st1⟩⟩⟩, c1, reads1, lgs1⟩ <;>
                 try contradiction
-              obtain ⟨_, rfl, hco1, hst1, rfl, _, _, _, _, hstr1, _, hck1, _⟩ := hstep1
+              obtain ⟨_, rfl, hco1, hst1, rfl, _, _, _, _, hstr1, _, hck1, _, rfl, _⟩ := hstep1
               subst cont1
               subst st1
               simp only [Option.bind_some]
               let cL0 := (c1.keyFor (insCache (c1.get cont.key) kv (c1.get child1.key))).1
               let contL : Entry := ⟨.map (assocSet kv child1.val m), cont.strong,
                 (c1.keyFor (insCache (c1.get cont.key) kv (c1.get child1.key))).2⟩
-              have hinsExec : ROp.exec H ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ (.ins true 1) =
-                  some (⟨contL :: st, cL0, s.reads⟩, 0) := by
-                have hins := exec_ins_gen H true 1 ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩
+              have hinsExec : ROp.exec H ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ (.ins true 1) =
+                  some (⟨contL :: st, cL0, s.reads, s.ckpts⟩, 0) := by
+                have hins := exec_ins_gen H true 1 ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩
                 simp only [List.length_cons] at hins
                 have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                 simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
@@ -1231,19 +1231,19 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                   Bool.and_false, Bool.and_true, ite_false,
                   strong_and_eq hstr1] at hins
                 exact hins
-              have hLins : runR H [.ins true 1] ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ =
-                  some ⟨contL :: st, cL0, s.reads⟩ := by
+              have hLins : runR H [.ins true 1] ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ =
+                  some ⟨contL :: st, cL0, s.reads, s.ckpts⟩ := by
                 rw [runR_cons, hinsExec]
                 have h1m : ¬ (st.length + 1 > maxStackHeight) := by omega
                 simp [h1m, runR]
               rw [hLins, Option.bind_some]
               rw [List.append_assoc [.idx false true [.value kv]] ((b₂ :: bs).flatMap RBody.ops) [.ins true 1]]
               rw [runR_append H _ 1 [.idx false true [.value kv]] (Nat.le_refl _) jIdx]
-              have hLidx : runR H [.idx false true [.value kv]] ⟨contL :: st, cL0, s.reads⟩ =
+              have hLidx : runR H [.idx false true [.value kv]] ⟨contL :: st, cL0, s.reads, s.ckpts⟩ =
                   some ⟨{ val := child1.val, strong := cont.strong, key := contL.key.push kv } ::
-                    keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads⟩ := by
+                    keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads, s.ckpts⟩ := by
                 rw [runR_cons]
-                have hx := exec_idx_gen H false true [kv] ⟨contL :: st, cL0, s.reads⟩
+                have hx := exec_idx_gen H false true [kv] ⟨contL :: st, cL0, s.reads, s.ckpts⟩
                 simp only [List.map_cons, List.map_nil] at hx
                 rw [hx]
                 simp only [VmState.pop, idxWalk, VmState.push, keyEntry, SV.asCell, idxOne,
@@ -1253,10 +1253,10 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                 have h3m : ¬ (st.length + 1 + 1 + 1 > maxStackHeight) := by omega
                 simp only [h3m, ite_false, runR]
               rw [hLidx, Option.bind_some]
-              have hCacheOkL : CacheKeysOk ⟨contL :: st, cL0, s.reads⟩ := by
-                have hs1Ok : CacheKeysOk ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ := by
+              have hCacheOkL : CacheKeysOk ⟨contL :: st, cL0, s.reads, s.ckpts⟩ := by
+                have hs1Ok : CacheKeysOk ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ := by
                   have hpreOk : CacheKeysOk ⟨{ val := (assocGet kv m).getD .null, strong := cont.strong, key := cont.key.push kv } ::
-                      keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads⟩ := by
+                      keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads, s.ckpts⟩ := by
                     intro e he n p hn
                     rcases List.mem_cons.mp he with rfl | he
                     · simp only [cache_visit_length]
@@ -1282,7 +1282,7 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                       obtain ⟨rfl, _⟩ := hp; exact hcok np.1 np.2 hck
               rw [runR_append H [.ins true 1] _ _ (Nat.le_refl _) hbs,
                 runR_append H [.ins true 1] _ _ (Nat.le_refl _) hbs]
-              have hmid := rBodies_runR H (b₂ :: bs)
+              have hmid := rBodies_runR (log := s.ckpts) H (b₂ :: bs)
                 { val := child1.val, strong := cont.strong, key := contL.key.push kv }
                 (keyEntry kv) contL st
                 (cL0.visit (contL.key.push kv)).1 s.reads (contL.key.push kv) (cont.key.push kv)
@@ -1290,37 +1290,37 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
               simp only [List.flatMap_cons] at hmid ⊢
               cases h1 : runR H (b₂.ops ++ bs.flatMap RBody.ops)
                   ⟨{ val := child1.val, strong := cont.strong, key := contL.key.push kv } ::
-                    keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads⟩ with
+                    keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads, s.ckpts⟩ with
               | none =>
                   cases h2 : runR H (b₂.ops ++ bs.flatMap RBody.ops)
-                      ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ with
+                      ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ with
                   | none => simp
                   | some x => simp [h1, h2] at hmid
               | some sL =>
                   cases h2 : runR H (b₂.ops ++ bs.flatMap RBody.ops)
-                      ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads⟩ with
+                      ⟨child1 :: keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ with
                   | none => simp [h1, h2] at hmid
                   | some sR =>
                       rw [h1, h2] at hmid
-                      rcases sL with ⟨_ | ⟨cLfin, _ | ⟨kLfin, _ | ⟨coLfin, stLfin⟩⟩⟩, caLfin, rdLfin⟩ <;>
+                      rcases sL with ⟨_ | ⟨cLfin, _ | ⟨kLfin, _ | ⟨coLfin, stLfin⟩⟩⟩, caLfin, rdLfin, lgsL⟩ <;>
                         try contradiction
-                      rcases sR with ⟨_ | ⟨cRfin, _ | ⟨kRfin, _ | ⟨coRfin, stRfin⟩⟩⟩, caRfin, rdRfin⟩ <;>
+                      rcases sR with ⟨_ | ⟨cRfin, _ | ⟨kRfin, _ | ⟨coRfin, stRfin⟩⟩⟩, caRfin, rdRfin, lgsR⟩ <;>
                         try contradiction
                       obtain ⟨hvFin, hkLf, hcoLf, hstLf, hrdLf, hkRf, hcoRf, hstRf, hrdRf,
-                        hsLfin, hsRfin, hcaL, hcaR⟩ := hmid
+                        hsLfin, hsRfin, hcaL, hcaR, rfl, rfl⟩ := hmid
                       subst kLfin; subst coLfin; subst stLfin; subst rdLfin
                       subst kRfin; subst coRfin; subst stRfin; subst rdRfin
                       simp only [Option.bind_some]
-                      have hLfin : runR H [.ins true 1] ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads⟩ =
+                      have hLfin : runR H [.ins true 1] ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads, s.ckpts⟩ =
                           some ⟨⟨.map (assocSet kv cLfin.val (assocSet kv child1.val m)), cont.strong,
                             (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).2⟩ :: st,
-                            (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads⟩ := by
+                            (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads, s.ckpts⟩ := by
                         rw [runR_cons]
-                        have hinsExec : ROp.exec H ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads⟩ (.ins true 1) =
+                        have hinsExec : ROp.exec H ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads, s.ckpts⟩ (.ins true 1) =
                             some (⟨⟨.map (assocSet kv cLfin.val (assocSet kv child1.val m)), cont.strong,
                               (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).2⟩ :: st,
-                              (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads⟩, 0) := by
-                          have hins := exec_ins_gen H true 1 ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads⟩
+                              (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads, s.ckpts⟩, 0) := by
+                          have hins := exec_ins_gen H true 1 ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads, s.ckpts⟩
                           simp only [List.length_cons] at hins
                           have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                           simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
@@ -1332,16 +1332,16 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                         rw [hinsExec]
                         have h1m : ¬ (st.length + 1 > maxStackHeight) := by omega
                         simp [h1m, runR]
-                      have hRfin : runR H [.ins true 1] ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads⟩ =
+                      have hRfin : runR H [.ins true 1] ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads, s.ckpts⟩ =
                           some ⟨⟨.map (assocSet kv cRfin.val m), cont.strong,
                             (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).2⟩ :: st,
-                            (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads⟩ := by
+                            (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads, s.ckpts⟩ := by
                         rw [runR_cons]
-                        have hinsExec : ROp.exec H ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads⟩ (.ins true 1) =
+                        have hinsExec : ROp.exec H ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads, s.ckpts⟩ (.ins true 1) =
                             some (⟨⟨.map (assocSet kv cRfin.val m), cont.strong,
                               (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).2⟩ :: st,
-                              (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads⟩, 0) := by
-                          have hins := exec_ins_gen H true 1 ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads⟩
+                              (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads, s.ckpts⟩, 0) := by
+                          have hins := exec_ins_gen H true 1 ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads, s.ckpts⟩
                           simp only [List.length_cons] at hins
                           have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                           simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
@@ -1393,13 +1393,13 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                         Option.map (fun x => x.er [])
                           (((runR H b₁'.ops
                               ⟨{ val := childVal0, strong := cont.strong, key := cont.key.push kv } ::
-                                keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads⟩).bind
+                                keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads, s.ckpts⟩).bind
                               (runR H [.ins true 1])).bind
                             (runR H ([.idx false true [.value kv]] ++ (b₂ :: bs).flatMap RBody.ops ++ [.ins true 1]))) =
                         Option.map (fun x => x.er [])
                           ((runR H b₁'.ops
                               ⟨{ val := childVal0, strong := cont.strong, key := cont.key.push kv } ::
-                                keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads⟩).bind
+                                keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads, s.ckpts⟩).bind
                             (runR H ((b₂ :: bs).flatMap RBody.ops ++ [.ins true 1]))) by
                       first
                       | exact hgen (.addi imm1) (Or.inl ⟨imm1, rfl⟩)
@@ -1407,10 +1407,10 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                     intro b₁' hb1_shape
                     cases hrb1 : runR H b₁'.ops
                         ⟨{ val := childVal0, strong := cont.strong, key := cont.key.push kv } ::
-                          keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads⟩ with
+                          keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads, s.ckpts⟩ with
                     | none => simp
                     | some s1 =>
-                        have hstep1 := rBody_step H b₁'
+                        have hstep1 := rBody_step (log := s.ckpts) H b₁'
                           { val := childVal0, strong := cont.strong, key := cont.key.push kv }
                           (keyEntry kv) cont st (s.cache.visit (cont.key.push kv)).1
                           s.reads (cont.key.push kv) (cont.key.push kv) hvisitContains (Or.inr rfl) hmaxle
@@ -1426,11 +1426,11 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                           (c1.keyFor (insCache (c1.get cont.key) kv (c1.get none))).2⟩
                         have hinsExec : ROp.exec H
                             ⟨{ val := .cell (AV.ofU64 v₁), strong := true, key := none } ::
-                              keyEntry kv :: cont :: st, c1, s.reads⟩ (.ins true 1) =
-                            some (⟨contL :: st, cL0, s.reads⟩, 0) := by
+                              keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ (.ins true 1) =
+                            some (⟨contL :: st, cL0, s.reads, s.ckpts⟩, 0) := by
                           have hins := exec_ins_gen H true 1
                             ⟨{ val := .cell (AV.ofU64 v₁), strong := true, key := none } ::
-                              keyEntry kv :: cont :: st, c1, s.reads⟩
+                              keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩
                           simp only [List.length_cons] at hins
                           have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                           simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
@@ -1440,19 +1440,19 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                           exact hins
                         have hLins : runR H [.ins true 1]
                             ⟨{ val := .cell (AV.ofU64 v₁), strong := true, key := none } ::
-                              keyEntry kv :: cont :: st, c1, s.reads⟩ =
-                            some ⟨contL :: st, cL0, s.reads⟩ := by
+                              keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ =
+                            some ⟨contL :: st, cL0, s.reads, s.ckpts⟩ := by
                           rw [runR_cons, hinsExec]
                           have h1m : ¬ (st.length + 1 > maxStackHeight) := by omega
                           simp [h1m, runR]
                         rw [hLins, Option.bind_some]
                         rw [List.append_assoc [.idx false true [.value kv]] ((b₂ :: bs).flatMap RBody.ops) [.ins true 1]]
                         rw [runR_append H _ 1 [.idx false true [.value kv]] (Nat.le_refl _) jIdx]
-                        have hLidx : runR H [.idx false true [.value kv]] ⟨contL :: st, cL0, s.reads⟩ =
+                        have hLidx : runR H [.idx false true [.value kv]] ⟨contL :: st, cL0, s.reads, s.ckpts⟩ =
                             some ⟨{ val := .cell (AV.ofHash v₁), strong := cont.strong, key := contL.key.push kv } ::
-                              keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads⟩ := by
+                              keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads, s.ckpts⟩ := by
                           rw [runR_cons]
-                          have hx := exec_idx_gen H false true [kv] ⟨contL :: st, cL0, s.reads⟩
+                          have hx := exec_idx_gen H false true [kv] ⟨contL :: st, cL0, s.reads, s.ckpts⟩
                           simp only [List.map_cons, List.map_nil] at hx
                           rw [hx]
                           simp only [VmState.pop, idxWalk, VmState.push, keyEntry, SV.asCell, idxOne,
@@ -1462,11 +1462,11 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                           have h3m : ¬ (st.length + 1 + 1 + 1 > maxStackHeight) := by omega
                           simp only [h3m, ite_false, runR]
                         rw [hLidx, Option.bind_some]
-                        have hCacheOkL : CacheKeysOk ⟨contL :: st, cL0, s.reads⟩ := by
+                        have hCacheOkL : CacheKeysOk ⟨contL :: st, cL0, s.reads, s.ckpts⟩ := by
                           have hs1Ok : CacheKeysOk ⟨{ val := .cell (AV.ofU64 v₁), strong := true, key := none } ::
-                              keyEntry kv :: cont :: st, c1, s.reads⟩ := by
+                              keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ := by
                             have hpreOk : CacheKeysOk ⟨{ val := childVal0, strong := cont.strong, key := cont.key.push kv } ::
-                                keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads⟩ := by
+                                keyEntry kv :: cont :: st, (s.cache.visit (cont.key.push kv)).1, s.reads, s.ckpts⟩ := by
                               intro e he n p hn
                               rcases List.mem_cons.mp he with rfl | he
                               · simp only [cache_visit_length]
@@ -1504,12 +1504,12 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                                 Option.map (fun x => x.er [])
                                   ((runR H b₂'.ops
                                       ⟨{ val := .cell (AV.ofHash v₁), strong := cont.strong, key := contL.key.push kv } ::
-                                        keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads⟩).bind
+                                        keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads, s.ckpts⟩).bind
                                     (runR H (bs.flatMap RBody.ops ++ [.ins true 1]))) =
                                 Option.map (fun x => x.er [])
                                   ((runR H b₂'.ops
                                       ⟨{ val := .cell (AV.ofU64 v₁), strong := true, key := none } ::
-                                        keyEntry kv :: cont :: st, c1, s.reads⟩).bind
+                                        keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩).bind
                                     (runR H (bs.flatMap RBody.ops ++ [.ins true 1]))) by
                               first
                               | exact hgen2 (.addi imm₂) (Or.inl ⟨imm₂, rfl⟩)
@@ -1520,17 +1520,18 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                             have h_b2_eq :
                                 match runR H b₂'.ops
                                     ⟨{ val := .cell (AV.ofHash v₁), strong := cont.strong, key := contL.key.push kv } ::
-                                      keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads⟩,
+                                      keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads, s.ckpts⟩,
                                   runR H b₂'.ops
                                     ⟨{ val := .cell (AV.ofU64 v₁), strong := true, key := none } ::
-                                      keyEntry kv :: cont :: st, c1, s.reads⟩ with
+                                      keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ with
                                 | none, none => True
-                                | some ⟨cL2 :: kL2 :: coL2 :: stL2, caL2, rdL2⟩,
-                                  some ⟨cR2 :: kR2 :: coR2 :: stR2, caR2, rdR2⟩ =>
+                                | some ⟨cL2 :: kL2 :: coL2 :: stL2, caL2, rdL2, lgL2⟩,
+                                  some ⟨cR2 :: kR2 :: coR2 :: stR2, caR2, rdR2, lgR2⟩ =>
                                     cL2.val = cR2.val ∧ kL2 = keyEntry kv ∧ coL2 = contL ∧ stL2 = st ∧ rdL2 = s.reads ∧
                                     kR2 = keyEntry kv ∧ coR2 = cont ∧ stR2 = st ∧ rdR2 = s.reads ∧
                                     cL2.strong = true ∧ cR2.strong = true ∧
-                                    caL2.contains (contL.key.push kv) = true ∧ caR2.contains (cont.key.push kv) = true
+                                    caL2.contains (contL.key.push kv) = true ∧ caR2.contains (cont.key.push kv) = true ∧
+                                    lgL2 = s.ckpts ∧ lgR2 = s.ckpts
                                 | _, _ => False := by
                               rcases hb2_shape with ⟨imm₂, rfl⟩ | ⟨imm₂, rfl⟩
                               · simp only [RBody.ops, runR_cons, ROp.exec, ROp.stackReq, VmState.popU64,
@@ -1551,58 +1552,58 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                                 · simp [hc]
                             cases h2L : runR H b₂'.ops
                                 ⟨{ val := .cell (AV.ofHash v₁), strong := cont.strong, key := contL.key.push kv } ::
-                                  keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads⟩ with
+                                  keyEntry kv :: contL :: st, (cL0.visit (contL.key.push kv)).1, s.reads, s.ckpts⟩ with
                             | none =>
                                 cases h2R : runR H b₂'.ops
                                     ⟨{ val := .cell (AV.ofU64 v₁), strong := true, key := none } ::
-                                      keyEntry kv :: cont :: st, c1, s.reads⟩ with
+                                      keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ with
                                 | none => simp
                                 | some x => simp [h2L, h2R] at h_b2_eq
                             | some s2L =>
                                 cases h2R : runR H b₂'.ops
                                     ⟨{ val := .cell (AV.ofU64 v₁), strong := true, key := none } ::
-                                      keyEntry kv :: cont :: st, c1, s.reads⟩ with
+                                      keyEntry kv :: cont :: st, c1, s.reads, s.ckpts⟩ with
                                 | none => simp [h2L, h2R] at h_b2_eq
                                 | some s2R =>
                                     rw [h2L, h2R] at h_b2_eq
-                                    rcases s2L with ⟨_ | ⟨cL2, _ | ⟨kL2, _ | ⟨coL2, stL2⟩⟩⟩, caL2, rdL2⟩ <;> try contradiction
-                                    rcases s2R with ⟨_ | ⟨cR2, _ | ⟨kR2, _ | ⟨coR2, stR2⟩⟩⟩, caR2, rdR2⟩ <;> try contradiction
+                                    rcases s2L with ⟨_ | ⟨cL2, _ | ⟨kL2, _ | ⟨coL2, stL2⟩⟩⟩, caL2, rdL2, lgs2L⟩ <;> try contradiction
+                                    rcases s2R with ⟨_ | ⟨cR2, _ | ⟨kR2, _ | ⟨coR2, stR2⟩⟩⟩, caR2, rdR2, lgs2R⟩ <;> try contradiction
                                     obtain ⟨hv2, hkL2, hcoL2, hstL2, hrdL2, hkR2, hcoR2, hstR2, hrdR2,
-                                      hsL2, hsR2, hcaL2, hcaR2⟩ := h_b2_eq
+                                      hsL2, hsR2, hcaL2, hcaR2, rfl, rfl⟩ := h_b2_eq
                                     subst kL2; subst coL2; subst stL2; subst rdL2
                                     subst kR2; subst coR2; subst stR2; subst rdR2
                                     simp only [Option.bind_some]
                                     rw [runR_append H [.ins true 1] _ _ (Nat.le_refl _) (rBodies_jclosed bs),
                                       runR_append H [.ins true 1] _ _ (Nat.le_refl _) (rBodies_jclosed bs)]
-                                    have hmid := rBodies_runR H bs cL2 (keyEntry kv) contL st caL2 s.reads
+                                    have hmid := rBodies_runR (log := s.ckpts) H bs cL2 (keyEntry kv) contL st caL2 s.reads
                                       (contL.key.push kv) (cont.key.push kv) hcaL2 (Or.inl hsL2) hmaxle
                                       cR2 cont caR2 hv2.symm (Or.inl hsR2) hcaR2
-                                    cases hLbs : runR H (bs.flatMap RBody.ops) ⟨cL2 :: keyEntry kv :: contL :: st, caL2, s.reads⟩ with
+                                    cases hLbs : runR H (bs.flatMap RBody.ops) ⟨cL2 :: keyEntry kv :: contL :: st, caL2, s.reads, s.ckpts⟩ with
                                     | none =>
-                                        cases hRbs : runR H (bs.flatMap RBody.ops) ⟨cR2 :: keyEntry kv :: cont :: st, caR2, s.reads⟩ with
+                                        cases hRbs : runR H (bs.flatMap RBody.ops) ⟨cR2 :: keyEntry kv :: cont :: st, caR2, s.reads, s.ckpts⟩ with
                                         | none => simp
                                         | some x => simp [hLbs, hRbs] at hmid
                                     | some sL =>
-                                        cases hRbs : runR H (bs.flatMap RBody.ops) ⟨cR2 :: keyEntry kv :: cont :: st, caR2, s.reads⟩ with
+                                        cases hRbs : runR H (bs.flatMap RBody.ops) ⟨cR2 :: keyEntry kv :: cont :: st, caR2, s.reads, s.ckpts⟩ with
                                         | none => simp [hLbs, hRbs] at hmid
                                         | some sR =>
                                             rw [hLbs, hRbs] at hmid
-                                            rcases sL with ⟨_ | ⟨cLfin, _ | ⟨kLfin, _ | ⟨coLfin, stLfin⟩⟩⟩, caLfin, rdLfin⟩ <;>
+                                            rcases sL with ⟨_ | ⟨cLfin, _ | ⟨kLfin, _ | ⟨coLfin, stLfin⟩⟩⟩, caLfin, rdLfin, lgsL⟩ <;>
                                               try contradiction
-                                            rcases sR with ⟨_ | ⟨cRfin, _ | ⟨kRfin, _ | ⟨coRfin, stRfin⟩⟩⟩, caRfin, rdRfin⟩ <;>
+                                            rcases sR with ⟨_ | ⟨cRfin, _ | ⟨kRfin, _ | ⟨coRfin, stRfin⟩⟩⟩, caRfin, rdRfin, lgsR⟩ <;>
                                               try contradiction
                                             obtain ⟨hvFin, hkLf, hcoLf, hstLf, hrdLf, hkRf, hcoRf, hstRf, hrdRf,
-                                              hsLfin, hsRfin, hcaL, hcaR⟩ := hmid
+                                              hsLfin, hsRfin, hcaL, hcaR, rfl, rfl⟩ := hmid
                                             subst kLfin; subst coLfin; subst stLfin; subst rdLfin
                                             subst kRfin; subst coRfin; subst stRfin; subst rdRfin
                                             simp only [Option.bind_some]
-                                            have hinsL : ROp.exec H ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads⟩ (.ins true 1) =
+                                            have hinsL : ROp.exec H ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads, s.ckpts⟩ (.ins true 1) =
                                                 ((cLfin.val.asCell.bind fun cv => cv.toHash.map fun hash =>
                                                   (⟨.bmt ht (assocSet i hash (assocSet i v₁ leaves)), cont.strong,
                                                     (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).2⟩ :: st,
                                                    (caLfin.keyFor (insCache (caLfin.get contL.key) kv (caLfin.get cLfin.key))).1, s.reads)).map
-                                                  fun (st', c', rd') => (⟨st', c', rd'⟩, 0)) := by
-                                              have hins := exec_ins_gen H true 1 ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads⟩
+                                                  fun (st', c', rd') => (⟨st', c', rd', s.ckpts⟩, 0)) := by
+                                              have hins := exec_ins_gen H true 1 ⟨cLfin :: keyEntry kv :: contL :: st, caLfin, s.reads, s.ckpts⟩
                                               simp only [List.length_cons] at hins
                                               have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                                               simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
@@ -1620,13 +1621,13 @@ private theorem merge_one_onto_chain (H : Hooks) (kv : AV) (b₁ b₂ : RBody) (
                                                   cases hhh : cv.toHash with
                                                   | none => simp
                                                   | some hash => rw [strong_and_eq hsLfin]; simp [contL]
-                                            have hinsR : ROp.exec H ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads⟩ (.ins true 1) =
+                                            have hinsR : ROp.exec H ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads, s.ckpts⟩ (.ins true 1) =
                                                 ((cLfin.val.asCell.bind fun cv => cv.toHash.map fun hash =>
                                                   (⟨.bmt ht (assocSet i hash leaves), cont.strong,
                                                     (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).2⟩ :: st,
                                                    (caRfin.keyFor (insCache (caRfin.get cont.key) kv (caRfin.get cRfin.key))).1, s.reads)).map
-                                                  fun (st', c', rd') => (⟨st', c', rd'⟩, 0)) := by
-                                              have hins := exec_ins_gen H true 1 ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads⟩
+                                                  fun (st', c', rd') => (⟨st', c', rd', s.ckpts⟩, 0)) := by
+                                              have hins := exec_ins_gen H true 1 ⟨cRfin :: keyEntry kv :: cont :: st, caRfin, s.reads, s.ckpts⟩
                                               simp only [List.length_cons] at hins
                                               have h33 : ¬ (st.length + 1 + 1 + 1 < 2 * 1 + 1) := by omega
                                               simp only [h33, ite_false, VmState.pop, Option.bind_eq_bind, Option.bind_some,
@@ -2137,21 +2138,22 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
     (hstlen : st₁.length = st₂.length)
     (hck : c₁.contains ck₁ = true) (hc₂ : c₂.contains ck₂ = true)
     (hm3 : st₂.length + 3 ≤ maxStackHeight) :
-    match runR H b.ops ⟨child₁ :: keyE :: cont₁ :: st₁, c₁, rds⟩,
-          runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st₂, c₂, rds⟩ with
+    match runR H b.ops ⟨child₁ :: keyE :: cont₁ :: st₁, c₁, rds, log⟩,
+          runR H b.ops ⟨child₂ :: keyE :: cont₂ :: st₂, c₂, rds, log⟩ with
     | none, none => True
-    | some ⟨child₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁'⟩,
-      some ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂'⟩ =>
+    | some ⟨child₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁', log₁'⟩,
+      some ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂', log₂'⟩ =>
         child₁'.val = child₂'.val ∧ child₁'.strong = child₂'.strong ∧
         keyE₁' = keyE ∧ cont₁' = cont₁ ∧ st₁' = st₁ ∧ rds₁' = rds ∧
         keyE₂' = keyE ∧ cont₂' = cont₂ ∧ st₂' = st₂ ∧ rds₂' = rds ∧
         c₁'.contains ck₁ = true ∧ c₂'.contains ck₂ = true ∧
         (∀ n p, child₁'.key = some (n, p) → n < c₁'.length) ∧
         (∀ n p, child₂'.key = some (n, p) → n < c₂'.length) ∧
-        (CacheKeysOk ⟨child₁ :: keyE :: cont₁ :: st₁, c₁, rds⟩ →
-          CacheKeysOk ⟨child₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁'⟩) ∧
-        (CacheKeysOk ⟨child₂ :: keyE :: cont₂ :: st₂, c₂, rds⟩ →
-          CacheKeysOk ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂'⟩)
+        (CacheKeysOk ⟨child₁ :: keyE :: cont₁ :: st₁, c₁, rds, log⟩ →
+          CacheKeysOk ⟨child₁' :: keyE₁' :: cont₁' :: st₁', c₁', rds₁', log₁'⟩) ∧
+        (CacheKeysOk ⟨child₂ :: keyE :: cont₂ :: st₂, c₂, rds, log⟩ →
+          CacheKeysOk ⟨child₂' :: keyE₂' :: cont₂' :: st₂', c₂', rds₂', log₂'⟩) ∧
+        log₁' = log ∧ log₂' = log
     | _, _ => False := by
   cases b with
   | addi imm =>
@@ -2181,7 +2183,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                   fun hok u hu n p hn => by
                     rcases List.mem_cons.mp hu with rfl | hu
                     · simp at hn
-                    · exact hok u (List.mem_cons_of_mem _ hu) n p hn⟩
+                    · exact hok u (List.mem_cons_of_mem _ hu) n p hn, trivial, trivial⟩
               · simp [hu, hlt]
   | subi imm =>
       have h1a : ¬ (st₁.length + 1 + 1 + 1 < 1) := by omega
@@ -2210,7 +2212,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                   fun hok u hu n p hn => by
                     rcases List.mem_cons.mp hu with rfl | hu
                     · simp at hn
-                    · exact hok u (List.mem_cons_of_mem _ hu) n p hn⟩
+                    · exact hok u (List.mem_cons_of_mem _ hu) n p hn, trivial, trivial⟩
               · simp [hu, hle]
   | cellIns mk mv =>
       have h0a : ¬ (st₁.length + 1 + 1 + 1 + 1 + 1 < 3) := by omega
@@ -2252,7 +2254,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                       fun hok u hu n p hn => by
                         rcases List.mem_cons.mp hu with rfl | hu
                         · exact cache_keyFor_lt c₂ _ hn
-                        · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2⟩
+                        · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2, trivial, trivial⟩
                   · simp [hil, Option.bind_none]
           | map m =>
               simp only [Option.pure_def, Option.bind_some, List.length_cons, h3a, h3b, ite_false,
@@ -2268,7 +2270,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                 fun hok u hu n p hn => by
                   rcases List.mem_cons.mp hu with rfl | hu
                   · exact cache_keyFor_lt c₂ _ hn
-                  · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2⟩
+                  · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2, trivial, trivial⟩
           | bmt h leaves =>
               cases hi : mk.toU64 with
               | none => simp [Option.bind_none]
@@ -2291,7 +2293,7 @@ private theorem exec_simpleChildR (H : Hooks) (b : SimpleChildR) (ck₁ ck₂ : 
                           fun hok u hu n p hn => by
                             rcases List.mem_cons.mp hu with rfl | hu
                             · exact cache_keyFor_lt c₂ _ hn
-                            · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2⟩
+                            · exact Nat.lt_of_lt_of_le (hok u (List.mem_cons_of_mem _ hu) n p hn) (Cache.keyFor_le _ _).2.2, trivial, trivial⟩
 
 private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s₁ s₂ : VmState)
     (hok₁ : CacheKeysOk s₁) (hok₂ : CacheKeysOk s₂)
@@ -2313,6 +2315,8 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
   have h2 := runR_append H [.ins true 1] _ ([.idx false true [.value kv']] ++ b.ops) (Nat.le_refl _) hj s₂
   have hrs : s₁.reads = s₂.reads := by
     have := congrArg VmState.reads her; simpa [VmState.er] using this
+  have hlg : s₁.ckpts = s₂.ckpts := by
+    have := congrArg VmState.ckpts her; simpa [VmState.er] using this
   have hstk : s₁.stack.map Entry.er = s₂.stack.map Entry.er := by
     have := congrArg VmState.stack her; simpa [VmState.er] using this
   rcases hs1 : s₁.stack with _ | ⟨cont₁, stk₁⟩ <;>
@@ -2380,7 +2384,7 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
                   exact hp.1 ▸ hcont2_ok n0 p0 hk
           have hs1_mid : CacheKeysOk ⟨{ val := childVal, strong := cont₁.strong, key := cont₁.key.push kv' } ::
               { val := .cell kv', strong := false, key := none } :: cont₁ :: stk₁,
-              (s₁.cache.visit (cont₁.key.push kv')).1, s₁.reads⟩ := by
+              (s₁.cache.visit (cont₁.key.push kv')).1, s₁.reads, s₁.ckpts⟩ := by
             intro e he n p hn
             change n < (s₁.cache.visit (cont₁.key.push kv')).1.length
             rw [cache_visit_length]
@@ -2398,7 +2402,7 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
                 · exact hok₁ e (by simp [hs1, he]) n p hn
           have hs2_mid : CacheKeysOk ⟨{ val := childVal, strong := cont₂.strong, key := cont₂.key.push kv' } ::
               { val := .cell kv', strong := false, key := none } :: cont₂ :: stk₂,
-              (s₂.cache.visit (cont₂.key.push kv')).1, s₂.reads⟩ := by
+              (s₂.cache.visit (cont₂.key.push kv')).1, s₂.reads, s₂.ckpts⟩ := by
             intro e he n p hn
             change n < (s₂.cache.visit (cont₂.key.push kv')).1.length
             rw [cache_visit_length]
@@ -2414,31 +2418,32 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
               · rcases List.mem_cons.mp he with rfl | he
                 · exact hcont2_ok n p hn
                 · exact hok₂ e (by simp [hs2, he]) n p hn
-          have hsc := exec_simpleChildR H b (cont₁.key.push kv') (cont₂.key.push kv')
+          have hsc := exec_simpleChildR (log := s₁.ckpts) H b (cont₁.key.push kv') (cont₂.key.push kv')
             { val := childVal, strong := cont₁.strong, key := cont₁.key.push kv' }
             { val := childVal, strong := cont₂.strong, key := cont₂.key.push kv' }
             { val := .cell kv', strong := false, key := none } cont₁ cont₂ stk₁ stk₂
             (s₁.cache.visit (cont₁.key.push kv')).1 (s₂.cache.visit (cont₂.key.push kv')).1 s₁.reads
             rfl hcstr hstklen hck1 hck2 hmx3
-          rw [hrs] at hsc
+          rw [hrs, hlg] at hsc
           cases hrb1 : runR H b.ops ⟨{ val := childVal, strong := cont₁.strong, key := cont₁.key.push kv' } ::
               { val := .cell kv', strong := false, key := none } :: cont₁ :: stk₁,
-              (s₁.cache.visit (cont₁.key.push kv')).1, s₂.reads⟩ <;>
+              (s₁.cache.visit (cont₁.key.push kv')).1, s₂.reads, s₂.ckpts⟩ <;>
             cases hrb2 : runR H b.ops ⟨{ val := childVal, strong := cont₂.strong, key := cont₂.key.push kv' } ::
               { val := .cell kv', strong := false, key := none } :: cont₂ :: stk₂,
-              (s₂.cache.visit (cont₂.key.push kv')).1, s₂.reads⟩
-          · simp [runR, hrs, hrb1, hrb2]
+              (s₂.cache.visit (cont₂.key.push kv')).1, s₂.reads, s₂.ckpts⟩
+          · simp [runR, hrs, hlg, hrb1, hrb2]
           · simp [hrb1, hrb2] at hsc
           · simp [hrb1, hrb2] at hsc
           simp only [hrb1, hrb2] at hsc
           rename_i sm₁ sm₂
-          rcases sm₁ with ⟨stkm₁, cm₁, rdsm₁⟩
-          rcases sm₂ with ⟨stkm₂, cm₂, rdsm₂⟩
+          rcases sm₁ with ⟨stkm₁, cm₁, rdsm₁, lgm₁⟩
+          rcases sm₂ with ⟨stkm₂, cm₂, rdsm₂, lgm₂⟩
           rcases stkm₁ with _ | ⟨ch₁', _ | ⟨kE₁', _ | ⟨c₁', st₁'⟩⟩⟩ <;>
             rcases stkm₂ with _ | ⟨ch₂', _ | ⟨kE₂', _ | ⟨c₂', st₂'⟩⟩⟩ <;>
             simp at hsc
-          obtain ⟨hchval, hchstr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hmck1, hmck2, hck1', hck2', hokm1, hokm2⟩ := hsc
-          have hok₁' := hokm1 (by simpa [hrs] using hs1_mid)
+          obtain ⟨hchval, hchstr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hmck1, hmck2, hck1', hck2', hokm1, hokm2,
+            rfl, rfl⟩ := hsc
+          have hok₁' := hokm1 (by simpa [hrs, hlg] using hs1_mid)
           have hok₂' := hokm2 hs2_mid
           clear hokm1 hokm2
           have hst1m : ¬ (st₁'.length + 1 + 1 + 1 < 3) := by omega
@@ -2446,7 +2451,7 @@ private theorem exec_childBlock_er (H : Hooks) (kv' : AV) (b : SimpleChildR) (s�
           have hm1_out : ¬ (st₁'.length + 1 > maxStackHeight) := by omega
           have hm2_out : ¬ (st₂'.length + 1 > maxStackHeight) := by omega
           have hr0 : ∀ s0, runR H [] s0 = some s0 := fun _ => by unfold runR; rfl
-          simp only [hr0, Option.bind_some, hrs, hrb1, hrb2]
+          simp only [hr0, Option.bind_some, hrs, hlg, hrb1, hrb2]
           rw [runR_zero_skip H (.ins true 1) [] _ rfl, runR_zero_skip H (.ins true 1) [] _ rfl]
           simp only [ROp.exec, ROp.stackReq, List.length_cons, hst1m, hst2m, ite_false, VmState.pop,
             insLoop, SV.asCell, hmck1, hmck2, Bool.not_true, Bool.and_false, Bool.false_and,
@@ -3286,9 +3291,10 @@ private theorem query_of_er_eq (H : Hooks) {r₁ r₂ : List ROp} {q : LedgerSta
           simp only [Option.map_some, Option.some.injEq] at h
           have hrs : (s1.er []).reads = (s2.er []).reads := congrArg VmState.reads h
           have hstk : (s1.er []).stack = (s2.er []).stack := congrArg VmState.stack h
-          dsimp [VmState.er] at hrs hstk
+          have hck : (s1.er []).ckpts = (s2.er []).ckpts := congrArg VmState.ckpts h
+          dsimp [VmState.er] at hrs hstk hck
           simp only [Option.bind_eq_bind, Option.bind_some]
-          rw [hrs]
+          rw [hrs, hck]
           rcases hs1 : s1.stack with _ | ⟨a1, _ | ⟨b1, _ | ⟨c1, _ | ⟨d1, _⟩⟩⟩⟩ <;>
             rcases hs2 : s2.stack with _ | ⟨a2, _ | ⟨b2, _ | ⟨c2, _ | ⟨d2, _⟩⟩⟩⟩ <;>
             simp [hs1, hs2] at hstk ⊢

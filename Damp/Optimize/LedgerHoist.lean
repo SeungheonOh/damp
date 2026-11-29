@@ -14,6 +14,8 @@ guard, when
 * every statement between (at most `hoistWindow`) commutes with it
   (`lcommutes true`: neither reads nor binds what the other binds; no witness
   that writes the call context, `ctxWitness`: `createZswapOutput`);
+* no statement between has a `ckpt` (`Stmt.hasCkpt`): the read stays in the
+  part of the transcript, guaranteed or fallible, it was written in;
 * the two statements pass `mergeInto` (so that `Circuit.ledgerMerge`, which
   runs next, makes them one request; the move by itself changes nothing but
   the order of the public transcript).
@@ -45,6 +47,12 @@ def Stmt.guardIs (g : Expr) : Stmt → Bool
   | .ledger g' .. => g' == g
   | _ => false
 
+/-- A ledger statement whose program has a `ckpt` (never moved above: a read stays
+    on its side of every checkpoint). -/
+def Stmt.hasCkpt : Stmt → Bool
+  | .ledger _ _ ops | .ledgerTyped _ _ ops => !noCkpt ops
+  | _ => false
+
 /-- How many statements a context read may move above. -/
 def hoistWindow : Nat := 64
 
@@ -59,7 +67,7 @@ def findCtxRead (g : Expr) (rs : List Var) (ops : List (Op Expr)) : Nat → List
         some ([], x, l)
       else
         (findCtxRead g rs ops n l).bind fun (mid, r, rest) =>
-          if lcommutes true r x && !x.emptyLedger then some (x :: mid, r, rest) else none
+          if lcommutes true r x && !x.emptyLedger && !x.hasCkpt then some (x :: mid, r, rest) else none
 
 /-- The scan: after each ledger statement, pull up a later context read it can merge with. -/
 def hoistGo : Nat → List Stmt → List Stmt

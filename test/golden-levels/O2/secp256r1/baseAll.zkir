@@ -1,0 +1,22 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Base<Secp256r1>"],
+ "instructions":
+ [{"output": "%t.2", "op": "mul", "b": "%y.1", "a": "%x.0"},
+  {"output": "%t.3", "op": "neg", "a": "%x.0"},
+  {"output": "%t.4", "op": "add", "b": "%t.3", "a": "%t.2"},
+  {"output": "%t.5", "op": "neg", "a": "%t.4"},
+  {"output": "%t.6", "op": "add", "b": "%y.1", "a": "%t.5"},
+  {"output": "%r.7", "op": "inv", "a": "%t.6"},
+  {"outputs": ["%t.8", "%t.9"], "op": "encode", "input": "%r.7"},
+  {"op": "impact",
+   "inputs": ["0x10", "0x01", "0x01", "0x01", "0x01"],
+   "guard": "0x01"},
+  {"op": "impact",
+   "inputs": ["0x11", "0x01", "0x02", "0x18", "0x08", "%t.8", "%t.9"],
+   "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x91"], "guard": "0x01"},
+  {"vals": ["%r.7"], "op": "output"}],
+ "inputs":
+ [{"type": "Base<Secp256r1>", "name": "%x.0"},
+  {"type": "Base<Secp256r1>", "name": "%y.1"}],
+ "do_communications_commitment": true}

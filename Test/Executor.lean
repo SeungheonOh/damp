@@ -45,6 +45,12 @@ import Examples.StructuresNested
 import Examples.Tokens
 import Examples.Tuned
 import Examples.Calls
+import Examples.CryptoHashes
+import Examples.Jubjub
+import Examples.Secp256k1
+import Examples.Secp256r1
+import Examples.Ed25519
+import Examples.ZkirFull
 
 open Lean (Json)
 open Damp Damp.IR
@@ -61,7 +67,10 @@ def examples : List Contract :=
    Examples.Tokens.contract,
    -- cross-contract calls (docs/calls.md); a callee's runs are traced and replayed as its own calls
    Examples.Adder.contract, Examples.Rich.contract, Examples.Caller.contract, Examples.Relay.contract,
-   Examples.Top.contract, Examples.Picker.contract]
+   Examples.Top.contract, Examples.Picker.contract,
+   -- the typed layer: typed inputs, outputs, witnesses and ledger statements
+   Examples.CryptoHashes.contract, Examples.Jubjub.contract, Examples.Secp256k1.contract,
+   Examples.Secp256r1.contract, Examples.Ed25519.contract, Examples.ZkirFull.contract]
 
 /-! ## Synthetic circuits
 
@@ -134,6 +143,27 @@ def cases : List Case :=
   let assertC := circ "assert" 1 [.assert (V 0) "synthetic"] []
   let ledgerC := circ "ledger_guarded" 2
     [.ledger (V 0) [10] (readOps 0 (V 10)), .ledger (V 0) [] (writeOps 1 (V 1))] [V 10]
+  let zs (x : Expr) : Expr := .zop .jubjubScalarFromNative [x]
+  let tMulGen := circ "t_mulgen" 1
+    [.bindVal 10 "p" (.zop .ecMulGen [zs (V 0)]), .unpack .intoCoords (V 10) [11, 12]] [V 11, V 12]
+  let tCoords := circ "t_coords" 2
+    [.bindVal 10 "p" (.zop .fromCoords [V 0, V 1]), .unpack .encode (V 10) [11, 12]] [V 11, V 12]
+  let tAdd := circ "t_add" 2
+    [.bindVal 10 "p" (.zop .ecMulGen [zs (V 0)]), .bindVal 11 "q" (.zop .ecMulGen [zs (V 1)]),
+     .bindVal 12 "r" (.zop .add [V 10, V 11]), .bindVal 13 "s" (.zop .ecMulGen [zs (.add (V 0) (V 1))]),
+     .constrainEq (V 12) (V 13), .unpack .intoCoords (V 12) [14, 15]] [V 14, V 15]
+  let tCeq := circ "t_ceq" 2
+    [.bindVal 10 "p" (.zop .ecMulGen [zs (V 0)]), .bindVal 11 "q" (.zop .ecMulGen [zs (V 1)]),
+     .constrainEq (V 10) (V 11)] []
+  let tInv := circ "t_inv" 1 [.bindVal 10 "i" (.zop .inv [V 0])] [.mul (V 10) (V 0)]
+  let tKeccak := circ "t_keccak" 1
+    [.bindVal 10 "h" (.zop (.byteHash .keccak256 [.field]) [V 0]), .unpack .bytes32IntoLowHigh (V 10) [11, 12]]
+    [V 11, V 12]
+  let tSel := circ "t_select" 3
+    [.bindVal 10 "s" (.zop .condSelect [V 0, V 1, V 2]), .bindVal 11 "e" (.zop .testEq [V 10, V 1]),
+     .bindVal 12 "n" (.zop .not [V 11])] [V 10, V 11, V 12]
+  let tWit := circ "t_witness" 1
+    [.witnessTyped (V 0) "w" [V 0] [(10, .native, some (.bits 8))] (.vector 1 fld)] [V 10]
   [ -- Expr.eval
     { what := "var bound", fn := ex "var" 1 (V 0), args := [7], expect := .ok },
     { what := "var never bound reads 0", fn := ex "var_unbound" 0 (V 99), expect := .ok },
@@ -342,7 +372,26 @@ def cases : List Case :=
          wit (K 1) [(11, none)] 1,
          .ledger (K 1) [12] (readOps 0 (V 12)),
          .assert (.eq (V 11) (V 12)) "second peek sees the second write"] [V 10, V 11],
-      args := [7], peek := true, expect := .ok } ]
+      args := [7], peek := true, expect := .ok },
+    -- the typed layer: `bindVal`, `constrainEq`, `unpack`, `witnessTyped` and `Expr.zop`, from
+    -- native inputs (typed arguments and typed witness answers are exercised by the typed
+    -- example contracts)
+    { what := "zop ecMulGen, unpack intoCoords", fn := tMulGen, args := [5], expect := .ok, levels := true },
+    { what := "zop ecMulGen of 0, unpack intoCoords", fn := tMulGen, args := [0], expect := .ok, levels := true },
+    { what := "zop fromCoords of a curve point, unpack encode", fn := tCoords, args := [0, 1], expect := .ok },
+    { what := "zop fromCoords off the curve", fn := tCoords, args := [1, 1], expect := .failAt 0 },
+    { what := "zop add of points, constrainEq holds", fn := tAdd, args := [3, 4], expect := .ok, levels := true },
+    { what := "constrainEq of different points", fn := tCeq, args := [3, 4], expect := .failAt 2 },
+    { what := "constrainEq of equal points", fn := tCeq, args := [3, 3], expect := .ok },
+    { what := "zop inv of 7", fn := tInv, args := [7], expect := .ok },
+    { what := "zop inv of 0", fn := tInv, args := [0], expect := .failAt 0 },
+    { what := "zop keccak256, unpack bytes32IntoLowHigh", fn := tKeccak, args := [12345], expect := .ok, levels := true },
+    { what := "zop testEq, condSelect, not on natives", fn := tSel, args := [1, 5, 6], expect := .ok },
+    { what := "zop condSelect on 2", fn := tSel, args := [2, 5, 6], expect := .failAt 0 },
+    { what := "witnessTyped asked, in range", fn := tWit, args := [1], answers := [some [200]], expect := .ok },
+    { what := "witnessTyped asked, out of range", fn := tWit, args := [1], answers := [some [256]], expect := .failAt 0 },
+    { what := "witnessTyped not asked", fn := tWit, args := [0], expect := .ok },
+    { what := "witnessTyped refuses", fn := tWit, args := [1], answers := [none], expect := .failAt 0 } ]
 
 /-- Circuits of `cases`, each name once. -/
 def synCircuits : List Circuit :=
@@ -509,7 +558,7 @@ def stepwise (c : Circuit) (inputs : List Fr) (wit led : Script) : IO Run := do
         tags := tags.push (stmtTag s.env stmt ++ ": ok")
         s := s'
     i := i + 1
-  match Expr.evalList Crypto.prims s.env (c.outputs.map Prod.fst) with
+  match evalOutputs Crypto.prims s.env c.outputs with
   | none => return { failure := some .outputs, asks, tags }
   | some outputs =>
       return { result := some { outputs, priv := s.priv, pub := s.pub, groups := s.groups,

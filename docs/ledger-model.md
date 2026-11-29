@@ -393,7 +393,14 @@ computed; nothing is assumed about it):
   `Kernel.incUnshieldedOutputs_badKey`, `Kernel.claimUnshieldedCoinSpend_badKey`
   (`addReq_badKey`): `= none`. An amount too wide for its alignment fails the
   request (`addReq_wide`).
-* `Kernel.checkpoint_spec`: `ckpt` reads nothing and changes nothing (`= some ([], σ)`).
+* `Kernel.checkpoint_spec`, from `ledgerOracle_ckpt`: on a well-formed state `ckpt` reads
+  nothing and changes neither state, effects nor context, but the model records the checkpoint:
+  it appends `[(state, strong), (effects, weak), (context, weak)]` to the log `ckpts`
+  (`= some ([], { σ with ckpts := σ.ckpts ++ [...] })`). Midnight may cut the transcript into its
+  guaranteed and fallible parts at any `ckpt`; the log makes the state and effects at each
+  possible cut part of the final ledger state, which `Pass.SoundLedger` compares.
+  `ledgerOracle_then_ckpt` (`Damp/Proofs/Ledger/OptMerge.lean`): a request ending in `ckpt` logs
+  what the instructions before it leave, so merging statements keeps the log.
 
 `Tokens.lean`, the token library. **No hash fact is assumed**: commitments,
 nullifiers and token types are whatever the circuit computes with the

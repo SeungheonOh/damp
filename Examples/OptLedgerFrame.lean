@@ -128,7 +128,7 @@ private def noWitness : String → List Fr → Unit → Option (List Fr × Unit)
 private def runAt (σ : LedgerState) (c : Circuit) (inputs : List Nat) : String :=
   match Exec.run Crypto.prims (oracles merkleHooks (Exec.liftWitness noWitness)) c (inputs.map Fr.ofNat) () σ with
   | none => "fails"
-  | some r => reprStr (r.outputs.map (·.val), r.priv.map (·.val), r.ledger.state, r.ledger.context, r.ledger.effects)
+  | some r => reprStr (r.outputs.map (·.val), r.priv.map (·.val), r.ledger.state, r.ledger.context, r.ledger.effects, r.ledger.ckpts)
 
 private def run := runAt σ₀
 private def same (c : Circuit) (inputs : List Nat) : Bool := run c inputs == run c.ledgerReuse inputs

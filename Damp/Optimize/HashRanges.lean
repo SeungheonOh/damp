@@ -23,9 +23,16 @@ at most `n` bits before any variable of it is rebound: some later statement
 evaluates, whatever happens, a `phash` with `e` in such a position (in a
 binding, an assertion, a range check, a guard, or the operands of a ledger
 statement that does not read a variable of `e`), and no statement in between
-binds a variable of `e`. Every statement in between either fails or leaves `e`
-with its value, so a value that the dropped check would have refused makes
-the run fail at the hash instead: the run fails exactly when it did.
+binds a variable of `e`, and none asks a user's witness or makes a
+cross-contract call. Every statement in between
+either fails or leaves `e` with its value, so a value that the dropped check
+would have refused makes the run fail at the hash instead: the run fails
+exactly when it did, and asks the witnesses the same questions on the way
+(`hashRangesGo_asks`). A witness in between would be asked, in a call that
+then fails, on a value the check refuses: the user's code would run on a
+value its declared type excludes. A ledger statement or a built-in witness in
+between is no such barrier: they run on the call's own copy of the contract's
+state and call context, which a failing call discards.
 
 That a hash fails on an input that does not fit is a property of the hash
 functions, not of every `Prims`: the pass is sound for every `p` with
@@ -84,6 +91,21 @@ def Stmt.binds : Stmt → List Var
   | .ledgerTyped _ reads _ => ledgerTypedBoundVars reads
   | .assert .. | .constrain .. | .constrainEq .. => []
 
+/-- The runtime's built-in witnesses (`BUILTIN_WITNESSES` in
+    `executor/src/executor.mjs`). The executor runs them itself, on the call's
+    own copy of the call context, which a call that fails discards: no code
+    outside the call sees what they are asked. -/
+def builtinWitness (name : String) : Bool :=
+  name == "ownPublicKey" || name == "createZswapInput" || name == "createZswapOutput"
+
+/-- Whether a statement may ask a witness that runs code outside the call: a
+    user's witness or a cross-contract call (`call:…`). A check is not dropped
+    because of a hash after such a statement: the witness would then be asked,
+    in a call that is going to fail, on a value the check refuses. -/
+def Stmt.asksWitness : Stmt → Bool
+  | .witness _ name .. | .witnessTyped _ name .. => !builtinWitness name
+  | _ => false
+
 /-- What a statement certainly hashes, in the environment it starts from:
     the hash slots of everything it evaluates whatever its guard (not the
     arguments of a witness call, which only the executor evaluates, and only
@@ -121,7 +143,8 @@ def hashRangesGo : List Stmt → List Stmt × List (Expr × Nat)
   | [] => ([], [])
   | s :: rest =>
       let r := hashRangesGo rest
-      let F := s.hashSlots ++ r.2.filter fun x => x.1.vars.all fun v => !s.binds.contains v
+      let F := s.hashSlots ++ if s.asksWitness then [] else
+        r.2.filter fun x => x.1.vars.all fun v => !s.binds.contains v
       match s with
       | .constrain e (.bits n) => (if hashImplied r.2 e n then r.1 else s :: r.1, F)
       | .witness g name args outs shape => (.witness g name args (weakenOuts r.2 outs) shape :: r.1, F)

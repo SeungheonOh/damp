@@ -13,6 +13,10 @@ write `W2 = [push false k, push true v2, ins false 1]` to the same constant key
 `W2`:
   `W1(k, v1); M; W2(k, v2); tail`  →  `W1(k, v2); M; tail`.
 
+`M` is made of the recognised writes and child updates only; anything else between the
+two writes, a `ckpt` in particular, stops the scan (a checkpoint records the contract
+state with `v1` in it). A `ckpt` before `W1` or in `tail` is no obstacle.
+
 Hoisting `v2` into `W1`'s slot (instead of dropping `W1`) preserves missing-key
 insertion order on `SV.map` and `SV.bmt` across intermediate writes `M` to
 disjoint keys, as well as eliminating the redundant `.push` / `.ins` ops.

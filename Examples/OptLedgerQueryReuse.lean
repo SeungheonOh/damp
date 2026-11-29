@@ -57,6 +57,18 @@ private def wrSt (g : Expr) (e : Expr) : Stmt :=
 -- A state write clears the query cache.
 #guard shape (mk 1 [qSt one 10 false, wrSt one (.var 0), qSt one 11 true] [.var 11]).ledgerQueryReuse == "LLL"
 
+-- A checkpoint clears the query cache, alone or inside a longer program: a query after it is not
+-- answered from one before it (its `popeq` is what checks the state in the part after the checkpoint).
+#guard shape (mk 0 [qSt one 10 false, .ledger one [] [.ckpt], qSt one 11 true] [.var 11]).ledgerQueryReuse == "LLL"
+#guard shape (mk 0 [qSt one 10 false, .ledger one [12] (roBranchOps 12 false ++ [.ckpt]), qSt one 11 true]
+  [.var 11]).ledgerQueryReuse == "LLL"
+-- Two queries after the checkpoint are still deduplicated.
+#guard shape (mk 0 [qSt one 10 false, .ledger one [] [.ckpt], qSt one 11 true, qSt one 12 true]
+  [.var 11, .var 12]).ledgerQueryReuse == "LLLB"
+-- A query with a `ckpt` no run reaches is not a read-only query either (`noCkpt`).
+#guard LedgerQueryReuse.isReadOnlyQuery (roBranchOps 10 false)
+#guard !LedgerQueryReuse.isReadOnlyQuery ([.jmp 1, .ckpt] ++ roBranchOps 10 false)
+
 -- Reassigning a query result variable invalidates that cache entry.
 #guard shape (mk 1 [qSt one 10 false, .bind 10 "" (.var 0), qSt one 11 true] [.var 11]).ledgerQueryReuse == "LBL"
 

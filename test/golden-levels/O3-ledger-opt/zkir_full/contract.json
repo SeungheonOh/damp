@@ -1,0 +1,5454 @@
+{"name": "zkir_full",
+ "ledger":
+ [{"type": {"kind": "counter"}, "name": "c", "index": 0},
+  {"type":
+   {"shape":
+    {"name": "Tagged",
+     "kind": "struct",
+     "fields": [{"kind": "field"}, {"type": "Point<Jubjub>", "kind": "zkir"}],
+     "fieldNames": ["tag", "p"]},
+    "kind": "cell"},
+   "name": "tagged",
+   "index": 1},
+  {"type":
+   {"shape": {"type": "Point<Secp256k1>", "kind": "zkir"}, "kind": "cell"},
+   "name": "kp",
+   "index": 2},
+  {"type":
+   {"value": {"type": "Point<Curve25519>", "kind": "zkir"},
+    "kind": "map",
+    "key": {"type": "Scalar<Secp256k1>", "kind": "zkir"}},
+   "name": "m",
+   "index": 3},
+  {"type": {"kind": "set", "elem": {"type": "Point<Jubjub>", "kind": "zkir"}},
+   "name": "s",
+   "index": 4},
+  {"type":
+   {"shape":
+    {"name": "Other",
+     "kind": "struct",
+     "fields": [{"length": 32, "kind": "bytes"}],
+     "fieldNames": ["bytes"]},
+    "kind": "cell"},
+   "name": "other",
+   "index": 5},
+  {"type":
+   {"shape":
+    {"name": "Mixed",
+     "kind": "struct",
+     "fields":
+     [{"kind": "field"},
+      {"kind": "bool"},
+      {"type": "Point<Jubjub>", "kind": "zkir"},
+      {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+     "fieldNames": ["a", "b", "p", "k"]},
+    "kind": "cell"},
+   "name": "mixed",
+   "index": 6},
+  {"type": {"shape": {"type": "Bytes<32>", "kind": "zkir"}, "kind": "cell"},
+   "name": "bs",
+   "index": 7},
+  {"type": {"shape": {"type": "Bool", "kind": "zkir"}, "kind": "cell"},
+   "name": "bit",
+   "index": 8},
+  {"type": {"shape": {"type": "Byte", "kind": "zkir"}, "kind": "cell"},
+   "name": "byte",
+   "index": 9}],
+ "interfaces":
+ [{"name": "Other",
+   "circuits":
+   [{"result": {"type": "Point<Secp256k1>", "kind": "zkir"},
+     "name": "getPoint",
+     "args":
+     [{"shape": {"type": "Scalar<Secp256k1>", "kind": "zkir"},
+       "name": "k"}]}]}],
+ "format": "damp-contract/5",
+ "constructor": null,
+ "circuits":
+ [{"result":
+   {"kind": "tuple",
+    "elems":
+    [{"type": "Point<Jubjub>", "kind": "zkir"},
+     {"kind": "tuple",
+      "elems":
+      [{"type": "Scalar<Jubjub>", "kind": "zkir"},
+       {"kind": "tuple",
+        "elems":
+        [{"type": "Point<Secp256k1>", "kind": "zkir"},
+         {"kind": "tuple",
+          "elems":
+          [{"type": "Scalar<Secp256k1>", "kind": "zkir"},
+           {"kind": "tuple",
+            "elems":
+            [{"type": "Base<Secp256k1>", "kind": "zkir"},
+             {"kind": "tuple",
+              "elems":
+              [{"type": "Point<Secp256r1>", "kind": "zkir"},
+               {"kind": "tuple",
+                "elems":
+                [{"type": "Scalar<Secp256r1>", "kind": "zkir"},
+                 {"kind": "tuple",
+                  "elems":
+                  [{"type": "Base<Secp256r1>", "kind": "zkir"},
+                   {"kind": "tuple",
+                    "elems":
+                    [{"type": "Point<Curve25519>", "kind": "zkir"},
+                     {"kind": "tuple",
+                      "elems":
+                      [{"type": "Scalar<Curve25519>", "kind": "zkir"},
+                       {"kind": "tuple",
+                        "elems":
+                        [{"type": "Base<Curve25519>", "kind": "zkir"},
+                         {"length": 64, "kind": "bytes"}]}]}]}]}]}]}]}]}]}]}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Point<Jubjub>", "expr": {"var": 0, "kind": "var"}},
+    {"type": "Scalar<Jubjub>", "expr": {"var": 1, "kind": "var"}},
+    {"type": "Point<Secp256k1>", "expr": {"var": 2, "kind": "var"}},
+    {"type": "Scalar<Secp256k1>", "expr": {"var": 3, "kind": "var"}},
+    {"type": "Base<Secp256k1>", "expr": {"var": 4, "kind": "var"}},
+    {"type": "Point<Secp256r1>", "expr": {"var": 5, "kind": "var"}},
+    {"type": "Scalar<Secp256r1>", "expr": {"var": 6, "kind": "var"}},
+    {"type": "Base<Secp256r1>", "expr": {"var": 7, "kind": "var"}},
+    {"type": "Point<Curve25519>", "expr": {"var": 8, "kind": "var"}},
+    {"type": "Scalar<Curve25519>", "expr": {"var": 9, "kind": "var"}},
+    {"type": "Base<Curve25519>", "expr": {"var": 10, "kind": "var"}},
+    {"var": 11, "kind": "var"},
+    {"var": 12, "kind": "var"},
+    {"var": 13, "kind": "var"}],
+   "name": "everyType",
+   "inputs":
+   [{"var": 0, "type": "Point<Jubjub>"},
+    {"var": 1, "type": "Scalar<Jubjub>"},
+    {"var": 2, "type": "Point<Secp256k1>"},
+    {"var": 3, "type": "Scalar<Secp256k1>"},
+    {"var": 4, "type": "Base<Secp256k1>"},
+    {"var": 5, "type": "Point<Secp256r1>"},
+    {"var": 6, "type": "Scalar<Secp256r1>"},
+    {"var": 7, "type": "Base<Secp256r1>"},
+    {"var": 8, "type": "Point<Curve25519>"},
+    {"var": 9, "type": "Scalar<Curve25519>"},
+    {"var": 10, "type": "Base<Curve25519>"},
+    11,
+    12,
+    13],
+   "body":
+   [{"range": {"n": 16, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 11, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 12, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 13, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Point<Jubjub>", "kind": "zkir"}, "name": "a"},
+    {"shape": {"type": "Scalar<Jubjub>", "kind": "zkir"}, "name": "b"},
+    {"shape": {"type": "Point<Secp256k1>", "kind": "zkir"}, "name": "d"},
+    {"shape": {"type": "Scalar<Secp256k1>", "kind": "zkir"}, "name": "e"},
+    {"shape": {"type": "Base<Secp256k1>", "kind": "zkir"}, "name": "f"},
+    {"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "name": "g"},
+    {"shape": {"type": "Scalar<Secp256r1>", "kind": "zkir"}, "name": "h"},
+    {"shape": {"type": "Base<Secp256r1>", "kind": "zkir"}, "name": "i"},
+    {"shape": {"type": "Point<Curve25519>", "kind": "zkir"}, "name": "j"},
+    {"shape": {"type": "Scalar<Curve25519>", "kind": "zkir"}, "name": "k"},
+    {"shape": {"type": "Base<Curve25519>", "kind": "zkir"}, "name": "l"},
+    {"shape": {"length": 64, "kind": "bytes"}, "name": "n"}]},
+  {"result":
+   {"name": "Mixed",
+    "kind": "struct",
+    "fields":
+    [{"kind": "field"},
+     {"kind": "bool"},
+     {"type": "Point<Jubjub>", "kind": "zkir"},
+     {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+    "fieldNames": ["a", "b", "p", "k"]},
+   "proof": true,
+   "outputs":
+   [{"var": 0, "kind": "var"},
+    {"var": 1, "kind": "var"},
+    {"type": "Point<Jubjub>", "expr": {"var": 2, "kind": "var"}},
+    {"type": "Scalar<Secp256k1>", "expr": {"var": 3, "kind": "var"}}],
+   "name": "everyWitness",
+   "inputs": [],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"shape":
+     {"name": "Mixed",
+      "kind": "struct",
+      "fields":
+      [{"kind": "field"},
+       {"kind": "bool"},
+       {"type": "Point<Jubjub>", "kind": "zkir"},
+       {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+      "fieldNames": ["a", "b", "p", "k"]},
+     "outs":
+     [{"var": 0, "type": "Scalar<BLS12-381>", "range": null},
+      {"var": 1, "type": "Scalar<BLS12-381>", "range": {"kind": "bool"}},
+      {"var": 2, "type": "Point<Jubjub>", "range": null},
+      {"var": 3, "type": "Scalar<Secp256k1>", "range": null}],
+     "name": "wMixed",
+     "kind": "witnessTyped",
+     "guard": {"value": "1", "kind": "const"},
+     "args": []}],
+   "args": []},
+  {"result": {"kind": "field"},
+   "proof": true,
+   "outputs": [{"var": 5, "kind": "var"}],
+   "name": "witnessArgs",
+   "inputs":
+   [{"var": 0, "type": "Point<Secp256k1>"},
+    1,
+    2,
+    {"var": 3, "type": "Point<Jubjub>"},
+    {"var": 4, "type": "Scalar<Secp256k1>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 2, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"shape": {"kind": "field"},
+     "outs": [{"var": 5, "type": "Scalar<BLS12-381>", "range": null}],
+     "name": "wAbout",
+     "kind": "witnessTyped",
+     "guard": {"value": "1", "kind": "const"},
+     "args":
+     [{"var": 0, "kind": "var"},
+      {"var": 1, "kind": "var"},
+      {"var": 2, "kind": "var"},
+      {"var": 3, "kind": "var"},
+      {"var": 4, "kind": "var"}]}],
+   "args":
+   [{"shape": {"type": "Point<Secp256k1>", "kind": "zkir"}, "name": "p"},
+    {"shape":
+     {"name": "Mixed",
+      "kind": "struct",
+      "fields":
+      [{"kind": "field"},
+       {"kind": "bool"},
+       {"type": "Point<Jubjub>", "kind": "zkir"},
+       {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+      "fieldNames": ["a", "b", "p", "k"]},
+     "name": "x"}]},
+  {"result": {"kind": "bool"},
+   "proof": true,
+   "outputs":
+   [{"kind": "select",
+     "c":
+     {"kind": "select",
+      "c":
+      {"kind": "select",
+       "c":
+       {"kind": "eq",
+        "b": {"var": 4, "kind": "var"},
+        "a": {"var": 0, "kind": "var"}},
+       "b": {"value": "0", "kind": "const"},
+       "a":
+       {"kind": "eq",
+        "b": {"var": 5, "kind": "var"},
+        "a": {"var": 1, "kind": "var"}}},
+      "b": {"value": "0", "kind": "const"},
+      "a":
+      {"op": {"kind": "testEq"},
+       "kind": "zop",
+       "args": [{"var": 2, "kind": "var"}, {"var": 6, "kind": "var"}]}},
+     "b": {"value": "0", "kind": "const"},
+     "a":
+     {"op": {"kind": "testEq"},
+      "kind": "zop",
+      "args": [{"var": 3, "kind": "var"}, {"var": 7, "kind": "var"}]}}],
+   "name": "eqMixed",
+   "inputs":
+   [0,
+    1,
+    {"var": 2, "type": "Point<Jubjub>"},
+    {"var": 3, "type": "Scalar<Secp256k1>"},
+    4,
+    5,
+    {"var": 6, "type": "Point<Jubjub>"},
+    {"var": 7, "type": "Scalar<Secp256k1>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 5, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape":
+     {"name": "Mixed",
+      "kind": "struct",
+      "fields":
+      [{"kind": "field"},
+       {"kind": "bool"},
+       {"type": "Point<Jubjub>", "kind": "zkir"},
+       {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+      "fieldNames": ["a", "b", "p", "k"]},
+     "name": "x"},
+    {"shape":
+     {"name": "Mixed",
+      "kind": "struct",
+      "fields":
+      [{"kind": "field"},
+       {"kind": "bool"},
+       {"type": "Point<Jubjub>", "kind": "zkir"},
+       {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+      "fieldNames": ["a", "b", "p", "k"]},
+     "name": "y"}]},
+  {"result":
+   {"name": "Mixed",
+    "kind": "struct",
+    "fields":
+    [{"kind": "field"},
+     {"kind": "bool"},
+     {"type": "Point<Jubjub>", "kind": "zkir"},
+     {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+    "fieldNames": ["a", "b", "p", "k"]},
+   "proof": true,
+   "outputs":
+   [{"kind": "select",
+     "c": {"var": 0, "kind": "var"},
+     "b": {"var": 5, "kind": "var"},
+     "a": {"var": 1, "kind": "var"}},
+    {"kind": "select",
+     "c": {"var": 0, "kind": "var"},
+     "b": {"var": 6, "kind": "var"},
+     "a": {"var": 2, "kind": "var"}},
+    {"type": "Point<Jubjub>",
+     "expr":
+     {"op": {"kind": "condSelect"},
+      "kind": "zop",
+      "args":
+      [{"var": 0, "kind": "var"},
+       {"var": 3, "kind": "var"},
+       {"var": 7, "kind": "var"}]}},
+    {"type": "Scalar<Secp256k1>",
+     "expr":
+     {"op": {"kind": "condSelect"},
+      "kind": "zop",
+      "args":
+      [{"var": 0, "kind": "var"},
+       {"var": 4, "kind": "var"},
+       {"var": 8, "kind": "var"}]}}],
+   "name": "selMixed",
+   "inputs":
+   [0,
+    1,
+    2,
+    {"var": 3, "type": "Point<Jubjub>"},
+    {"var": 4, "type": "Scalar<Secp256k1>"},
+    5,
+    6,
+    {"var": 7, "type": "Point<Jubjub>"},
+    {"var": 8, "type": "Scalar<Secp256k1>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 2, "kind": "var"}},
+    {"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 6, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"kind": "bool"}, "name": "b"},
+    {"shape":
+     {"name": "Mixed",
+      "kind": "struct",
+      "fields":
+      [{"kind": "field"},
+       {"kind": "bool"},
+       {"type": "Point<Jubjub>", "kind": "zkir"},
+       {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+      "fieldNames": ["a", "b", "p", "k"]},
+     "name": "x"},
+    {"shape":
+     {"name": "Mixed",
+      "kind": "struct",
+      "fields":
+      [{"kind": "field"},
+       {"kind": "bool"},
+       {"type": "Point<Jubjub>", "kind": "zkir"},
+       {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+      "fieldNames": ["a", "b", "p", "k"]},
+     "name": "y"}]},
+  {"result":
+   {"name": "Mixed",
+    "kind": "struct",
+    "fields":
+    [{"kind": "field"},
+     {"kind": "bool"},
+     {"type": "Point<Jubjub>", "kind": "zkir"},
+     {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+    "fieldNames": ["a", "b", "p", "k"]},
+   "proof": true,
+   "outputs":
+   [{"value": "0", "kind": "const"},
+    {"value": "0", "kind": "const"},
+    {"type": "Point<Jubjub>",
+     "expr":
+     {"op": {"kind": "fromCoords"},
+      "kind": "zop",
+      "args":
+      [{"value": "0", "kind": "const"}, {"value": "1", "kind": "const"}]}},
+    {"type": "Scalar<Secp256k1>",
+     "expr":
+     {"op": {"type": "Scalar<Secp256k1>", "kind": "fromBytes"},
+      "kind": "zop",
+      "args":
+      [{"op": {"kind": "toBytes"},
+        "kind": "zop",
+        "args": [{"value": "0", "kind": "const"}]}]}}],
+   "name": "defMixed",
+   "inputs": [],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": []},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "setTagged",
+   "inputs": [0, {"var": 1, "type": "Point<Jubjub>"}],
+   "body":
+   [{"outs": [2, 3],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 1, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "1", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals":
+        [{"var": 0, "kind": "var"},
+         {"var": 2, "kind": "var"},
+         {"var": 3, "kind": "var"}],
+        "align": [{"kind": "field"}, {"kind": "field"}, {"kind": "field"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape":
+     {"name": "Tagged",
+      "kind": "struct",
+      "fields": [{"kind": "field"}, {"type": "Point<Jubjub>", "kind": "zkir"}],
+      "fieldNames": ["tag", "p"]},
+     "name": "x"}]},
+  {"result":
+   {"name": "Tagged",
+    "kind": "struct",
+    "fields": [{"kind": "field"}, {"type": "Point<Jubjub>", "kind": "zkir"}],
+    "fieldNames": ["tag", "p"]},
+   "proof": true,
+   "outputs":
+   [{"var": 0, "kind": "var"},
+    {"type": "Point<Jubjub>", "expr": {"var": 1, "kind": "var"}}],
+   "name": "getTagged",
+   "inputs": [],
+   "body":
+   [{"reads":
+     [{"var": 0, "type": "Scalar<BLS12-381>", "enc": [0]},
+      {"var": 1, "type": "Point<Jubjub>", "enc": [2, 3]}],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "1", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result":
+       [{"var": 0, "kind": "var"},
+        {"var": 2, "kind": "var"},
+        {"var": 3, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align": [{"kind": "field"}, {"kind": "field"}, {"kind": "field"}]}],
+     "kind": "ledgerTyped",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": []},
+  {"result": {"type": "Point<Secp256k1>", "kind": "zkir"},
+   "proof": true,
+   "outputs":
+   [{"type": "Point<Secp256k1>",
+     "expr":
+     {"op": {"kind": "condSelect"},
+      "kind": "zop",
+      "args":
+      [{"var": 0, "kind": "var"},
+       {"var": 3, "kind": "var"},
+       {"var": 1, "kind": "var"}]}}],
+   "name": "condWitness",
+   "inputs": [0, {"var": 1, "type": "Point<Secp256k1>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"var": 2,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"kind": "select",
+      "c": {"var": 0, "kind": "var"},
+      "b": {"value": "1", "kind": "const"},
+      "a": {"value": "0", "kind": "const"}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"shape": {"type": "Point<Secp256k1>", "kind": "zkir"},
+     "outs": [{"var": 3, "type": "Point<Secp256k1>", "range": null}],
+     "name": "wPoint",
+     "kind": "witnessTyped",
+     "guard": {"var": 0, "kind": "var"},
+     "args": []}],
+   "args":
+   [{"shape": {"kind": "bool"}, "name": "b"},
+    {"shape": {"type": "Point<Secp256k1>", "kind": "zkir"}, "name": "p"}]},
+  {"result": {"type": "Point<Secp256k1>", "kind": "zkir"},
+   "proof": true,
+   "outputs":
+   [{"type": "Point<Secp256k1>",
+     "expr":
+     {"op": {"kind": "condSelect"},
+      "kind": "zop",
+      "args":
+      [{"var": 0, "kind": "var"},
+       {"var": 4, "kind": "var"},
+       {"var": 1, "kind": "var"}]}}],
+   "name": "condRead",
+   "inputs": [0, {"var": 1, "type": "Point<Secp256k1>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"var": 3,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"kind": "select",
+      "c": {"var": 0, "kind": "var"},
+      "b": {"value": "1", "kind": "const"},
+      "a": {"value": "0", "kind": "const"}}},
+    {"reads": [{"var": 4, "type": "Point<Secp256k1>", "enc": [5, 6, 7, 8, 9]}],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "2", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result":
+       [{"var": 5, "kind": "var"},
+        {"var": 6, "kind": "var"},
+        {"var": 7, "kind": "var"},
+        {"var": 8, "kind": "var"},
+        {"var": 9, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align":
+       [{"length": 24, "kind": "bytes"},
+        {"length": 8, "kind": "bytes"},
+        {"length": 24, "kind": "bytes"},
+        {"length": 8, "kind": "bytes"},
+        {"kind": "field"}]}],
+     "kind": "ledgerTyped",
+     "guard": {"var": 0, "kind": "var"}}],
+   "args":
+   [{"shape": {"kind": "bool"}, "name": "b"},
+    {"shape": {"type": "Point<Secp256k1>", "kind": "zkir"}, "name": "p"}]},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "condWrite",
+   "inputs": [0, {"var": 1, "type": "Point<Secp256k1>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"outs": [3, 4, 5, 6, 7],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 1, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "2", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals":
+        [{"var": 3, "kind": "var"},
+         {"var": 4, "kind": "var"},
+         {"var": 5, "kind": "var"},
+         {"var": 6, "kind": "var"},
+         {"var": 7, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"kind": "field"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"var": 0, "kind": "var"}}],
+   "args":
+   [{"shape": {"kind": "bool"}, "name": "b"},
+    {"shape": {"type": "Point<Secp256k1>", "kind": "zkir"}, "name": "p"}]},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "mapInsert",
+   "inputs":
+   [{"var": 0, "type": "Scalar<Secp256k1>"},
+    {"var": 1, "type": "Point<Curve25519>"}],
+   "body":
+   [{"outs": [2, 3, 4, 5],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 1, "kind": "var"}},
+    {"outs": [6, 7],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "3", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"value":
+       {"vals": [{"var": 6, "kind": "var"}, {"var": 7, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"}, {"length": 8, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals":
+        [{"var": 2, "kind": "var"},
+         {"var": 3, "kind": "var"},
+         {"var": 4, "kind": "var"},
+         {"var": 5, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Scalar<Secp256k1>", "kind": "zkir"}, "name": "k"},
+    {"shape": {"type": "Point<Curve25519>", "kind": "zkir"}, "name": "v"}]},
+  {"result": {"type": "Point<Curve25519>", "kind": "zkir"},
+   "proof": true,
+   "outputs":
+   [{"type": "Point<Curve25519>", "expr": {"var": 3, "kind": "var"}}],
+   "name": "mapLookup",
+   "inputs": [{"var": 0, "type": "Scalar<Secp256k1>"}],
+   "body":
+   [{"outs": [1, 2],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"reads": [{"var": 3, "type": "Point<Curve25519>", "enc": [4, 5, 6, 7]}],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "3", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}],
+         "align":
+         [{"length": 24, "kind": "bytes"}, {"length": 8, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result":
+       [{"var": 4, "kind": "var"},
+        {"var": 5, "kind": "var"},
+        {"var": 6, "kind": "var"},
+        {"var": 7, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align":
+       [{"length": 24, "kind": "bytes"},
+        {"length": 8, "kind": "bytes"},
+        {"length": 24, "kind": "bytes"},
+        {"length": 8, "kind": "bytes"}]}],
+     "kind": "ledgerTyped",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Scalar<Secp256k1>", "kind": "zkir"}, "name": "k"}]},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "setInsert",
+   "inputs": [{"var": 0, "type": "Point<Jubjub>"}],
+   "body":
+   [{"outs": [1, 2],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "4", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"value":
+       {"vals": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}],
+        "align": [{"kind": "field"}, {"kind": "field"}]},
+       "storage": false,
+       "kind": "push"},
+      {"storage": true, "kind": "pushNull"},
+      {"n": 1, "kind": "ins", "cached": false},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"type": "Point<Jubjub>", "kind": "zkir"}, "name": "p"}]},
+  {"result": {"kind": "bool"},
+   "proof": true,
+   "outputs": [{"var": 3, "kind": "var"}],
+   "name": "setMember",
+   "inputs": [{"var": 0, "type": "Point<Jubjub>"}],
+   "body":
+   [{"outs": [1, 2],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"reads": [3],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "4", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"value":
+       {"vals": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}],
+        "align": [{"kind": "field"}, {"kind": "field"}]},
+       "storage": false,
+       "kind": "push"},
+      {"kind": "member"},
+      {"result": [{"var": 3, "kind": "var"}],
+       "kind": "popeq",
+       "cached": true,
+       "align": [{"length": 1, "kind": "bytes"}]}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"type": "Point<Jubjub>", "kind": "zkir"}, "name": "p"}]},
+  {"result": {"length": 4, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args":
+       [{"op": {"kind": "reconstituteField", "bits": 8},
+         "kind": "zop",
+         "args": [{"var": 4, "kind": "var"}, {"var": 3, "kind": "var"}]},
+        {"var": 2, "kind": "var"}]},
+      {"var": 1, "kind": "var"}]}],
+   "name": "sliceMid",
+   "inputs": [0],
+   "body":
+   [{"range": {"n": 64, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"var": 1,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 16,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"var": 2,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 24,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"var": 3,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 32,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"var": 4,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 40,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 8, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"length": 32, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"var": 34, "kind": "var"},
+    {"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args":
+       [{"op": {"kind": "reconstituteField", "bits": 8},
+         "kind": "zop",
+         "args":
+         [{"op": {"kind": "reconstituteField", "bits": 8},
+           "kind": "zop",
+           "args":
+           [{"op": {"kind": "reconstituteField", "bits": 8},
+             "kind": "zop",
+             "args":
+             [{"op": {"kind": "reconstituteField", "bits": 8},
+               "kind": "zop",
+               "args":
+               [{"op": {"kind": "reconstituteField", "bits": 8},
+                 "kind": "zop",
+                 "args":
+                 [{"op": {"kind": "reconstituteField", "bits": 8},
+                   "kind": "zop",
+                   "args":
+                   [{"op": {"kind": "reconstituteField", "bits": 8},
+                     "kind": "zop",
+                     "args":
+                     [{"op": {"kind": "reconstituteField", "bits": 8},
+                       "kind": "zop",
+                       "args":
+                       [{"op": {"kind": "reconstituteField", "bits": 8},
+                         "kind": "zop",
+                         "args":
+                         [{"op": {"kind": "reconstituteField", "bits": 8},
+                           "kind": "zop",
+                           "args":
+                           [{"op": {"kind": "reconstituteField", "bits": 8},
+                             "kind": "zop",
+                             "args":
+                             [{"op": {"kind": "reconstituteField", "bits": 8},
+                               "kind": "zop",
+                               "args":
+                               [{"op": {"kind": "reconstituteField", "bits": 8},
+                                 "kind": "zop",
+                                 "args":
+                                 [{"op":
+                                   {"kind": "reconstituteField", "bits": 8},
+                                   "kind": "zop",
+                                   "args":
+                                   [{"op":
+                                     {"kind": "reconstituteField", "bits": 8},
+                                     "kind": "zop",
+                                     "args":
+                                     [{"op":
+                                       {"kind": "reconstituteField", "bits": 8},
+                                       "kind": "zop",
+                                       "args":
+                                       [{"op":
+                                         {"kind": "reconstituteField",
+                                          "bits": 8},
+                                         "kind": "zop",
+                                         "args":
+                                         [{"op":
+                                           {"kind": "reconstituteField",
+                                            "bits": 8},
+                                           "kind": "zop",
+                                           "args":
+                                           [{"op":
+                                             {"kind": "reconstituteField",
+                                              "bits": 8},
+                                             "kind": "zop",
+                                             "args":
+                                             [{"op":
+                                               {"kind": "reconstituteField",
+                                                "bits": 8},
+                                               "kind": "zop",
+                                               "args":
+                                               [{"op":
+                                                 {"kind": "reconstituteField",
+                                                  "bits": 8},
+                                                 "kind": "zop",
+                                                 "args":
+                                                 [{"op":
+                                                   {"kind": "reconstituteField",
+                                                    "bits": 8},
+                                                   "kind": "zop",
+                                                   "args":
+                                                   [{"op":
+                                                     {"kind":
+                                                      "reconstituteField",
+                                                      "bits": 8},
+                                                     "kind": "zop",
+                                                     "args":
+                                                     [{"op":
+                                                       {"kind":
+                                                        "reconstituteField",
+                                                        "bits": 8},
+                                                       "kind": "zop",
+                                                       "args":
+                                                       [{"op":
+                                                         {"kind":
+                                                          "reconstituteField",
+                                                          "bits": 8},
+                                                         "kind": "zop",
+                                                         "args":
+                                                         [{"op":
+                                                           {"kind":
+                                                            "reconstituteField",
+                                                            "bits": 8},
+                                                           "kind": "zop",
+                                                           "args":
+                                                           [{"op":
+                                                             {"kind":
+                                                              "reconstituteField",
+                                                              "bits": 8},
+                                                             "kind": "zop",
+                                                             "args":
+                                                             [{"op":
+                                                               {"kind":
+                                                                "reconstituteField",
+                                                                "bits": 8},
+                                                               "kind": "zop",
+                                                               "args":
+                                                               [{"var": 33,
+                                                                 "kind": "var"},
+                                                                {"var": 32,
+                                                                 "kind":
+                                                                 "var"}]},
+                                                              {"var": 31,
+                                                               "kind": "var"}]},
+                                                            {"var": 30,
+                                                             "kind": "var"}]},
+                                                          {"var": 29,
+                                                           "kind": "var"}]},
+                                                        {"var": 28,
+                                                         "kind": "var"}]},
+                                                      {"var": 27,
+                                                       "kind": "var"}]},
+                                                    {"var": 26,
+                                                     "kind": "var"}]},
+                                                  {"var": 25, "kind": "var"}]},
+                                                {"var": 24, "kind": "var"}]},
+                                              {"var": 23, "kind": "var"}]},
+                                            {"var": 22, "kind": "var"}]},
+                                          {"var": 21, "kind": "var"}]},
+                                        {"var": 20, "kind": "var"}]},
+                                      {"var": 19, "kind": "var"}]},
+                                    {"var": 18, "kind": "var"}]},
+                                  {"var": 17, "kind": "var"}]},
+                                {"var": 16, "kind": "var"}]},
+                              {"var": 15, "kind": "var"}]},
+                            {"var": 14, "kind": "var"}]},
+                          {"var": 13, "kind": "var"}]},
+                        {"var": 12, "kind": "var"}]},
+                      {"var": 11, "kind": "var"}]},
+                    {"var": 10, "kind": "var"}]},
+                  {"var": 9, "kind": "var"}]},
+                {"var": 8, "kind": "var"}]},
+              {"var": 7, "kind": "var"}]},
+            {"var": 6, "kind": "var"}]},
+          {"var": 5, "kind": "var"}]},
+        {"var": 4, "kind": "var"}]},
+      {"var": 3, "kind": "var"}]}],
+   "name": "sliceAcross",
+   "inputs": [0, 1, 2],
+   "body":
+   [{"range": {"n": 16, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 2, "kind": "var"}},
+    {"var": 3,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 128,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 4,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 136,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 5,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 144,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 6,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 152,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 7,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 160,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 8,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 168,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 9,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 176,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 10,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 184,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 11,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 192,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 12,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 200,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 13,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 208,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 14,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 216,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 15,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 224,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 16,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 232,
+       "a": {"var": 2, "kind": "var"}}}},
+    {"var": 17,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 240,
+      "a": {"var": 2, "kind": "var"}}},
+    {"var": 18,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 0,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 19,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 20,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 16,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 21,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 24,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 22,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 32,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 23,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 40,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 24,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 48,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 25,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 56,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 26,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 64,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 27,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 72,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 28,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 80,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 29,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 88,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 30,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 96,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 31,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 104,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 32,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 112,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 33,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 120,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 34,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 128,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 64, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"length": 20, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args":
+       [{"op": {"kind": "reconstituteField", "bits": 8},
+         "kind": "zop",
+         "args":
+         [{"op": {"kind": "reconstituteField", "bits": 8},
+           "kind": "zop",
+           "args":
+           [{"op": {"kind": "reconstituteField", "bits": 8},
+             "kind": "zop",
+             "args":
+             [{"op": {"kind": "reconstituteField", "bits": 8},
+               "kind": "zop",
+               "args":
+               [{"op": {"kind": "reconstituteField", "bits": 8},
+                 "kind": "zop",
+                 "args":
+                 [{"op": {"kind": "reconstituteField", "bits": 8},
+                   "kind": "zop",
+                   "args":
+                   [{"op": {"kind": "reconstituteField", "bits": 8},
+                     "kind": "zop",
+                     "args":
+                     [{"op": {"kind": "reconstituteField", "bits": 8},
+                       "kind": "zop",
+                       "args":
+                       [{"op": {"kind": "reconstituteField", "bits": 8},
+                         "kind": "zop",
+                         "args":
+                         [{"op": {"kind": "reconstituteField", "bits": 8},
+                           "kind": "zop",
+                           "args":
+                           [{"op": {"kind": "reconstituteField", "bits": 8},
+                             "kind": "zop",
+                             "args":
+                             [{"op": {"kind": "reconstituteField", "bits": 8},
+                               "kind": "zop",
+                               "args":
+                               [{"op": {"kind": "reconstituteField", "bits": 8},
+                                 "kind": "zop",
+                                 "args":
+                                 [{"op":
+                                   {"kind": "reconstituteField", "bits": 8},
+                                   "kind": "zop",
+                                   "args":
+                                   [{"op":
+                                     {"kind": "reconstituteField", "bits": 8},
+                                     "kind": "zop",
+                                     "args":
+                                     [{"op":
+                                       {"kind": "reconstituteField", "bits": 8},
+                                       "kind": "zop",
+                                       "args":
+                                       [{"op":
+                                         {"kind": "reconstituteField",
+                                          "bits": 8},
+                                         "kind": "zop",
+                                         "args":
+                                         [{"var": 21, "kind": "var"},
+                                          {"var": 20, "kind": "var"}]},
+                                        {"var": 19, "kind": "var"}]},
+                                      {"var": 18, "kind": "var"}]},
+                                    {"var": 17, "kind": "var"}]},
+                                  {"var": 16, "kind": "var"}]},
+                                {"var": 15, "kind": "var"}]},
+                              {"var": 14, "kind": "var"}]},
+                            {"var": 13, "kind": "var"}]},
+                          {"var": 12, "kind": "var"}]},
+                        {"var": 11, "kind": "var"}]},
+                      {"var": 10, "kind": "var"}]},
+                    {"var": 9, "kind": "var"}]},
+                  {"var": 8, "kind": "var"}]},
+                {"var": 7, "kind": "var"}]},
+              {"var": 6, "kind": "var"}]},
+            {"var": 5, "kind": "var"}]},
+          {"var": 4, "kind": "var"}]},
+        {"var": 3, "kind": "var"}]},
+      {"var": 2, "kind": "var"}]}],
+   "name": "sliceTail",
+   "inputs": [0, 1],
+   "body":
+   [{"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"var": 2,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 96,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 3,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 104,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 4,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 112,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 5,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 120,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 6,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 128,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 7,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 136,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 8,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 144,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 9,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 152,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 10,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 160,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 11,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 168,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 12,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 176,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 13,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 184,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 14,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 192,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 15,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 200,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 16,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 208,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 17,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 216,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 18,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 224,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 19,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 232,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 20,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 240,
+      "a": {"var": 1, "kind": "var"}}},
+    {"var": 21,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 0,
+      "a": {"var": 0, "kind": "var"}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 32, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"max": "255", "kind": "uint"},
+   "proof": true,
+   "outputs":
+   [{"quot": false,
+     "kind": "divmod",
+     "bits": 8,
+     "a":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 24,
+      "a": {"var": 0, "kind": "var"}}}],
+   "name": "index3",
+   "inputs": [0],
+   "body":
+   [{"range": {"n": 64, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 8, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"max": "255", "kind": "uint"},
+   "proof": true,
+   "outputs":
+   [{"quot": false,
+     "kind": "divmod",
+     "bits": 8,
+     "a":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 32,
+      "a": {"var": 0, "kind": "var"}}}],
+   "name": "index35",
+   "inputs": [0, 1],
+   "body":
+   [{"range": {"n": 72, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 40, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"length": 8, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args":
+       [{"op": {"kind": "reconstituteField", "bits": 8},
+         "kind": "zop",
+         "args":
+         [{"op": {"kind": "reconstituteField", "bits": 8},
+           "kind": "zop",
+           "args":
+           [{"op": {"kind": "reconstituteField", "bits": 8},
+             "kind": "zop",
+             "args":
+             [{"op": {"kind": "reconstituteField", "bits": 8},
+               "kind": "zop",
+               "args":
+               [{"op": {"kind": "reconstituteField", "bits": 8},
+                 "kind": "zop",
+                 "args":
+                 [{"var": 9, "kind": "var"}, {"var": 8, "kind": "var"}]},
+                {"var": 7, "kind": "var"}]},
+              {"var": 6, "kind": "var"}]},
+            {"var": 5, "kind": "var"}]},
+          {"var": 4, "kind": "var"}]},
+        {"var": 3, "kind": "var"}]},
+      {"var": 2, "kind": "var"}]}],
+   "name": "concat",
+   "inputs": [0, 1],
+   "body":
+   [{"range": {"n": 32, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 32, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"var": 2,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a": {"var": 0, "kind": "var"}}},
+    {"var": 3,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"var": 4,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 0, "kind": "var"}}}}},
+    {"var": 5,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 0, "kind": "var"}}}}},
+    {"var": 6,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a": {"var": 1, "kind": "var"}}},
+    {"var": 7,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 8,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 1, "kind": "var"}}}}},
+    {"var": 9,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 1, "kind": "var"}}}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"length": 4, "kind": "bytes"}, "name": "x"},
+    {"shape": {"length": 4, "kind": "bytes"}, "name": "y"}]},
+  {"result": {"length": 40, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args":
+       [{"op": {"kind": "reconstituteField", "bits": 8},
+         "kind": "zop",
+         "args":
+         [{"op": {"kind": "reconstituteField", "bits": 8},
+           "kind": "zop",
+           "args":
+           [{"op": {"kind": "reconstituteField", "bits": 8},
+             "kind": "zop",
+             "args":
+             [{"op": {"kind": "reconstituteField", "bits": 8},
+               "kind": "zop",
+               "args":
+               [{"op": {"kind": "reconstituteField", "bits": 8},
+                 "kind": "zop",
+                 "args":
+                 [{"op": {"kind": "reconstituteField", "bits": 8},
+                   "kind": "zop",
+                   "args":
+                   [{"var": 41, "kind": "var"}, {"var": 40, "kind": "var"}]},
+                  {"var": 39, "kind": "var"}]},
+                {"var": 38, "kind": "var"}]},
+              {"var": 37, "kind": "var"}]},
+            {"var": 36, "kind": "var"}]},
+          {"var": 35, "kind": "var"}]},
+        {"var": 34, "kind": "var"}]},
+      {"var": 33, "kind": "var"}]},
+    {"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args":
+       [{"op": {"kind": "reconstituteField", "bits": 8},
+         "kind": "zop",
+         "args":
+         [{"op": {"kind": "reconstituteField", "bits": 8},
+           "kind": "zop",
+           "args":
+           [{"op": {"kind": "reconstituteField", "bits": 8},
+             "kind": "zop",
+             "args":
+             [{"op": {"kind": "reconstituteField", "bits": 8},
+               "kind": "zop",
+               "args":
+               [{"op": {"kind": "reconstituteField", "bits": 8},
+                 "kind": "zop",
+                 "args":
+                 [{"op": {"kind": "reconstituteField", "bits": 8},
+                   "kind": "zop",
+                   "args":
+                   [{"op": {"kind": "reconstituteField", "bits": 8},
+                     "kind": "zop",
+                     "args":
+                     [{"op": {"kind": "reconstituteField", "bits": 8},
+                       "kind": "zop",
+                       "args":
+                       [{"op": {"kind": "reconstituteField", "bits": 8},
+                         "kind": "zop",
+                         "args":
+                         [{"op": {"kind": "reconstituteField", "bits": 8},
+                           "kind": "zop",
+                           "args":
+                           [{"op": {"kind": "reconstituteField", "bits": 8},
+                             "kind": "zop",
+                             "args":
+                             [{"op": {"kind": "reconstituteField", "bits": 8},
+                               "kind": "zop",
+                               "args":
+                               [{"op": {"kind": "reconstituteField", "bits": 8},
+                                 "kind": "zop",
+                                 "args":
+                                 [{"op":
+                                   {"kind": "reconstituteField", "bits": 8},
+                                   "kind": "zop",
+                                   "args":
+                                   [{"op":
+                                     {"kind": "reconstituteField", "bits": 8},
+                                     "kind": "zop",
+                                     "args":
+                                     [{"op":
+                                       {"kind": "reconstituteField", "bits": 8},
+                                       "kind": "zop",
+                                       "args":
+                                       [{"op":
+                                         {"kind": "reconstituteField",
+                                          "bits": 8},
+                                         "kind": "zop",
+                                         "args":
+                                         [{"op":
+                                           {"kind": "reconstituteField",
+                                            "bits": 8},
+                                           "kind": "zop",
+                                           "args":
+                                           [{"op":
+                                             {"kind": "reconstituteField",
+                                              "bits": 8},
+                                             "kind": "zop",
+                                             "args":
+                                             [{"op":
+                                               {"kind": "reconstituteField",
+                                                "bits": 8},
+                                               "kind": "zop",
+                                               "args":
+                                               [{"op":
+                                                 {"kind": "reconstituteField",
+                                                  "bits": 8},
+                                                 "kind": "zop",
+                                                 "args":
+                                                 [{"op":
+                                                   {"kind": "reconstituteField",
+                                                    "bits": 8},
+                                                   "kind": "zop",
+                                                   "args":
+                                                   [{"op":
+                                                     {"kind":
+                                                      "reconstituteField",
+                                                      "bits": 8},
+                                                     "kind": "zop",
+                                                     "args":
+                                                     [{"op":
+                                                       {"kind":
+                                                        "reconstituteField",
+                                                        "bits": 8},
+                                                       "kind": "zop",
+                                                       "args":
+                                                       [{"op":
+                                                         {"kind":
+                                                          "reconstituteField",
+                                                          "bits": 8},
+                                                         "kind": "zop",
+                                                         "args":
+                                                         [{"op":
+                                                           {"kind":
+                                                            "reconstituteField",
+                                                            "bits": 8},
+                                                           "kind": "zop",
+                                                           "args":
+                                                           [{"op":
+                                                             {"kind":
+                                                              "reconstituteField",
+                                                              "bits": 8},
+                                                             "kind": "zop",
+                                                             "args":
+                                                             [{"op":
+                                                               {"kind":
+                                                                "reconstituteField",
+                                                                "bits": 8},
+                                                               "kind": "zop",
+                                                               "args":
+                                                               [{"var": 32,
+                                                                 "kind": "var"},
+                                                                {"var": 31,
+                                                                 "kind":
+                                                                 "var"}]},
+                                                              {"var": 30,
+                                                               "kind": "var"}]},
+                                                            {"var": 29,
+                                                             "kind": "var"}]},
+                                                          {"var": 28,
+                                                           "kind": "var"}]},
+                                                        {"var": 27,
+                                                         "kind": "var"}]},
+                                                      {"var": 26,
+                                                       "kind": "var"}]},
+                                                    {"var": 25,
+                                                     "kind": "var"}]},
+                                                  {"var": 24, "kind": "var"}]},
+                                                {"var": 23, "kind": "var"}]},
+                                              {"var": 22, "kind": "var"}]},
+                                            {"var": 21, "kind": "var"}]},
+                                          {"var": 20, "kind": "var"}]},
+                                        {"var": 19, "kind": "var"}]},
+                                      {"var": 18, "kind": "var"}]},
+                                    {"var": 17, "kind": "var"}]},
+                                  {"var": 16, "kind": "var"}]},
+                                {"var": 15, "kind": "var"}]},
+                              {"var": 14, "kind": "var"}]},
+                            {"var": 13, "kind": "var"}]},
+                          {"var": 12, "kind": "var"}]},
+                        {"var": 11, "kind": "var"}]},
+                      {"var": 10, "kind": "var"}]},
+                    {"var": 9, "kind": "var"}]},
+                  {"var": 8, "kind": "var"}]},
+                {"var": 7, "kind": "var"}]},
+              {"var": 6, "kind": "var"}]},
+            {"var": 5, "kind": "var"}]},
+          {"var": 4, "kind": "var"}]},
+        {"var": 3, "kind": "var"}]},
+      {"var": 2, "kind": "var"}]}],
+   "name": "concat40",
+   "inputs": [0, 1],
+   "body":
+   [{"range": {"n": 160, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 160, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"var": 2,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a": {"var": 0, "kind": "var"}}},
+    {"var": 3,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"var": 4,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 0, "kind": "var"}}}}},
+    {"var": 5,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a": {"var": 0, "kind": "var"}}}}}},
+    {"var": 6,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a": {"var": 0, "kind": "var"}}}}}}},
+    {"var": 7,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a": {"var": 0, "kind": "var"}}}}}}}},
+    {"var": 8,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a": {"var": 0, "kind": "var"}}}}}}}}},
+    {"var": 9,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a": {"var": 0, "kind": "var"}}}}}}}}}},
+    {"var": 10,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a": {"var": 0, "kind": "var"}}}}}}}}}}},
+    {"var": 11,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a": {"var": 0, "kind": "var"}}}}}}}}}}}},
+    {"var": 12,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a": {"var": 0, "kind": "var"}}}}}}}}}}}}},
+    {"var": 13,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}},
+    {"var": 14,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}}},
+    {"var": 15,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}}}},
+    {"var": 16,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}}}}},
+    {"var": 17,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}}}}}},
+    {"var": 18,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}}}}}}},
+    {"var": 19,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}}}}}}}},
+    {"var": 20,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}}}}}}}}},
+    {"var": 21,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a": {"var": 0, "kind": "var"}}}}}}}}}}}}}}}}}}}}},
+    {"var": 22,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a": {"var": 1, "kind": "var"}}},
+    {"var": 23,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 24,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 1, "kind": "var"}}}}},
+    {"var": 25,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a": {"var": 1, "kind": "var"}}}}}},
+    {"var": 26,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a": {"var": 1, "kind": "var"}}}}}}},
+    {"var": 27,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a": {"var": 1, "kind": "var"}}}}}}}},
+    {"var": 28,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a": {"var": 1, "kind": "var"}}}}}}}}},
+    {"var": 29,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a": {"var": 1, "kind": "var"}}}}}}}}}},
+    {"var": 30,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a": {"var": 1, "kind": "var"}}}}}}}}}}},
+    {"var": 31,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a": {"var": 1, "kind": "var"}}}}}}}}}}}},
+    {"var": 32,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a": {"var": 1, "kind": "var"}}}}}}}}}}}}},
+    {"var": 33,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}},
+    {"var": 34,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}},
+    {"var": 35,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}},
+    {"var": 36,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}},
+    {"var": 37,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}},
+    {"var": 38,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}},
+    {"var": 39,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}},
+    {"var": 40,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}},
+    {"var": 41,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"length": 20, "kind": "bytes"}, "name": "x"},
+    {"shape": {"length": 20, "kind": "bytes"}, "name": "y"}]},
+  {"result": {"length": 3, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args": [{"value": "7", "kind": "const"}, {"var": 1, "kind": "var"}]},
+      {"var": 2, "kind": "var"}]}],
+   "name": "build",
+   "inputs": [0, 1],
+   "body":
+   [{"range": {"n": 32, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"var": 2,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 0,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"length": 4, "kind": "bytes"}, "name": "x"},
+    {"shape": {"max": "255", "kind": "uint"}, "name": "u"}]},
+  {"result":
+   {"length": 4, "kind": "vector", "elem": {"max": "255", "kind": "uint"}},
+   "proof": true,
+   "outputs":
+   [{"var": 1, "kind": "var"},
+    {"var": 2, "kind": "var"},
+    {"var": 3, "kind": "var"},
+    {"var": 4, "kind": "var"}],
+   "name": "toVec",
+   "inputs": [0],
+   "body":
+   [{"range": {"n": 32, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"var": 1,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a": {"var": 0, "kind": "var"}}},
+    {"var": 2,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"var": 3,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 0, "kind": "var"}}}}},
+    {"var": 4,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 0, "kind": "var"}}}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 4, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"length": 4, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args":
+       [{"op": {"kind": "reconstituteField", "bits": 8},
+         "kind": "zop",
+         "args": [{"var": 3, "kind": "var"}, {"var": 2, "kind": "var"}]},
+        {"var": 1, "kind": "var"}]},
+      {"var": 0, "kind": "var"}]}],
+   "name": "fromVec",
+   "inputs": [0, 1, 2, 3],
+   "body":
+   [{"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 2, "kind": "var"}},
+    {"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 3, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape":
+     {"length": 4, "kind": "vector", "elem": {"max": "255", "kind": "uint"}},
+     "name": "x"}]},
+  {"result": {"length": 4, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 8},
+     "kind": "zop",
+     "args":
+     [{"op": {"kind": "reconstituteField", "bits": 8},
+       "kind": "zop",
+       "args":
+       [{"op": {"kind": "reconstituteField", "bits": 8},
+         "kind": "zop",
+         "args": [{"var": 4, "kind": "var"}, {"var": 3, "kind": "var"}]},
+        {"var": 2, "kind": "var"}]},
+      {"var": 1, "kind": "var"}]}],
+   "name": "reverse4",
+   "inputs": [0],
+   "body":
+   [{"range": {"n": 32, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"var": 1,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 24,
+      "a": {"var": 0, "kind": "var"}}},
+    {"var": 2,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 16,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"var": 3,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"var": 4,
+     "kind": "bind",
+     "hint": "t",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 0,
+       "a": {"var": 0, "kind": "var"}}}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 4, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"kind": "bool"},
+   "proof": true,
+   "outputs":
+   [{"kind": "select",
+     "c":
+     {"kind": "eq",
+      "b": {"var": 2, "kind": "var"},
+      "a": {"var": 0, "kind": "var"}},
+     "b": {"value": "0", "kind": "const"},
+     "a":
+     {"kind": "eq",
+      "b": {"var": 3, "kind": "var"},
+      "a": {"var": 1, "kind": "var"}}}],
+   "name": "eqBytes",
+   "inputs": [0, 1, 2, 3],
+   "body":
+   [{"range": {"n": 16, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"range": {"n": 16, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 2, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 3, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"length": 33, "kind": "bytes"}, "name": "x"},
+    {"shape": {"length": 33, "kind": "bytes"}, "name": "y"}]},
+  {"result": {"kind": "field"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 248},
+     "kind": "zop",
+     "args": [{"var": 0, "kind": "var"}, {"var": 1, "kind": "var"}]}],
+   "name": "bytesToField",
+   "inputs": [0, 1],
+   "body":
+   [{"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 32, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"kind": "field"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "reconstituteField", "bits": 248},
+     "kind": "zop",
+     "args": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}]}],
+   "name": "bytes64ToField",
+   "inputs": [0, 1, 2],
+   "body":
+   [{"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 2, "kind": "var"}},
+    {"range": {"kind": "zero"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 64, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"length": 32, "kind": "bytes"},
+   "proof": true,
+   "outputs":
+   [{"quot": true,
+     "kind": "divmod",
+     "bits": 248,
+     "a": {"var": 0, "kind": "var"}},
+    {"quot": false,
+     "kind": "divmod",
+     "bits": 248,
+     "a": {"var": 0, "kind": "var"}}],
+   "name": "fieldToBytes",
+   "inputs": [0],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"kind": "field"}, "name": "x"}]},
+  {"result": {"type": "Scalar<Jubjub>", "kind": "zkir"},
+   "proof": true,
+   "outputs":
+   [{"type": "Scalar<Jubjub>",
+     "expr":
+     {"op": {"kind": "jubjubScalarFromNative"},
+      "kind": "zop",
+      "args": [{"var": 0, "kind": "var"}]}}],
+   "name": "fieldToJubjubScalar",
+   "inputs": [0],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"kind": "field"}, "name": "x"}]},
+  {"result": {"kind": "field"},
+   "proof": true,
+   "outputs": [{"var": 1, "kind": "var"}],
+   "name": "jubjubScalarToField",
+   "inputs": [{"var": 0, "type": "Scalar<Jubjub>"}],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"outs": [1],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}}],
+   "args":
+   [{"shape": {"type": "Scalar<Jubjub>", "kind": "zkir"}, "name": "x"}]},
+  {"result": {"type": "Bytes<40>", "kind": "zkir"},
+   "proof": true,
+   "outputs":
+   [{"type": "Bytes<40>",
+     "expr":
+     {"op": {"length": 40, "kind": "bytesFromNatives"},
+      "kind": "zop",
+      "args": [{"var": 1, "kind": "var"}, {"var": 0, "kind": "var"}]}}],
+   "name": "packBytes",
+   "inputs": [0, 1],
+   "body":
+   [{"range": {"n": 72, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 40, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"length": 40, "kind": "bytes"},
+   "proof": true,
+   "outputs": [{"var": 2, "kind": "var"}, {"var": 1, "kind": "var"}],
+   "name": "unpackBytes",
+   "inputs": [{"var": 0, "type": "Bytes<40>"}],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"outs": [1, 2],
+     "op": "bytesIntoNatives",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}}],
+   "args": [{"shape": {"type": "Bytes<40>", "kind": "zkir"}, "name": "x"}]},
+  {"result":
+   {"kind": "tuple",
+    "elems":
+    [{"type": "Bytes<4>", "kind": "zkir"},
+     {"type": "Bytes<4>", "kind": "zkir"}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Bytes<4>",
+     "expr":
+     {"op": {"kind": "reverse"},
+      "kind": "zop",
+      "args":
+      [{"op": {"start": 2, "length": 4, "kind": "slice"},
+        "kind": "zop",
+        "args": [{"var": 0, "kind": "var"}]}]}},
+    {"type": "Bytes<4>",
+     "expr":
+     {"op": {"kind": "reverseBytes"},
+      "kind": "zop",
+      "args":
+      [{"op": {"start": 0, "length": 4, "kind": "slice"},
+        "kind": "zop",
+        "args": [{"var": 0, "kind": "var"}]}]}}],
+   "name": "sliceReverse",
+   "inputs": [{"var": 0, "type": "Bytes<8>"}],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"type": "Bytes<8>", "kind": "zkir"}, "name": "x"}]},
+  {"result": {"type": "Bytes<10>", "kind": "zkir"},
+   "proof": true,
+   "outputs":
+   [{"type": "Bytes<10>",
+     "expr":
+     {"op": {"kind": "concat"},
+      "kind": "zop",
+      "args":
+      [{"op": {"kind": "concat"},
+        "kind": "zop",
+        "args": [{"var": 0, "kind": "var"}, {"var": 1, "kind": "var"}]},
+       {"op": {"kind": "concat"},
+        "kind": "zop",
+        "args":
+        [{"op": {"kind": "nth", "index": 0},
+          "kind": "zop",
+          "args": [{"var": 0, "kind": "var"}]},
+         {"op": {"kind": "nth", "index": 3},
+          "kind": "zop",
+          "args": [{"var": 1, "kind": "var"}]}]}]}}],
+   "name": "nthConcat",
+   "inputs": [{"var": 0, "type": "Bytes<4>"}, {"var": 1, "type": "Bytes<4>"}],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Bytes<4>", "kind": "zkir"}, "name": "x"},
+    {"shape": {"type": "Bytes<4>", "kind": "zkir"}, "name": "y"}]},
+  {"result":
+   {"kind": "tuple",
+    "elems":
+    [{"type": "Byte", "kind": "zkir"}, {"max": "255", "kind": "uint"}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Byte",
+     "expr":
+     {"op": {"kind": "copy"},
+      "kind": "zop",
+      "args": [{"var": 1, "kind": "var"}]}},
+    {"var": 2, "kind": "var"}],
+   "name": "byteOf",
+   "inputs": [{"var": 0, "type": "Bytes<4>"}],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"var": 1,
+     "kind": "bindVal",
+     "hint": "b",
+     "expr":
+     {"op": {"kind": "nth", "index": 1},
+      "kind": "zop",
+      "args": [{"var": 0, "kind": "var"}]}},
+    {"outs": [2],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 1, "kind": "var"}}],
+   "args": [{"shape": {"type": "Bytes<4>", "kind": "zkir"}, "name": "x"}]},
+  {"result":
+   {"kind": "tuple",
+    "elems": [{"type": "Bool", "kind": "zkir"}, {"kind": "bool"}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Bool", "expr": {"var": 3, "kind": "var"}},
+    {"var": 4, "kind": "var"}],
+   "name": "bits",
+   "inputs": [{"var": 0, "type": "Bool"}, {"var": 1, "type": "Bool"}, 2],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 2, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"var": 3,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr":
+     {"op": {"kind": "neg"},
+      "kind": "zop",
+      "args":
+      [{"op": {"kind": "boolOr"},
+        "kind": "zop",
+        "args":
+        [{"op": {"kind": "boolAnd"},
+          "kind": "zop",
+          "args": [{"var": 0, "kind": "var"}, {"var": 1, "kind": "var"}]},
+         {"op": {"kind": "boolXor"},
+          "kind": "zop",
+          "args":
+          [{"var": 0, "kind": "var"},
+           {"op": {"kind": "condSelect"},
+            "kind": "zop",
+            "args":
+            [{"var": 2, "kind": "var"},
+             {"op": {"type": "Bool", "kind": "loadConstant", "encoding": ["1"]},
+              "kind": "zop",
+              "args": []},
+             {"op": {"type": "Bool", "kind": "loadConstant", "encoding": ["0"]},
+              "kind": "zop",
+              "args": []}]}]}]}]}},
+    {"outs": [4],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 3, "kind": "var"}}],
+   "args":
+   [{"shape": {"type": "Bool", "kind": "zkir"}, "name": "a"},
+    {"shape": {"type": "Bool", "kind": "zkir"}, "name": "b"},
+    {"shape": {"kind": "bool"}, "name": "d"}]},
+  {"result":
+   {"kind": "tuple",
+    "elems": [{"type": "Bytes<32>", "kind": "zkir"}, {"kind": "field"}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Bytes<32>",
+     "expr":
+     {"op": {"kind": "bytes32FromLowHigh"},
+      "kind": "zop",
+      "args": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}]}},
+    {"var": 1, "kind": "var"}],
+   "name": "lowHigh",
+   "inputs": [{"var": 0, "type": "Bytes<32>"}],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"outs": [1, 2],
+     "op": "bytes32IntoLowHigh",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}}],
+   "args": [{"shape": {"type": "Bytes<32>", "kind": "zkir"}, "name": "x"}]},
+  {"result":
+   {"kind": "tuple",
+    "elems":
+    [{"type": "Scalar<Secp256k1>", "kind": "zkir"},
+     {"kind": "tuple",
+      "elems":
+      [{"type": "Bytes<32>", "kind": "zkir"},
+       {"type": "Base<Secp256k1>", "kind": "zkir"}]}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Scalar<Secp256k1>",
+     "expr":
+     {"op": {"type": "Scalar<Secp256k1>", "kind": "fromBytes32"},
+      "kind": "zop",
+      "args":
+      [{"op": {"kind": "intoBytes32"},
+        "kind": "zop",
+        "args": [{"var": 0, "kind": "var"}]}]}},
+    {"type": "Bytes<32>",
+     "expr":
+     {"op": {"kind": "intoBytes32"},
+      "kind": "zop",
+      "args": [{"var": 1, "kind": "var"}]}},
+    {"type": "Base<Secp256k1>",
+     "expr":
+     {"op": {"type": "Base<Secp256k1>", "kind": "fromBytes"},
+      "kind": "zop",
+      "args": [{"var": 2, "kind": "var"}]}}],
+   "name": "scalarBytes",
+   "inputs":
+   [{"var": 0, "type": "Scalar<Secp256k1>"},
+    1,
+    {"var": 2, "type": "Bytes<16>"}],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Scalar<Secp256k1>", "kind": "zkir"}, "name": "x"},
+    {"shape": {"kind": "field"}, "name": "f"},
+    {"shape": {"type": "Bytes<16>", "kind": "zkir"}, "name": "y"}]},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "same",
+   "inputs":
+   [{"var": 0, "type": "Point<Secp256k1>"},
+    {"var": 1, "type": "Point<Secp256k1>"},
+    {"var": 2, "type": "Bytes<4>"},
+    {"var": 3, "type": "Bytes<4>"},
+    4],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 4, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"kind": "constrainEq",
+     "b": {"var": 3, "kind": "var"},
+     "a": {"var": 2, "kind": "var"}},
+    {"kind": "constrainEq",
+     "b": {"var": 1, "kind": "var"},
+     "a":
+     {"op": {"kind": "condSelect"},
+      "kind": "zop",
+      "args":
+      [{"var": 4, "kind": "var"},
+       {"var": 0, "kind": "var"},
+       {"var": 1, "kind": "var"}]}}],
+   "args":
+   [{"shape": {"type": "Point<Secp256k1>", "kind": "zkir"}, "name": "a"},
+    {"shape": {"type": "Point<Secp256k1>", "kind": "zkir"}, "name": "b"},
+    {"shape": {"type": "Bytes<4>", "kind": "zkir"}, "name": "x"},
+    {"shape": {"type": "Bytes<4>", "kind": "zkir"}, "name": "y"},
+    {"shape": {"kind": "bool"}, "name": "on"}]},
+  {"result":
+   {"kind": "tuple",
+    "elems":
+    [{"type": "Bool", "kind": "zkir"},
+     {"kind": "tuple",
+      "elems":
+      [{"type": "Byte", "kind": "zkir"},
+       {"type": "Bytes<5>", "kind": "zkir"}]}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Bool",
+     "expr":
+     {"op": {"type": "Bool", "kind": "loadConstant", "encoding": ["0"]},
+      "kind": "zop",
+      "args": []}},
+    {"type": "Byte",
+     "expr":
+     {"op": {"type": "Byte", "kind": "loadConstant", "encoding": ["0"]},
+      "kind": "zop",
+      "args": []}},
+    {"type": "Bytes<5>",
+     "expr":
+     {"op": {"type": "Bytes<5>", "kind": "loadConstant", "encoding": ["0"]},
+      "kind": "zop",
+      "args": []}}],
+   "name": "defaults",
+   "inputs": [],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": []},
+  {"result":
+   {"kind": "tuple",
+    "elems":
+    [{"type": "Bool", "kind": "zkir"},
+     {"kind": "tuple",
+      "elems":
+      [{"type": "Byte", "kind": "zkir"},
+       {"kind": "tuple",
+        "elems":
+        [{"kind": "bool"},
+         {"kind": "tuple", "elems": [{"kind": "bool"}, {"kind": "bool"}]}]}]}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Bool",
+     "expr":
+     {"op": {"kind": "condSelect"},
+      "kind": "zop",
+      "args":
+      [{"var": 0, "kind": "var"},
+       {"var": 1, "kind": "var"},
+       {"var": 2, "kind": "var"}]}},
+    {"type": "Byte",
+     "expr":
+     {"op": {"kind": "condSelect"},
+      "kind": "zop",
+      "args":
+      [{"var": 0, "kind": "var"},
+       {"var": 3, "kind": "var"},
+       {"var": 4, "kind": "var"}]}},
+    {"op": {"kind": "testEq"},
+     "kind": "zop",
+     "args": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}]},
+    {"op": {"kind": "testEq"},
+     "kind": "zop",
+     "args": [{"var": 3, "kind": "var"}, {"var": 4, "kind": "var"}]},
+    {"op": {"kind": "testEq"},
+     "kind": "zop",
+     "args": [{"var": 5, "kind": "var"}, {"var": 6, "kind": "var"}]}],
+   "name": "selectTyped",
+   "inputs":
+   [0,
+    {"var": 1, "type": "Bool"},
+    {"var": 2, "type": "Bool"},
+    {"var": 3, "type": "Byte"},
+    {"var": 4, "type": "Byte"},
+    {"var": 5, "type": "Bytes<4>"},
+    {"var": 6, "type": "Bytes<4>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"kind": "bool"}, "name": "d"},
+    {"shape": {"type": "Bool", "kind": "zkir"}, "name": "a"},
+    {"shape": {"type": "Bool", "kind": "zkir"}, "name": "b"},
+    {"shape": {"type": "Byte", "kind": "zkir"}, "name": "x"},
+    {"shape": {"type": "Byte", "kind": "zkir"}, "name": "y"},
+    {"shape": {"type": "Bytes<4>", "kind": "zkir"}, "name": "u"},
+    {"shape": {"type": "Bytes<4>", "kind": "zkir"}, "name": "v"}]},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "storeTyped",
+   "inputs":
+   [{"var": 0, "type": "Bytes<32>"},
+    {"var": 1, "type": "Bool"},
+    {"var": 2, "type": "Byte"}],
+   "body":
+   [{"outs": [3, 4],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "7", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 3, "kind": "var"}, {"var": 4, "kind": "var"}],
+        "align":
+        [{"length": 31, "kind": "bytes"}, {"length": 1, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"outs": [5],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 1, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "8", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 5, "kind": "var"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"outs": [6],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 2, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "9", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 6, "kind": "var"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Bytes<32>", "kind": "zkir"}, "name": "x"},
+    {"shape": {"type": "Bool", "kind": "zkir"}, "name": "b"},
+    {"shape": {"type": "Byte", "kind": "zkir"}, "name": "y"}]},
+  {"result":
+   {"kind": "tuple",
+    "elems":
+    [{"type": "Bytes<32>", "kind": "zkir"},
+     {"kind": "tuple",
+      "elems":
+      [{"type": "Bool", "kind": "zkir"}, {"type": "Byte", "kind": "zkir"}]}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Bytes<32>", "expr": {"var": 0, "kind": "var"}},
+    {"type": "Bool", "expr": {"var": 3, "kind": "var"}},
+    {"type": "Byte", "expr": {"var": 5, "kind": "var"}}],
+   "name": "loadTyped",
+   "inputs": [],
+   "body":
+   [{"reads": [{"var": 0, "type": "Bytes<32>", "enc": [1, 2]}],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "7", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align":
+       [{"length": 31, "kind": "bytes"}, {"length": 1, "kind": "bytes"}]}],
+     "kind": "ledgerTyped",
+     "guard": {"value": "1", "kind": "const"}},
+    {"reads": [{"var": 3, "type": "Bool", "enc": [4]}],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "8", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result": [{"var": 4, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align": [{"length": 1, "kind": "bytes"}]}],
+     "kind": "ledgerTyped",
+     "guard": {"value": "1", "kind": "const"}},
+    {"reads": [{"var": 5, "type": "Byte", "enc": [6]}],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "9", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result": [{"var": 6, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align": [{"length": 1, "kind": "bytes"}]}],
+     "kind": "ledgerTyped",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": []},
+  {"result":
+   {"kind": "tuple",
+    "elems":
+    [{"type": "Bytes<16>", "kind": "zkir"}, {"type": "Bool", "kind": "zkir"}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Bytes<16>", "expr": {"var": 0, "kind": "var"}},
+    {"type": "Bool", "expr": {"var": 1, "kind": "var"}}],
+   "name": "typedWitnesses",
+   "inputs": [],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"shape": {"type": "Bytes<16>", "kind": "zkir"},
+     "outs": [{"var": 0, "type": "Bytes<16>", "range": null}],
+     "name": "wBytes",
+     "kind": "witnessTyped",
+     "guard": {"value": "1", "kind": "const"},
+     "args": []},
+    {"shape": {"type": "Bool", "kind": "zkir"},
+     "outs": [{"var": 1, "type": "Bool", "range": null}],
+     "name": "wBit",
+     "kind": "witnessTyped",
+     "guard": {"value": "1", "kind": "const"},
+     "args": []}],
+   "args": []},
+  {"result": {"kind": "field"},
+   "proof": true,
+   "outputs":
+   [{"op": {"kind": "inv"},
+     "kind": "zop",
+     "args": [{"var": 0, "kind": "var"}]}],
+   "name": "fieldInverse",
+   "inputs": [0],
+   "body":
+   [{"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"kind": "field"}, "name": "x"}]},
+  {"result":
+   {"kind": "tuple",
+    "elems": [{"type": "Point<Jubjub>", "kind": "zkir"}, {"kind": "field"}]},
+   "proof": true,
+   "outputs":
+   [{"type": "Point<Jubjub>",
+     "expr":
+     {"op": {"kind": "hashToCurve"},
+      "kind": "zop",
+      "args":
+      [{"var": 0, "kind": "var"},
+       {"var": 1, "kind": "var"},
+       {"var": 4, "kind": "var"},
+       {"var": 5, "kind": "var"},
+       {"var": 6, "kind": "var"},
+       {"var": 7, "kind": "var"}]}},
+    {"xs":
+     [{"var": 0, "kind": "var"},
+      {"var": 1, "kind": "var"},
+      {"var": 4, "kind": "var"},
+      {"var": 5, "kind": "var"},
+      {"var": 6, "kind": "var"},
+      {"var": 7, "kind": "var"}],
+     "kind": "hash"}],
+   "name": "hashEncoded",
+   "inputs":
+   [0,
+    1,
+    {"var": 2, "type": "Point<Jubjub>"},
+    {"var": 3, "type": "Scalar<Secp256k1>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"pushPath": true,
+       "path":
+       [{"vals": [{"value": "0", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"kind": "addi", "immediate": {"value": "1", "kind": "const"}},
+      {"n": 1, "kind": "ins", "cached": true}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"outs": [4, 5],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 2, "kind": "var"}},
+    {"outs": [6, 7],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 3, "kind": "var"}}],
+   "args":
+   [{"shape":
+     {"name": "Mixed",
+      "kind": "struct",
+      "fields":
+      [{"kind": "field"},
+       {"kind": "bool"},
+       {"type": "Point<Jubjub>", "kind": "zkir"},
+       {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+      "fieldNames": ["a", "b", "p", "k"]},
+     "name": "x"}]},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "setMixed",
+   "inputs":
+   [0,
+    1,
+    {"var": 2, "type": "Point<Jubjub>"},
+    {"var": 3, "type": "Scalar<Secp256k1>"}],
+   "body":
+   [{"range": {"kind": "bool"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"outs": [4, 5],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 2, "kind": "var"}},
+    {"outs": [6, 7],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 3, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "6", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals":
+        [{"var": 0, "kind": "var"},
+         {"var": 1, "kind": "var"},
+         {"var": 4, "kind": "var"},
+         {"var": 5, "kind": "var"},
+         {"var": 6, "kind": "var"},
+         {"var": 7, "kind": "var"}],
+        "align":
+        [{"kind": "field"},
+         {"length": 1, "kind": "bytes"},
+         {"kind": "field"},
+         {"kind": "field"},
+         {"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape":
+     {"name": "Mixed",
+      "kind": "struct",
+      "fields":
+      [{"kind": "field"},
+       {"kind": "bool"},
+       {"type": "Point<Jubjub>", "kind": "zkir"},
+       {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+      "fieldNames": ["a", "b", "p", "k"]},
+     "name": "x"}]},
+  {"result":
+   {"name": "Mixed",
+    "kind": "struct",
+    "fields":
+    [{"kind": "field"},
+     {"kind": "bool"},
+     {"type": "Point<Jubjub>", "kind": "zkir"},
+     {"type": "Scalar<Secp256k1>", "kind": "zkir"}],
+    "fieldNames": ["a", "b", "p", "k"]},
+   "proof": true,
+   "outputs":
+   [{"var": 0, "kind": "var"},
+    {"var": 1, "kind": "var"},
+    {"type": "Point<Jubjub>", "expr": {"var": 2, "kind": "var"}},
+    {"type": "Scalar<Secp256k1>", "expr": {"var": 3, "kind": "var"}}],
+   "name": "getMixed",
+   "inputs": [],
+   "body":
+   [{"reads":
+     [{"var": 0, "type": "Scalar<BLS12-381>", "enc": [0]},
+      {"var": 1, "type": "Scalar<BLS12-381>", "enc": [1]},
+      {"var": 2, "type": "Point<Jubjub>", "enc": [4, 5]},
+      {"var": 3, "type": "Scalar<Secp256k1>", "enc": [6, 7]}],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "6", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result":
+       [{"var": 0, "kind": "var"},
+        {"var": 1, "kind": "var"},
+        {"var": 4, "kind": "var"},
+        {"var": 5, "kind": "var"},
+        {"var": 6, "kind": "var"},
+        {"var": 7, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align":
+       [{"kind": "field"},
+        {"length": 1, "kind": "bytes"},
+        {"kind": "field"},
+        {"kind": "field"},
+        {"length": 24, "kind": "bytes"},
+        {"length": 8, "kind": "bytes"}]}],
+     "kind": "ledgerTyped",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": []},
+  {"result": {"type": "Point<Secp256k1>", "kind": "zkir"},
+   "proof": true,
+   "outputs": [{"type": "Point<Secp256k1>", "expr": {"var": 5, "kind": "var"}}],
+   "name": "callPoint",
+   "inputs": [{"var": 0, "type": "Scalar<Secp256k1>"}],
+   "body":
+   [{"reads": [1, 2],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "5", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align": [{"length": 32, "kind": "bytes"}]}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}},
+    {"outs": [3, 4],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"shape":
+     {"kind": "tuple",
+      "elems":
+      [{"type": "Point<Secp256k1>", "kind": "zkir"}, {"kind": "field"}]},
+     "outs":
+     [{"var": 5, "type": "Point<Secp256k1>", "range": null},
+      {"var": 6, "type": "Scalar<BLS12-381>", "range": null}],
+     "name": "call:Other.getPoint",
+     "kind": "witnessTyped",
+     "guard": {"value": "1", "kind": "const"},
+     "args":
+     [{"var": 1, "kind": "var"},
+      {"var": 2, "kind": "var"},
+      {"var": 3, "kind": "var"},
+      {"var": 4, "kind": "var"}]},
+    {"outs": [7, 8, 9, 10, 11],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 5, "kind": "var"}},
+    {"var": 12,
+     "kind": "bind",
+     "hint": "comm",
+     "expr":
+     {"xs":
+      [{"var": 6, "kind": "var"},
+       {"var": 3, "kind": "var"},
+       {"var": 4, "kind": "var"},
+       {"var": 7, "kind": "var"},
+       {"var": 8, "kind": "var"},
+       {"var": 9, "kind": "var"},
+       {"var": 10, "kind": "var"},
+       {"var": 11, "kind": "var"}],
+      "kind": "hash"}},
+    {"reads": [],
+     "ops":
+     [{"n": 0, "kind": "swap"},
+      {"pushPath": true,
+       "path":
+       [{"vals": [{"value": "3", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": true},
+      {"n": 0, "kind": "dup"},
+      {"kind": "size"},
+      {"value":
+       {"vals":
+        [{"var": 1, "kind": "var"},
+         {"var": 2, "kind": "var"},
+         {"value": "212", "kind": "const"},
+         {"value":
+          "47228269026304093841184405167080636339613747718785775762966043425925225485",
+          "kind": "const"},
+         {"var": 12, "kind": "var"}],
+        "align":
+        [{"length": 32, "kind": "bytes"},
+         {"length": 32, "kind": "bytes"},
+         {"kind": "field"}]},
+       "storage": false,
+       "kind": "push"},
+      {"n": 160, "kind": "concatCached"},
+      {"storage": false, "kind": "pushNull"},
+      {"n": 2, "kind": "ins", "cached": true},
+      {"n": 0, "kind": "swap"}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Scalar<Secp256k1>", "kind": "zkir"}, "name": "k"}]}]}

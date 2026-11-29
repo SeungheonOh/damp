@@ -449,10 +449,10 @@ private theorem idxOne_of_top (c : Cache) (e : Entry) (sAV : AV) (hfull : c.get 
 
 private theorem exec_idx_eff_top (H : Hooks) (c0 : Cache) (rd0 : List AV) (e : Entry)
     (rest : List Entry) (sAV : AV) (hfull : c0.get e.key = .full) :
-    (ROp.idx true true [.value sAV]).exec H ⟨e :: rest, c0, rd0⟩ =
+    (ROp.idx true true [.value sAV]).exec H ⟨e :: rest, c0, rd0, log⟩ =
       (svGetAt e.val sAV).map fun m =>
         (⟨{ val := m, strong := e.strong, key := e.key.push sAV } ::
-            { val := .cell sAV, strong := false, key := none } :: e :: rest, c0, rd0⟩, 0) := by
+            { val := .cell sAV, strong := false, key := none } :: e :: rest, c0, rd0, log⟩, 0) := by
   simp only [ROp.exec, ROp.stackReq, List.filter, List.length_nil, List.length_cons, Nat.zero_add,
     show ¬ rest.length + 1 < 1 by omega, ite_false, Option.bind_eq_bind, VmState.pop,
     List.take, List.drop, List.foldl, List.nil_append, Option.bind_some, idxWalk, ite_true,
@@ -463,9 +463,9 @@ private theorem exec_idx_eff_top (H : Hooks) (c0 : Cache) (rd0 : List AV) (e : E
 
 private theorem insLoop1_sv (stk_rest : List Entry) (c0 : Cache) (rd0 : List AV)
     (k : AV) (curr cont : Entry) (hcc : c0.get cont.key = .full) :
-    insLoop true 1 ⟨⟨.cell k, false, none⟩ :: cont :: stk_rest, c0, rd0⟩ curr .full =
+    insLoop true 1 ⟨⟨.cell k, false, none⟩ :: cont :: stk_rest, c0, rd0, log⟩ curr .full =
       (svSetAt cont.val k curr.val).map fun next =>
-        (⟨stk_rest, c0, rd0⟩,
+        (⟨stk_rest, c0, rd0, log⟩,
          { val := next, strong := curr.strong && cont.strong, key := curr.key },
          .full) := by
   unfold insLoop
@@ -508,9 +508,9 @@ private theorem exec_ins1_cached_top (H : Hooks) (c0 : Cache) (rd0 : List AV)
     (hcc : c0.get ck = .full) :
     (ROp.ins true 1).exec H
       ⟨⟨.null, false, none⟩ :: ⟨.cell kAV, false, none⟩ ::
-        ⟨msv, false, ck⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest, c0, rd0⟩ =
+        ⟨msv, false, ck⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest, c0, rd0, log⟩ =
       (svSetAt msv kAV .null).map fun m' =>
-        (⟨⟨m', false, none⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest, c0, rd0⟩, 0) := by
+        (⟨⟨m', false, none⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest, c0, rd0, log⟩, 0) := by
   rw [exec_ins_gen]
   have hreq : ¬ (⟨.null, false, none⟩ :: ⟨.cell kAV, false, none⟩ ::
       ⟨msv, false, ck⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest : List Entry).length < 2 * 1 + 1 := by
@@ -551,9 +551,9 @@ private theorem exec_ins2_cached_top (H : Hooks) (c0 : Cache) (rd0 : List AV)
     (he : e.strong = false) (hcc : c0.get ck = .full) (hfull : c0.get e.key = .full) :
     (ROp.ins true 2).exec H
       ⟨⟨.null, false, none⟩ :: ⟨.cell kAV, false, none⟩ ::
-        ⟨msv, false, ck⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest, c0, rd0⟩ =
+        ⟨msv, false, ck⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest, c0, rd0, log⟩ =
       ((svSetAt msv kAV .null).bind (svSetAt e.val sAV)).map fun v' =>
-        (⟨⟨v', false, none⟩ :: rest, c0, rd0⟩, 0) := by
+        (⟨⟨v', false, none⟩ :: rest, c0, rd0, log⟩, 0) := by
   rw [exec_ins_gen]
   have hreq : ¬ (⟨.null, false, none⟩ :: ⟨.cell kAV, false, none⟩ ::
       ⟨msv, false, ck⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest : List Entry).length < 2 * 2 + 1 := by
@@ -619,8 +619,8 @@ private theorem runR_step_noSkip (H : Hooks) (r : ROp) (rest : List ROp) (s s1 :
 private theorem runAtomR_eq (H : Hooks) (c0 : Cache) (rd0 : List AV) (e : Entry) (rest : List Entry)
     (he : e.strong = false) (hfull : c0.get e.key = .full)
     (hst : rest.length + 5 ≤ maxStackHeight) (sAV kAV : AV) :
-    runR H (atomROps sAV kAV) ⟨e :: rest, c0, rd0⟩ =
-      (setInsSV e.val sAV kAV).map fun v' => ⟨⟨v', false, none⟩ :: rest, c0, rd0⟩ := by
+    runR H (atomROps sAV kAV) ⟨e :: rest, c0, rd0, log⟩ =
+      (setInsSV e.val sAV kAV).map fun v' => ⟨⟨v', false, none⟩ :: rest, c0, rd0, log⟩ := by
   simp only [atomROps, runR_cons, exec_idx_eff_top H c0 rd0 e rest sAV hfull]
   cases hm : svGetAt e.val sAV with
   | none => simp [setInsSV, hm]
@@ -658,9 +658,9 @@ private theorem emitKeysROps_eq (H : Hooks) (c0 : Cache) (rd0 : List AV)
     ∀ (ks : List AV) (k : AV) (m : SV) (v1 : SV),
       svSetAt e.val sAV m = some v1 →
       runR H (emitKeysROps (k :: ks))
-        ⟨⟨m, false, none⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest, c0, rd0⟩ =
+        ⟨⟨m, false, none⟩ :: ⟨.cell sAV, false, none⟩ :: e :: rest, c0, rd0, log⟩ =
         runR H ((k :: ks).flatMap fun ki => atomROps sAV ki)
-          ⟨⟨v1, false, none⟩ :: rest, c0, rd0⟩
+          ⟨⟨v1, false, none⟩ :: rest, c0, rd0, log⟩
   | [], k, m, v1, hv1 => by
       simp only [emitKeysROps, List.flatMap_cons, List.flatMap_nil, List.append_nil]
       have hfull_none : c0.get none = .full := rfl
@@ -715,8 +715,8 @@ private theorem runBatchedRun_eq (H : Hooks) (c0 : Cache) (rd0 : List AV)
     (e : Entry) (rest : List Entry) (he : e.strong = false) (hfull : c0.get e.key = .full)
     (hst : rest.length + 5 ≤ maxStackHeight) (sAV : AV) :
     ∀ (k : AV) (ks : List AV),
-      runR H (.idx true true [.value sAV] :: emitKeysROps (k :: ks)) ⟨e :: rest, c0, rd0⟩ =
-        runR H ((k :: ks).flatMap fun ki => atomROps sAV ki) ⟨e :: rest, c0, rd0⟩ := by
+      runR H (.idx true true [.value sAV] :: emitKeysROps (k :: ks)) ⟨e :: rest, c0, rd0, log⟩ =
+        runR H ((k :: ks).flatMap fun ki => atomROps sAV ki) ⟨e :: rest, c0, rd0, log⟩ := by
   intro k ks
   rw [runR_cons, exec_idx_eff_top H c0 rd0 e rest sAV hfull]
   cases hm : svGetAt e.val sAV with
@@ -828,8 +828,8 @@ private theorem runAtomsSV_array_pres : ∀ (ps : List (AV × AV)) (es : List SV
 private theorem runPairsR_eq (H : Hooks) :
     ∀ (p1 : AV × AV) (ps : List (AV × AV)) (c0 : Cache) (rd0 : List AV) (e : Entry) (rest : List Entry),
       e.strong = false → c0.get e.key = .full → rest.length + 5 ≤ maxStackHeight →
-      runR H ((p1 :: ps).flatMap fun pr => atomROps pr.1 pr.2) ⟨e :: rest, c0, rd0⟩ =
-        (runAtomsSV e.val (p1 :: ps)).map fun v' => ⟨⟨v', false, none⟩ :: rest, c0, rd0⟩
+      runR H ((p1 :: ps).flatMap fun pr => atomROps pr.1 pr.2) ⟨e :: rest, c0, rd0, log⟩ =
+        (runAtomsSV e.val (p1 :: ps)).map fun v' => ⟨⟨v', false, none⟩ :: rest, c0, rd0, log⟩
   | (s1, k1), [], c0, rd0, e, rest, he, hfull, hst => by
       simp only [List.flatMap_singleton, runAtomsSV]
       rw [runAtomR_eq H c0 rd0 e rest he hfull hst s1 k1]
@@ -1622,18 +1622,18 @@ private theorem emitBatched_spec (p : Prims) (env : Env) :
         (evalAtomKeys p env atoms).isSome ∧
       (∀ req, Exec.request p env (emitBatched fuel atoms) = some req → popeqAligns req = []) ∧
       LedgerBatchPath.noJumps (emitBatched fuel atoms) = true ∧
-      (∀ (H : Hooks) (c0 : Cache) (rd0 : List AV) (e : Entry) (rest : List Entry) (es : List SV)
-          (ps : List (AV × AV)) (rops : List ROp),
+      (∀ (H : Hooks) (log : List (List (SV × Bool))) (c0 : Cache) (rd0 : List AV) (e : Entry) (rest : List Entry)
+          (es : List SV) (ps : List (AV × AV)) (rops : List ROp),
         e.val = .array es → e.strong = false → c0.get e.key = .full → (atoms = [] → e.key = none) →
         rest.length + 5 ≤ maxStackHeight →
         evalAtomKeys p env atoms = some ps →
         ((Exec.request p env (emitBatched fuel atoms)).bind (List.mapM Op.toR)) = some rops →
-        runR H rops ⟨e :: rest, c0, rd0⟩ =
-          (runAtomsSV (.array es) ps).map fun v' => ⟨⟨v', false, none⟩ :: rest, c0, rd0⟩)
+        runR H rops ⟨e :: rest, c0, rd0, log⟩ =
+          (runAtomsSV (.array es) ps).map fun v' => ⟨⟨v', false, none⟩ :: rest, c0, rd0, log⟩)
   | fuel, [], _, _ => by
       rw [emitBatched_nil fuel]
       refine ⟨rfl, fun _ => rfl, rfl, fun _ h => by cases h; rfl, rfl, ?_⟩
-      intro H c0 rd0 e rest es ps rops hev hes _ hnil hst hps hrops
+      intro H log c0 rd0 e rest es ps rops hev hes _ hnil hst hps hrops
       have hke := hnil rfl
       cases e; simp only at hev hes hke
       subst hev; subst hes; subst hke
@@ -1729,7 +1729,7 @@ private theorem emitBatched_spec (p : Prims) (env : Env) :
         subst heq_r1; rfl
       · rw [emit_eq, noJumps_append, noJumps_append, hkprops.2.2.2.2, ih.2.2.2.2.1]
         rfl
-      · intro H c0 rd0 e stkRest es ps rops hev he hfull _ hst hps hrops
+      · intro H log c0 rd0 e stkRest es ps rops hev he hfull _ hst hps hrops
         rw [hsplit_all, evalAtomKeys_append, hrun_eval] at hps
         obtain ⟨ps1, hps1, hps_tail⟩ := bind_some_elim hps
         obtain ⟨ps2, hps2, hps_eq⟩ := Option.map_eq_some_iff.mp hps_tail
@@ -1762,7 +1762,7 @@ private theorem emitBatched_spec (p : Prims) (env : Env) :
             | some v1 =>
                 simp only [Option.map_some, Option.bind_some]
                 obtain ⟨es1, rfl⟩ := runAtomsSV_array_pres _ es hrun1
-                exact ih.2.2.2.2.2 H c0 rd0 ⟨.array es1, false, none⟩ stkRest es1 ps2 rt rfl rfl rfl (fun _ => rfl) hst hps2 hrt
+                exact ih.2.2.2.2.2 H log c0 rd0 ⟨.array es1, false, none⟩ stkRest es1 ps2 rt rfl rfl rfl (fun _ => rfl) hst hps2 hrt
 
 private theorem peelSetIns_spec : ∀ (n : Nat) (ops : List (Op Expr)), ops.length ≤ n →
     ops = (peelSetIns ops).1.flatMap SetInsAtom.ops ++ (peelSetIns ops).2 ∧
@@ -1839,7 +1839,7 @@ private theorem swap0_spec (p : Prims) (env : Env) :
   all_goals simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
 
 private theorem exec_swap0_eff (H : Hooks) (st eff ctx : Entry) (c0 : Cache) (rd0 : List AV) :
-    (ROp.swap 0).exec H ⟨[st, eff, ctx], c0, rd0⟩ = some (⟨[eff, st, ctx], c0, rd0⟩, 0) := by
+    (ROp.swap 0).exec H ⟨[st, eff, ctx], c0, rd0, log⟩ = some (⟨[eff, st, ctx], c0, rd0, log⟩, 0) := by
   simp [ROp.exec, ROp.stackReq]
 
 private theorem batchOps_spec (ops : List (Op Expr)) :
@@ -2029,7 +2029,7 @@ private theorem batchOps_spec (ops : List (Op Expr)) :
                                 have heff_fc : sb.cache.get eff.key = .full := hab.2.1.2.2.1 hefc
                                 rw [runR_append_noJumps_s H _ [ROp.swap 0] hj_sw]
                                 rw [runR_append_noJumps_s H _ [ROp.swap 0] hj_sw]
-                                have hsb_eq : sb = ⟨[st, eff, ctx], sb.cache, sb.reads⟩ := by
+                                have hsb_eq : sb = ⟨[st, eff, ctx], sb.cache, sb.reads, sb.ckpts⟩ := by
                                   cases sb; simp at hstk; subst hstk; rfl
                                 rw [hsb_eq, runR_step_noSkip H (ROp.swap 0) [] _ _ (exec_swap0_eff H st eff ctx _ _)
                                   (by simp [maxStackHeight])]
@@ -2038,13 +2038,13 @@ private theorem batchOps_spec (ops : List (Op Expr)) :
                                   runR_append_noJumps_s H r_after _ hj_atm]
                                 have hbat_nil : groupAtoms atoms ≠ [] := by
                                   intro hnil; have hl := groupAtoms_length atoms; rw [hnil] at hl; simp at hl; omega
-                                have hbat_run := hbat.2.2.2.2.2 H sb.cache sb.reads eff [st, ctx] es ps_bat r_bat
+                                have hbat_run := hbat.2.2.2.2.2 H sb.ckpts sb.cache sb.reads eff [st, ctx] es ps_bat r_bat
                                   hes_arr heff_s heff_fc (fun h => absurd h hbat_nil)
                                   (by simp [maxStackHeight]) hev_bat (by simp [hreq_bat, hr_bat])
                                 have hatm_run : runR H (ps_atm.flatMap fun pr => atomROps pr.1 pr.2)
-                                    ⟨eff :: [st, ctx], sb.cache, sb.reads⟩ =
+                                    ⟨eff :: [st, ctx], sb.cache, sb.reads, sb.ckpts⟩ =
                                     (runAtomsSV (.array es) ps_atm).map fun v' =>
-                                      ⟨⟨v', false, none⟩ :: [st, ctx], sb.cache, sb.reads⟩ := by
+                                      ⟨⟨v', false, none⟩ :: [st, ctx], sb.cache, sb.reads, sb.ckpts⟩ := by
                                   cases hpa : ps_atm with
                                   | nil =>
                                       have hlen_p := evalAtomKeys_length p env atoms ps_atm hev_atm
@@ -2060,7 +2060,7 @@ private theorem batchOps_spec (ops : List (Op Expr)) :
                                 | none => rfl
                                 | some v_end =>
                                     simp only [Option.map_some, Option.bind_some]
-                                    cases runR H r_after ⟨⟨v_end, false, none⟩ :: [st, ctx], sb.cache, sb.reads⟩ with
+                                    cases runR H r_after ⟨⟨v_end, false, none⟩ :: [st, ctx], sb.cache, sb.reads, sb.ckpts⟩ with
                                     | none => rfl
                                     | some s_fin =>
                                         simp only [Option.bind_some]

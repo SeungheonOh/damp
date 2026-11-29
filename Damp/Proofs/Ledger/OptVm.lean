@@ -63,7 +63,7 @@ theorem idxOne_uncached (cache : Cache) (curr : Entry) (k : AV) :
 theorem idxWalk_spec : ∀ (keys : List AV) (s : VmState) (curr : Entry),
     (svWalk curr.val keys = none → idxWalk false false (keys.map keyEntry) s curr = none) ∧
     (∀ v, svWalk curr.val keys = some v →
-      ∃ c' e, e.val = v ∧ idxWalk false false (keys.map keyEntry) s curr = some ⟨e :: s.stack, c', s.reads⟩)
+      ∃ c' e, e.val = v ∧ idxWalk false false (keys.map keyEntry) s curr = some ⟨e :: s.stack, c', s.reads, s.ckpts⟩)
   | [], s, curr => by
       refine ⟨fun h => by simp [svWalk] at h, fun v h => ?_⟩
       simp [svWalk] at h
@@ -157,7 +157,7 @@ theorem refine_values (keys : List AV) (f : List Entry × List Entry → Key →
 def initStack (q : LedgerState) : List Entry :=
   [⟨q.state, true, some (2, [])⟩, ⟨q.effects, false, some (1, [])⟩, ⟨q.context, false, some (0, [])⟩]
 
-theorem vm_eq (q : LedgerState) : q.vm = ⟨initStack q, [.full, .full, .part []], []⟩ := by
+theorem vm_eq (q : LedgerState) : q.vm = ⟨initStack q, [.full, .full, .part []], [], []⟩ := by
   simp [LedgerState.vm, VmState.init, initStack]
 
 theorem read_core (H : Hooks) (n : Nat) (hn : n ≤ 2) (curr : Entry) (hget : (initStack q)[n]? = some curr)
@@ -167,17 +167,17 @@ theorem read_core (H : Hooks) (n : Nat) (hn : n ≤ 2) (curr : Entry) (hget : (i
     ((query H [.dup n, .idx ci false (keys.map Key.value), .popeq c] q).bind fun r =>
         (readBack (popeqAligns [.dup n, .idx ci false [], .popeq c a []]) r.1).bind fun vals => some (vals, r.2)) =
       ((svWalk (q.comp n) keys).bind fun v => v.asCell.bind fun w => fieldsOf a w.atoms).map fun ys => (ys, q) := by
-  have hrun := idxWalk_spec keys ⟨initStack q, [.full, .full, .part []], []⟩ curr
+  have hrun := idxWalk_spec keys ⟨initStack q, [.full, .full, .part []], [], []⟩ curr
   rw [hcv] at hrun
   have hlen : (initStack q).length = 3 := rfl
-  have hdup : ROp.exec H ⟨initStack q, [.full, .full, .part []], []⟩ (.dup n) =
-      some (⟨curr :: initStack q, [.full, .full, .part []], []⟩, 0) := by
+  have hdup : ROp.exec H ⟨initStack q, [.full, .full, .part []], [], []⟩ (.dup n) =
+      some (⟨curr :: initStack q, [.full, .full, .part []], [], []⟩, 0) := by
     simp only [ROp.exec, ROp.stackReq, hlen, hget, VmState.push]
     simp; omega
-  have hidx : ROp.exec H ⟨curr :: initStack q, [.full, .full, .part []], []⟩ (.idx ci false (keys.map Key.value)) =
-      (idxWalk false false (keys.map keyEntry) ⟨initStack q, [.full, .full, .part []], []⟩ curr).map fun s => (s, 0) := by
-    have hw : idxWalk ci false (keys.map keyEntry) ⟨initStack q, [.full, .full, .part []], []⟩ curr =
-        idxWalk false false (keys.map keyEntry) ⟨initStack q, [.full, .full, .part []], []⟩ curr := by
+  have hidx : ROp.exec H ⟨curr :: initStack q, [.full, .full, .part []], [], []⟩ (.idx ci false (keys.map Key.value)) =
+      (idxWalk false false (keys.map keyEntry) ⟨initStack q, [.full, .full, .part []], [], []⟩ curr).map fun s => (s, 0) := by
+    have hw : idxWalk ci false (keys.map keyEntry) ⟨initStack q, [.full, .full, .part []], [], []⟩ curr =
+        idxWalk false false (keys.map keyEntry) ⟨initStack q, [.full, .full, .part []], [], []⟩ curr := by
       cases ci with
       | false => rfl
       | true =>
@@ -190,7 +190,7 @@ theorem read_core (H : Hooks) (n : Nat) (hn : n ≤ 2) (curr : Entry) (hget : (i
       | cons x xs ih => simp [List.filter, ih]
     simp [ROp.exec, ROp.stackReq, List.filter_map, Function.comp_def, VmState.pop, hfalse]
     rw [refine_values keys _ (fun _ _ => rfl)]
-    cases idxWalk ci false (keys.map keyEntry) ⟨initStack q, [.full, .full, .part []], []⟩ curr <;> rfl
+    cases idxWalk ci false (keys.map keyEntry) ⟨initStack q, [.full, .full, .part []], [], []⟩ curr <;> rfl
   simp only [query, vm_eq]
   cases hw : svWalk (q.comp n) keys with
   | none =>
@@ -198,12 +198,12 @@ theorem read_core (H : Hooks) (n : Nat) (hn : n ≤ 2) (curr : Entry) (hget : (i
     simp [runR, hdup, hidx, this, maxStackHeight, hlen]
   | some v =>
     obtain ⟨c', e, he, hiw⟩ := hrun.2 v hw
-    have hpop : ROp.exec H ⟨e :: initStack q, c', []⟩ (.popeq c) =
-        (v.asCell).map fun w => (⟨initStack q, c', [w]⟩, 0) := by
+    have hpop : ROp.exec H ⟨e :: initStack q, c', [], []⟩ (.popeq c) =
+        (v.asCell).map fun w => (⟨initStack q, c', [w], []⟩, 0) := by
       simp [ROp.exec, ROp.stackReq, VmState.popCell, VmState.pop, he, initStack]
       cases v.asCell <;> rfl
-    have hr : runR H [.dup n, .idx ci false (keys.map Key.value), .popeq c] ⟨initStack q, [.full, .full, .part []], []⟩ =
-        (v.asCell).map fun w => ⟨initStack q, c', [w]⟩ := by
+    have hr : runR H [.dup n, .idx ci false (keys.map Key.value), .popeq c] ⟨initStack q, [.full, .full, .part []], [], []⟩ =
+        (v.asCell).map fun w => ⟨initStack q, c', [w], []⟩ := by
       simp [runR, hdup, hidx, hiw, hpop, maxStackHeight, hlen]
       cases v.asCell <;> rfl
     rw [hr]
