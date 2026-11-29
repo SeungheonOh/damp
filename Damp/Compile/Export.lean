@@ -47,8 +47,11 @@ namespace Export
 private def tag (kind : String) (fields : List (String × Json) := []) : Json :=
   Json.mkObj (("kind", Json.str kind) :: fields)
 
-private def int (i : Int) : Json := .str (toString i)
-private def nat (n : Nat) : Json := .str (toString n)
+def int (i : Int) : Json := .str (toString i)
+def nat (n : Nat) : Json := .str (toString n)
+
+/-- A ZKIR type, spelled as in a `.zkir` file (`Zkir.IrType.toJson`). -/
+def irType (t : Zkir.IrType) : Json := t.toJson
 
 def ty : Ty → Json
   | .field => tag "field"
@@ -56,6 +59,7 @@ def ty : Ty → Json
   | .uint max => tag "uint" [("max", nat max)]
   | .bytes n => tag "bytes" [("length", n)]
   | .enum max => tag "enum" [("max", max)]
+  | .zkir t => tag "zkir" [("type", irType t)]
 
 def atom : Zkir.AlignAtom → Json
   | .bytes n => tag "bytes" [("length", n)]
@@ -75,6 +79,32 @@ def shapes : List Shape → List Json
   | s :: ss => shape s :: shapes ss
 end
 
+def byteHash : Zkir.ByteHash → String
+  | .persistent => "persistent"
+  | .keccak256 => "keccak256"
+  | .sha512 => "sha512"
+
+def zop : ZOp → Json
+  | .copy => tag "copy"
+  | .loadConstant t enc => tag "loadConstant" [("type", irType t), ("encoding", .arr (enc.map int).toArray)]
+  | .condSelect => tag "condSelect"
+  | .testEq => tag "testEq"
+  | .add => tag "add" | .mul => tag "mul" | .neg => tag "neg" | .inv => tag "inv" | .not => tag "not"
+  | .reconstituteField bits => tag "reconstituteField" [("bits", bits)]
+  | .byteHash k al => tag "byteHash" [("hash", byteHash k), ("align", .arr (al.map atom).toArray)]
+  | .bytesFromNatives len => tag "bytesFromNatives" [("length", len)]
+  | .toBytes => tag "toBytes" | .intoBytes32 => tag "intoBytes32"
+  | .fromBytes t => tag "fromBytes" [("type", irType t)]
+  | .fromBytes32 t => tag "fromBytes32" [("type", irType t)]
+  | .reverseBytes => tag "reverseBytes" | .reverse => tag "reverse"
+  | .bytes32FromLowHigh => tag "bytes32FromLowHigh"
+  | .slice start len => tag "slice" [("start", start), ("length", len)]
+  | .nth idx => tag "nth" [("index", idx)]
+  | .concat => tag "concat"
+  | .boolAnd => tag "boolAnd" | .boolOr => tag "boolOr" | .boolXor => tag "boolXor"
+  | .ecMul => tag "ecMul" | .ecMulGen => tag "ecMulGen" | .hashToCurve => tag "hashToCurve"
+  | .fromCoords => tag "fromCoords" | .jubjubScalarFromNative => tag "jubjubScalarFromNative"
+
 mutual
 def expr : Expr → Json
   | .var v => tag "var" [("var", v)]
@@ -91,6 +121,7 @@ def expr : Expr → Json
   | .hash xs => tag "hash" [("xs", .arr (exprs xs).toArray)]
   | .phash high align xs =>
       tag "phash" [("high", high), ("align", .arr (align.map atom).toArray), ("xs", .arr (exprs xs).toArray)]
+  | .zop o args => tag "zop" [("op", zop o), ("args", .arr (exprs args).toArray)]
 def exprs : List Expr → List Json
   | [] => []
   | x :: xs => expr x :: exprs xs
@@ -142,6 +173,16 @@ def op : Impact.Op Expr → Json
   | .idxStack pre => tag "idxStack" [("path", .arr (pre.map aligned).toArray)]
   | .concatCached n => tag "concatCached" [("n", n)]
 
+def unpackOp : UnpackOp → String
+  | .encode => "encode"
+  | .bytesIntoNatives => "bytesIntoNatives"
+  | .bytes32IntoLowHigh => "bytes32IntoLowHigh"
+  | .intoCoords => "intoCoords"
+
+def optRange : Option Range → Json
+  | some r => range r
+  | none => .null
+
 def stmt : Stmt → Json
   | .bind v hint e => tag "bind" [("var", v), ("hint", hint), ("expr", expr e)]
   | .assert cond msg => tag "assert" [("cond", expr cond), ("msg", msg)]
@@ -154,16 +195,49 @@ def stmt : Stmt → Json
   | .ledger guard reads ops =>
       tag "ledger" [("guard", expr guard), ("reads", .arr (reads.map fun (v : Nat) => (v : Json)).toArray),
         ("ops", .arr (ops.map op).toArray)]
+  | .bindVal v hint e => tag "bindVal" [("var", v), ("hint", hint), ("expr", expr e)]
+  | .constrainEq a b => tag "constrainEq" [("a", expr a), ("b", expr b)]
+  | .unpack o input outs =>
+      tag "unpack" [("op", unpackOp o), ("input", expr input),
+        ("outs", .arr (outs.map fun (v : Nat) => (v : Json)).toArray)]
+  | .witnessTyped guard name args outs sh =>
+      tag "witnessTyped" [("guard", expr guard), ("name", name), ("args", .arr (args.map expr).toArray),
+        ("shape", shape sh),
+        ("outs", .arr (outs.map fun (v, t, r) =>
+          Json.mkObj [("var", v), ("type", irType t), ("range", optRange r)]).toArray)]
+  | .ledgerTyped guard reads ops =>
+      tag "ledgerTyped" [("guard", expr guard),
+        ("reads", .arr (reads.map fun (v, t, enc) =>
+          Json.mkObj [("var", v), ("type", irType t),
+            ("enc", .arr (enc.map fun (w : Nat) => (w : Json)).toArray)]).toArray),
+        ("ops", .arr (ops.map op).toArray)]
 
+/-- A native input is written as its variable alone, a typed one as an object
+    with its type. -/
+def input (i : Input) : Json :=
+  match i.ty with
+  | .wire .native => (i.var : Json)
+  | t => Json.mkObj [("var", i.var), ("type", irType t)]
+
+/-- A native output is written as its expression alone, a typed one as an
+    object with its type. -/
+def output : Expr × Zkir.IrType → Json
+  | (e, .wire .native) => expr e
+  | (e, t) => Json.mkObj [("expr", expr e), ("type", irType t)]
+
+/-- `commCommitment` is written only when it is `false`, and inputs and outputs
+    only carry a type when it is not native, so native circuits keep their
+    `contract.json` byte for byte. -/
 def circuit (c : Circuit) : Json :=
-  Json.mkObj [
+  Json.mkObj (([
     ("name", c.name),
     ("proof", c.needsProof),
     ("args", .arr (c.args.map fun (n, sh) => Json.mkObj [("name", n), ("shape", shape sh)]).toArray),
     ("result", shape c.result),
-    ("inputs", .arr (c.inputs.map fun i => (i.var : Json)).toArray),
+    ("inputs", .arr (c.inputs.map input).toArray),
     ("body", .arr (c.body.map stmt)),
-    ("outputs", .arr (c.outputs.map expr).toArray)]
+    ("outputs", .arr (c.outputs.map output).toArray)] : List (String × Json)) ++
+    (if c.commCommitment then [] else [("commCommitment", Json.bool false)]))
 
 def ledgerKind : LedgerKind → Json
   | .cell sh => tag "cell" [("shape", shape sh)]
@@ -205,8 +279,8 @@ def contract (c : Contract) : Json :=
 of recursive values take fuel, and `ofJson j` gives them `depth j + 1`, more
 than the nesting depth of anything inside `j` (`Zkir.Text.depth`).
 `contract.json` does not carry everything in a `Contract`: `disclose`
-wrappers, the names and ranges of circuit inputs (only their variables are
-written) and a circuit's `errors` are not written, so the reader returns the
+wrappers, the names and ranges of circuit inputs (only their variables and
+types are written) and a circuit's `errors` are not written, so the reader returns the
 contract with those erased (`Contract.exported`,
 `Damp/Proofs/ExportJson.lean`). The `proof` field of a circuit is derived
 (`Circuit.needsProof`) and is not read. -/
@@ -254,6 +328,8 @@ def intStr (j : Json) (k : String) : R Int := do
 
 def kind (j : Json) : R String := str j "kind"
 
+def irType (j : Json) (k : String) : R Zkir.IrType := do Zkir.parseType (← str j k)
+
 def ty (j : Json) : R Ty := do
   match ← kind j with
   | "field" => pure .field
@@ -261,6 +337,7 @@ def ty (j : Json) : R Ty := do
   | "uint" => return .uint (← natStr j "max")
   | "bytes" => return .bytes (← num j "length")
   | "enum" => return .enum (← num j "max")
+  | "zkir" => return .zkir (← irType j "type")
   | k => throw s!"unknown type {k}"
 
 def atom (j : Json) : R Zkir.AlignAtom := do
@@ -285,6 +362,41 @@ def shape : Nat → Json → R Shape
       | "vector" => return .vector (← num j "length") (← shape n (← field j "elem"))
       | _ => .prim <$> ty j
 
+/-- An integer written as a decimal string, as an array element. -/
+def asInt (j : Json) : R Int := do
+  match (← asStr j).toInt? with
+  | some i => pure i
+  | none => throw "expected a decimal integer"
+
+def byteHash : String → R Zkir.ByteHash
+  | "persistent" => pure .persistent
+  | "keccak256" => pure .keccak256
+  | "sha512" => pure .sha512
+  | k => throw s!"unknown byte hash {k}"
+
+def zop (j : Json) : R ZOp := do
+  match ← kind j with
+  | "copy" => pure .copy
+  | "loadConstant" => return .loadConstant (← irType j "type") (← (← arr j "encoding").mapM asInt)
+  | "condSelect" => pure .condSelect
+  | "testEq" => pure .testEq
+  | "add" => pure .add | "mul" => pure .mul | "neg" => pure .neg | "inv" => pure .inv | "not" => pure .not
+  | "reconstituteField" => return .reconstituteField (← num j "bits")
+  | "byteHash" => return .byteHash (← byteHash (← str j "hash")) (← atoms j "align")
+  | "bytesFromNatives" => return .bytesFromNatives (← num j "length")
+  | "toBytes" => pure .toBytes | "intoBytes32" => pure .intoBytes32
+  | "fromBytes" => return .fromBytes (← irType j "type")
+  | "fromBytes32" => return .fromBytes32 (← irType j "type")
+  | "reverseBytes" => pure .reverseBytes | "reverse" => pure .reverse
+  | "bytes32FromLowHigh" => pure .bytes32FromLowHigh
+  | "slice" => return .slice (← num j "start") (← num j "length")
+  | "nth" => return .nth (← num j "index")
+  | "concat" => pure .concat
+  | "boolAnd" => pure .boolAnd | "boolOr" => pure .boolOr | "boolXor" => pure .boolXor
+  | "ecMul" => pure .ecMul | "ecMulGen" => pure .ecMulGen | "hashToCurve" => pure .hashToCurve
+  | "fromCoords" => pure .fromCoords | "jubjubScalarFromNative" => pure .jubjubScalarFromNative
+  | k => throw s!"unknown typed operation {k}"
+
 def expr : Nat → Json → R Expr
   | 0, _ => throw "nested too deep"
   | n + 1, j => do
@@ -302,6 +414,7 @@ def expr : Nat → Json → R Expr
       | "divmod" => return .divmod (← bool j "quot") (← num j "bits") (← expr n (← field j "a"))
       | "hash" => return .hash (← (← arr j "xs").mapM (expr n))
       | "phash" => return .phash (← bool j "high") (← atoms j "align") (← (← arr j "xs").mapM (expr n))
+      | "zop" => return .zop (← zop (← field j "op")) (← (← arr j "args").mapM (expr n))
       | k => throw s!"unknown expression {k}"
 
 def exprs (n : Nat) (j : Json) (k : String) : R (List Expr) := do (← arr j k).mapM (expr n)
@@ -358,6 +471,23 @@ def witnessOut (j : Json) : R (Var × Option Range) := do
   | .null => pure (v, none)
   | r => return (v, some (← range r))
 
+def optRange : Json → R (Option Range)
+  | .null => pure none
+  | r => some <$> range r
+
+def unpackOp : String → R UnpackOp
+  | "encode" => pure .encode
+  | "bytesIntoNatives" => pure .bytesIntoNatives
+  | "bytes32IntoLowHigh" => pure .bytes32IntoLowHigh
+  | "intoCoords" => pure .intoCoords
+  | k => throw s!"unknown unpack operation {k}"
+
+def witnessTypedOut (j : Json) : R (Var × Zkir.IrType × Option Range) :=
+  return (← num j "var", ← irType j "type", ← optRange (← field j "range"))
+
+def ledgerTypedRead (j : Json) : R (Var × Zkir.IrType × List Var) :=
+  return (← num j "var", ← irType j "type", ← (← arr j "enc").mapM asNum)
+
 def stmt (n : Nat) (j : Json) : R Stmt := do
   match ← kind j with
   | "bind" => return .bind (← num j "var") (← str j "hint") (← expr n (← field j "expr"))
@@ -369,18 +499,46 @@ def stmt (n : Nat) (j : Json) : R Stmt := do
   | "ledger" =>
       return .ledger (← expr n (← field j "guard")) (← (← arr j "reads").mapM asNum)
         (← (← arr j "ops").mapM (op n))
+  | "bindVal" => return .bindVal (← num j "var") (← str j "hint") (← expr n (← field j "expr"))
+  | "constrainEq" => return .constrainEq (← expr n (← field j "a")) (← expr n (← field j "b"))
+  | "unpack" =>
+      return .unpack (← unpackOp (← str j "op")) (← expr n (← field j "input")) (← (← arr j "outs").mapM asNum)
+  | "witnessTyped" =>
+      return .witnessTyped (← expr n (← field j "guard")) (← str j "name") (← exprs n j "args")
+        (← (← arr j "outs").mapM witnessTypedOut) (← shape n (← field j "shape"))
+  | "ledgerTyped" =>
+      return .ledgerTyped (← expr n (← field j "guard")) (← (← arr j "reads").mapM ledgerTypedRead)
+        (← (← arr j "ops").mapM (op n))
   | k => throw s!"unknown statement {k}"
 
 def arg (n : Nat) (j : Json) : R (String × Shape) := return (← str j "name", ← shape n (← field j "shape"))
 
-def input (j : Json) : R Input := return { name := "", var := ← asNum j, range := none }
+/-- A bare number is a native input, an object a typed one. -/
+def input : Json → R Input
+  | .num k => return { name := "", var := ← asNum (.num k), range := none }
+  | j => return { name := "", var := ← num j "var", range := none, ty := ← irType j "type" }
+
+/-- An object with an `expr` field is a typed output; anything else is a native
+    output's expression (no expression has an `expr` field). -/
+def output (n : Nat) (j : Json) : R (Expr × Zkir.IrType) :=
+  match field j "expr" with
+  | .ok e => return (← expr n e, ← irType j "type")
+  | .error _ => return (← expr n j, .wire .native)
+
+/-- An absent `commCommitment` is `true`. -/
+def commCommitment (j : Json) : R Bool :=
+  match j.getObjVal? "commCommitment" with
+  | .ok (.bool b) => pure b
+  | .ok _ => throw "commCommitment: expected a boolean"
+  | .error _ => pure true
 
 /-- A circuit; input names and ranges are not written, so each input is read
     with the name `""` and no range. -/
 def circuit (n : Nat) (j : Json) : R Circuit := do
   return { name := ← str j "name", args := ← (← arr j "args").mapM (arg n),
            inputs := ← (← arr j "inputs").mapM input, body := (← (← arr j "body").mapM (stmt n)).toArray,
-           result := ← shape n (← field j "result"), outputs := ← exprs n j "outputs" }
+           result := ← shape n (← field j "result"), outputs := ← (← arr j "outputs").mapM (output n),
+           commCommitment := ← commCommitment j }
 
 def ledgerKind : Nat → Json → R LedgerKind
   | 0, _ => throw "nested too deep"

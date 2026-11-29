@@ -72,6 +72,6 @@ end LedgerCompMerge
 /-- Merge adjacent identical empty-read ledger statements under complementary guards
     (`--O3 --ledger-opt`, `Pass.SoundLedger`). -/
 def Circuit.ledgerCompMerge (c : Circuit) : Circuit :=
-  { c with body := (LedgerCompMerge.mergeGo [] [] c.body.toList).toArray }
+  { c with body := (LedgerCompMerge.mergeGo [] (Bounds.init c.inputs []) c.body.toList).toArray }
 
 end Damp.IR

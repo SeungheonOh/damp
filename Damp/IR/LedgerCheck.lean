@@ -54,9 +54,34 @@ def ledgerProblem (reads : List Var) (ops : List (Op Expr)) : Option String :=
     | some v => some s!"an operand other than a popeq result mentions variable {v}, which the statement reads"
     | none => none
 
+/-- All variables bound by a typed ledger read list, in order. -/
+def ledgerTypedBoundVars (reads : List (Var × Zkir.IrType × List Var)) : List Var :=
+  reads.flatMap fun (v, ty, encVars) => if ty == .native && encVars == [v] then [v] else v :: encVars
+
+/-- Encoded field-element variables produced by a typed ledger read list, in order. -/
+def ledgerTypedEncVars (reads : List (Var × Zkir.IrType × List Var)) : List Var :=
+  reads.flatMap fun (_, _, encVars) => encVars
+
+/-- Well-formedness check for `Stmt.ledgerTyped`. -/
+def ledgerTypedProblem (reads : List (Var × Zkir.IrType × List Var)) (ops : List (Op Expr)) :
+    Option String :=
+  let encVars := ledgerTypedEncVars reads
+  let boundVars := ledgerTypedBoundVars reads
+  if !(reads.all fun (_, ty, evs) => evs.length == ty.encodedWidth) then
+    some "typed ledger read encoding widths do not match their IrTypes"
+  else if !(allResults ops == encVars.map Expr.var) then
+    some s!"its popeq results are not exactly its encoded read variables {encVars}, in order"
+  else if !decide boundVars.Nodup then
+    some s!"it binds the same variable twice: {boundVars}"
+  else
+    match (ops.flatMap fun op => Expr.varsList (op.blank.encode Expr.const)).find? boundVars.contains with
+    | some v => some s!"an operand other than a popeq result mentions variable {v}, which the statement reads"
+    | none => none
+
 /-- What could make a statement's ledger instructions disagree with what it declares. -/
 def Stmt.ledgerProblem : Stmt → Option String
   | .ledger _ reads ops => IR.ledgerProblem reads ops
+  | .ledgerTyped _ reads ops => IR.ledgerTypedProblem reads ops
   | _ => none
 
 /-- A ledger statement whose instructions, as sent, are what it declares (see

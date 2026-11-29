@@ -8,9 +8,10 @@ import Damp.Proofs.Optimize.Bounds
 import Damp.Proofs.Optimize.MergeChecks
 import Damp.Proofs.LedgerAgreement
 import Damp.Proofs.Optimize.LedgerSound
+import Damp.Proofs.Optimize.DeadPhash
 
 namespace Damp.IR
-open Damp.Zkir (Prims Group Outcome)
+open Damp.Zkir (Prims Group Outcome IrType)
 open Damp.Exec
 
 namespace WitnessIfMerge
@@ -43,14 +44,7 @@ private theorem mBinds_eq_binds (t : Stmt) : t.mBinds = t.binds := by
   cases t <;> rfl
 
 private theorem stepOK_exec {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
-    StepOK p Exec.State.env (Exec.step p O) where
-  keeps _ _ t h u hu := Stmt.step_keeps t h u hu
-  check st t ht := step_check p O st t ht
-  bind st st' v _ e h := by
-    simp only [Exec.step] at h
-    cases he : e.eval p st.env with
-    | none => simp [he] at h
-    | some x => simp [he] at h; subst h; simp [Env.set]
+    StepOK p Exec.State.env (Exec.step p O) := step_stepOK p O
 
 private theorem defs_valid_forget (p : Prims) {D : Defs} {env : Env} (hD : D.Valid p env)
     (g : Expr) (name : String) (args : List Expr) (outs : List (Var × Option Range)) (sh : Shape) :
@@ -196,6 +190,7 @@ private theorem exprMaxVar_mem : ∀ (e : Expr) (v : Var), v ∈ e.vars → v �
       · exact Nat.le_trans (exprMaxVar_mem b v hb) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))
   | .hash xs, v, hv => by simp only [LedgerIfMerge.exprMaxVar]; exact exprListMaxVar_mem xs v hv 0
   | .phash _ _ xs, v, hv => by simp only [LedgerIfMerge.exprMaxVar]; exact exprListMaxVar_mem xs v hv 0
+  | .zop _ xs, v, hv => by simp only [LedgerIfMerge.exprMaxVar]; exact exprListMaxVar_mem xs v hv 0
 private theorem exprListMaxVar_mem : ∀ (xs : List Expr) (v : Var), v ∈ Expr.varsList xs → ∀ init,
     v ≤ xs.foldl (fun acc e => max acc (LedgerIfMerge.exprMaxVar e)) init
   | [], _, hv, _ => by cases hv
@@ -220,20 +215,28 @@ private theorem exprList_vars_mem {xs : List Expr} {v : Var} (hv : v ∈ Expr.va
       · obtain ⟨y, hy, hvy⟩ := ih h; exact ⟨y, by simp [hy], hvy⟩
 
 private theorem stmtMaxVar_uses : ∀ (s : Stmt) (v : Var), v ∈ s.mUses → v ≤ LedgerIfMerge.stmtMaxVar s
-  | .bind _ _ e, v, hv => by
+  | .bind _ _ e, v, hv | .bindVal _ _ e, v, hv => by
       simp only [Stmt.mUses] at hv
       exact Nat.le_trans (exprMaxVar_mem e v hv) (Nat.le_max_right _ _)
   | .assert c _, v, hv | .constrain c _, v, hv => by
       simp only [Stmt.mUses] at hv
       exact exprMaxVar_mem c v hv
-  | .witness g _ args _ _, v, hv => by
+  | .constrainEq a b, v, hv => by
+      simp only [Stmt.mUses, List.mem_append] at hv
+      rcases hv with h | h
+      · exact Nat.le_trans (exprMaxVar_mem a v h) (Nat.le_max_left _ _)
+      · exact Nat.le_trans (exprMaxVar_mem b v h) (Nat.le_max_right _ _)
+  | .unpack _ e _, v, hv => by
+      simp only [Stmt.mUses] at hv
+      exact Nat.le_trans (exprMaxVar_mem e v hv) (Nat.le_max_left _ _)
+  | .witness g _ args _ _, v, hv | .witnessTyped g _ args _ _, v, hv => by
       simp only [Stmt.mUses, List.mem_append] at hv
       rcases hv with hg | ha
       · exact Nat.le_trans (exprMaxVar_mem g v hg) (Nat.le_max_left _ _)
       · obtain ⟨x, hx, hvx⟩ := exprList_vars_mem ha
         have hm := (foldl_max_ge LedgerIfMerge.exprMaxVar args 0).2 x hx
         exact Nat.le_trans (exprMaxVar_mem x v hvx) (Nat.le_trans hm (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _)))
-  | .ledger g rs ops, v, hv => by
+  | .ledger g _ ops, v, hv | .ledgerTyped g _ ops, v, hv => by
       simp only [Stmt.mUses, List.mem_append] at hv
       rcases hv with hg | ho
       · exact Nat.le_trans (exprMaxVar_mem g v hg) (Nat.le_max_left _ _)
@@ -246,8 +249,21 @@ private theorem stmtMaxVar_uses : ∀ (s : Stmt) (v : Var), v ∈ s.mUses → v 
         exact Nat.le_trans h1 (Nat.le_trans h2 (Nat.le_trans h3 (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))))
 
 private theorem stmtMaxVar_binds : ∀ (s : Stmt) (v : Var), v ∈ s.mBinds → v ≤ LedgerIfMerge.stmtMaxVar s
-  | .bind w _ _, v, hv => by simp [Stmt.mBinds] at hv; subst hv; exact Nat.le_max_left _ _
-  | .assert .., _, hv | .constrain .., _, hv => by cases hv
+  | .bind w _ _, v, hv | .bindVal w _ _, v, hv => by
+      simp [Stmt.mBinds] at hv; subst hv; exact Nat.le_max_left _ _
+  | .assert .., _, hv | .constrain .., _, hv | .constrainEq .., _, hv => by cases hv
+  | .unpack _ _ outs, v, hv => by
+      simp only [Stmt.mBinds] at hv
+      exact Nat.le_trans ((foldl_max_ge id outs 0).2 v hv) (Nat.le_max_right _ _)
+  | .witnessTyped _ _ _ outs _, v, hv => by
+      simp only [Stmt.mBinds, List.mem_map] at hv
+      obtain ⟨p, hp, rfl⟩ := hv
+      exact Nat.le_trans ((foldl_max_ge Prod.fst outs 0).2 p hp)
+        (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))
+  | .ledgerTyped _ reads _, v, hv => by
+      simp only [Stmt.mBinds] at hv
+      exact Nat.le_trans ((foldl_max_ge id (ledgerTypedBoundVars reads) 0).2 v hv)
+        (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _))
   | .witness _ _ _ outs _, v, hv => by
       simp only [Stmt.mBinds, List.mem_map] at hv
       obtain ⟨p, hp, rfl⟩ := hv
@@ -275,60 +291,20 @@ private theorem maxCircuitVar_varsBelow (c : Circuit) :
   exact Nat.lt_succ_of_le (Nat.le_trans h2 h1)
 
 private theorem maxCircuitVar_outputs (c : Circuit) :
-    ∀ e ∈ c.outputs, ∀ v ∈ e.vars, v < LedgerIfMerge.maxCircuitVar c + 1 := by
+    ∀ e ∈ c.outputs, ∀ v ∈ e.1.vars, v < LedgerIfMerge.maxCircuitVar c + 1 := by
   intro e he v hv
-  have h1 : LedgerIfMerge.exprMaxVar e ≤ LedgerIfMerge.maxCircuitVar c := by
-    have hmo := (foldl_max_ge LedgerIfMerge.exprMaxVar c.outputs 0).2 e he
+  have h1 : LedgerIfMerge.exprMaxVar e.1 ≤ LedgerIfMerge.maxCircuitVar c := by
+    have hmo := (foldl_max_ge (fun e : Expr × IrType => LedgerIfMerge.exprMaxVar e.1) c.outputs 0).2 e he
     exact Nat.le_trans hmo (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _))
-  exact Nat.lt_succ_of_le (Nat.le_trans (exprMaxVar_mem e v hv) h1)
+  exact Nat.lt_succ_of_le (Nat.le_trans (exprMaxVar_mem e.1 v hv) h1)
 
-private theorem agree_env_set {cap : Var} {e₁ e₂ : Env} (h : ∀ v, v < cap → e₁ v = e₂ v)
-    (r : Var) (x : Fr) : ∀ v, v < cap → (e₁.set r x) v = (e₂.set r x) v := by
-  intro v hv
-  by_cases huv : v = r <;> simp [Env.set, huv]
-  exact h v hv
-
-private theorem agree_assign {cap : Var} :
-    ∀ (rs : List (Var × Option Range)) (xs : List Fr) (e₁ e₂ : Env),
-      (∀ v, v < cap → e₁ v = e₂ v) →
-      (match Exec.assign e₁ rs xs, Exec.assign e₂ rs xs with
-       | none, none => True
-       | some r₁, some r₂ => ∀ v, v < cap → r₁ v = r₂ v
-       | _, _ => False)
-  | [], [], _, _, h => by simp [Exec.assign]; exact h
-  | [], _ :: _, _, _, _ => by simp [Exec.assign]
-  | _ :: _, [], _, _, _ => by simp [Exec.assign]
-  | (r, rg) :: rs, x :: xs, e₁, e₂, h => by
-      simp only [Exec.assign]
-      cases rg with
-      | none => exact agree_assign rs xs (e₁.set r x) (e₂.set r x) (agree_env_set h r x)
-      | some rng =>
-          by_cases hr : rng.holds x
-          · simp only [hr, ite_true]
-            exact agree_assign rs xs (e₁.set r x) (e₂.set r x) (agree_env_set h r x)
-          · simp [hr]
-
-private theorem agree_readAll {cap : Var} :
-    ∀ (act : Bool) (outs : List (Var × Option Range)) (e₁ e₂ : Env) (priv : List Fr),
-      (∀ v, v < cap → e₁ v = e₂ v) →
-      (match readAll act e₁ outs priv, readAll act e₂ outs priv with
-       | none, none => True
-       | some (r₁, p₁), some (r₂, p₂) => p₁ = p₂ ∧ ∀ v, v < cap → r₁ v = r₂ v
-       | _, _ => False)
-  | _, [], e₁, e₂, priv, h => ⟨rfl, h⟩
-  | act, (r, rg) :: outs, e₁, e₂, priv, h => by
-      simp only [readAll, Option.bind_eq_bind]
-      cases h1 : Zkir.readOne act priv with
-      | none => simp
-      | some xp =>
-          simp only [Option.bind_some]
-          cases rg with
-          | none => exact agree_readAll act outs (e₁.set r xp.1) (e₂.set r xp.1) xp.2 (agree_env_set h r xp.1)
-          | some rng =>
-              by_cases hr : rng.holds xp.1
-              · simp only [hr, ite_true]
-                exact agree_readAll act outs (e₁.set r xp.1) (e₂.set r xp.1) xp.2 (agree_env_set h r xp.1)
-              · simp [hr]
+/-- Environments that agree below the circuit's fresh variables give the same outputs. -/
+private theorem evalOutputs_agree (p : Prims) (c : Circuit) {e₁ e₂ : Env}
+    (h : ∀ v, v < LedgerIfMerge.maxCircuitVar c + 1 → e₁ v = e₂ v) :
+    evalOutputs p e₂ c.outputs = evalOutputs p e₁ c.outputs :=
+  Emit.evalOutputs_congr p c.outputs fun v hv => by
+    obtain ⟨e, he, hve⟩ := List.mem_flatMap.mp hv
+    exact (h v (maxCircuitVar_outputs c e he v hve)).symm
 
 private theorem ledgerGroups_congr {p : Prims} {e₁ e₂ : Env} {act : Bool} {ops : List (Impact.Op Expr)}
     (h : ∀ v ∈ opsVars ops, e₁ v = e₂ v) :
@@ -371,93 +347,34 @@ private theorem request_congr {p : Prims} {e₁ e₂ : Env} {ops : List (Impact.
             exact ⟨op', by simp [hop'], e, he, hve⟩)
           simp only [Option.bind_some, ihr]
 
+private theorem uses_eq_mUses (st : Stmt) : Emit.uses st = st.mUses := by cases st <;> rfl
+
+private theorem agree_range {cap : Var} {e₁ e₂ : Env} (he : ∀ v, v < cap → e₁ v = e₂ v) {st : Stmt}
+    (hu : ∀ v ∈ st.mUses, v < cap) : Emit.Agree (Emit.uses st ++ List.range cap) e₁ e₂ := fun v hv => by
+  rcases List.mem_append.mp hv with hv | hv
+  · exact he v (hu v (uses_eq_mUses st ▸ hv))
+  · exact he v (List.mem_range.mp hv)
+
 private theorem stmt_exec_agreeBelow (p : Prims) {cap : Var} {s₁ s₂ : RunState}
     (h : RunAgreeBelow cap s₁ s₂) {st : Stmt} (hu : ∀ v ∈ st.mUses, v < cap) :
     RunAgreeBelowOpt cap (st.exec p s₁) (st.exec p s₂) := by
+  obtain ⟨e₁, pr, pu, gr⟩ := s₁
+  obtain ⟨e₂, pr₂, pu₂, gr₂⟩ := s₂
   obtain ⟨hpr, hpu, hgr, he⟩ := h
-  cases st with
-  | bind v hint e =>
-      have hev : e.eval p s₁.env = e.eval p s₂.env :=
-        Expr.eval_congr_vars p e fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Stmt.exec, hev, Option.bind_eq_bind]
-      cases e.eval p s₂.env with
+  dsimp only at hpr hpu hgr he
+  subst hpr hpu hgr
+  cases h1 : st.exec p { env := e₁, priv := pr, pub := pu, groups := gr } with
+  | some r₁ =>
+      obtain ⟨e₂', h2, hag⟩ := Emit.stmt_congr p st e₁ e₂ pr pu gr r₁ (agree_range he hu) h1
+      rw [h2]
+      exact ⟨rfl, rfl, rfl, fun v hv => hag v (List.mem_append_right _ (List.mem_range.mpr hv))⟩
+  | none =>
+      cases h2 : st.exec p { env := e₂, priv := pr, pub := pu, groups := gr } with
       | none => trivial
-      | some x => exact ⟨hpr, hpu, hgr, agree_env_set he v x⟩
-  | assert c msg =>
-      have hc : c.eval p s₁.env = c.eval p s₂.env :=
-        Expr.eval_congr_vars p c fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Stmt.exec, hc, Option.bind_eq_bind]
-      cases c.eval p s₂.env with
-      | none => simp [RunAgreeBelowOpt]
-      | some cv =>
-          simp only [Option.bind_some]
-          cases asBool cv with
-          | none => simp [RunAgreeBelowOpt]
-          | some cb =>
-              cases cb
-              · simp [RunAgreeBelowOpt]
-              · simp [RunAgreeBelowOpt, RunAgreeBelow, hpr, hpu, hgr]; exact he
-  | constrain e r =>
-      have hev : e.eval p s₁.env = e.eval p s₂.env :=
-        Expr.eval_congr_vars p e fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Stmt.exec, hev, Option.bind_eq_bind]
-      cases e.eval p s₂.env with
-      | none => simp [RunAgreeBelowOpt]
-      | some x =>
-          by_cases hx : r.holds x
-          · simp [hx, RunAgreeBelowOpt, RunAgreeBelow, hpr, hpu, hgr]; exact he
-          · simp [hx, RunAgreeBelowOpt]
-  | witness g name args outs sh =>
-      have hg : g.eval p s₁.env = g.eval p s₂.env :=
-        Expr.eval_congr_vars p g fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Stmt.exec, hg, hpr, Option.bind_eq_bind]
-      cases g.eval p s₂.env with
-      | none => simp [RunAgreeBelowOpt]
-      | some gv =>
-          simp only [Option.bind_some]
-          by_cases hoe : outs.isEmpty
-          · simp only [hoe, ite_true]; exact ⟨hpr, hpu, hgr, he⟩
-          · simp only [hoe, Bool.false_eq_true, ite_false]
-            cases asBool gv with
-            | none => simp [RunAgreeBelowOpt]
-            | some cb =>
-                have hra := agree_readAll cb outs s₁.env s₂.env s₂.priv he
-                cases h1 : readAll cb s₁.env outs s₂.priv <;>
-                  cases h2 : readAll cb s₂.env outs s₂.priv <;>
-                  simp_all [RunAgreeBelowOpt, RunAgreeBelow]
-  | ledger g rs ops =>
-      have hg : g.eval p s₁.env = g.eval p s₂.env :=
-        Expr.eval_congr_vars p g fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Stmt.exec, hg, hpu, Option.bind_eq_bind]
-      cases g.eval p s₂.env with
-      | none => simp [RunAgreeBelowOpt]
-      | some gv =>
-          simp only [Option.bind_some]
-          by_cases hemp : (rs.isEmpty && ops.isEmpty) = true
-          · simp only [hemp, ite_true]; exact ⟨hpr, hpu, hgr, he⟩
-          · simp only [hemp, Bool.false_eq_true, ite_false]
-            cases asBool gv with
-            | none => simp [RunAgreeBelowOpt]
-            | some cb =>
-                simp only [Option.bind_some]
-                have hra := agree_readAll cb (rs.map fun v => (v, none)) s₁.env s₂.env s₂.pub he
-                cases h1 : readAll cb s₁.env (rs.map fun v => (v, none)) s₂.pub with
-                | none => cases h2 : readAll cb s₂.env (rs.map fun v => (v, none)) s₂.pub <;> simp_all [RunAgreeBelowOpt]
-                | some rp1 =>
-                    cases h2 : readAll cb s₂.env (rs.map fun v => (v, none)) s₂.pub with
-                    | none => simp_all
-                    | some rp2 =>
-                        rw [h1, h2] at hra
-                        obtain ⟨hpu', henv⟩ := hra
-                        simp only [Option.bind_some]
-                        have hlg : ledgerGroups p rp1.1 cb ops = ledgerGroups p rp2.1 cb ops :=
-                          ledgerGroups_congr fun v hv => henv v (hu v (by simp [Stmt.mUses, hv]))
-                        rw [hlg]
-                        cases ledgerGroups p rp2.1 cb ops with
-                        | none => simp [RunAgreeBelowOpt]
-                        | some gs =>
-                            simp only [Option.bind_some, RunAgreeBelowOpt, RunAgreeBelow]
-                            exact ⟨hpr, hpu', by rw [hgr], henv⟩
+      | some r₂ =>
+          obtain ⟨_, h1', _⟩ := Emit.stmt_congr p st e₂ e₁ pr pu gr r₂
+            (agree_range (fun v hv => (he v hv).symm) hu) h2
+          rw [h1] at h1'; cases h1'
 
 private theorem execAll_agreeBelow (p : Prims) {cap : Var} :
     ∀ (l : List Stmt) (_hl : VarsBelow cap l) {s₁ s₂ : RunState},
@@ -482,152 +399,24 @@ private theorem stmt_step_agreeBelow {ω σ : Type} (p : Prims) (O : Exec.Oracle
     {cap : Var} {s₁ s₂ : Exec.State ω σ} (h : ExecAgreeBelow cap s₁ s₂) {st : Stmt}
     (hu : ∀ v ∈ st.mUses, v < cap) :
     ExecAgreeBelowOpt cap (Exec.step p O s₁ st) (Exec.step p O s₂ st) := by
+  obtain ⟨e₁, pr, pu, gr, ps, l⟩ := s₁
+  obtain ⟨e₂, pr₂, pu₂, gr₂, ps₂, l₂⟩ := s₂
   obtain ⟨hpr, hpu, hgr, hps, hl, he⟩ := h
-  cases st with
-  | bind v hint e =>
-      have hev : e.eval p s₁.env = e.eval p s₂.env :=
-        Expr.eval_congr_vars p e fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Exec.step, hev, Option.bind_eq_bind]
-      cases e.eval p s₂.env with
+  dsimp only at hpr hpu hgr hps hl he
+  subst hpr hpu hgr hps hl
+  cases h1 : Exec.step p O { env := e₁, priv := pr, pub := pu, groups := gr, private_ := ps, ledger := l } st with
+  | some r₁ =>
+      obtain ⟨e₂', h2, hag⟩ := step_congr p O st e₁ e₂ pr pu gr ps l r₁ (agree_range he hu) h1
+      rw [h2]
+      exact ⟨rfl, rfl, rfl, rfl, rfl,
+        fun v hv => hag v (List.mem_append_right _ (List.mem_range.mpr hv))⟩
+  | none =>
+      cases h2 : Exec.step p O { env := e₂, priv := pr, pub := pu, groups := gr, private_ := ps, ledger := l } st with
       | none => trivial
-      | some x => exact ⟨hpr, hpu, hgr, hps, hl, agree_env_set he v x⟩
-  | assert c msg =>
-      have hc : c.eval p s₁.env = c.eval p s₂.env :=
-        Expr.eval_congr_vars p c fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Exec.step, hc, Option.bind_eq_bind]
-      cases c.eval p s₂.env with
-      | none => simp [ExecAgreeBelowOpt]
-      | some cv =>
-          simp only [Option.bind_some]
-          cases asBool cv with
-          | none => simp [ExecAgreeBelowOpt]
-          | some cb =>
-              cases cb
-              · simp [ExecAgreeBelowOpt]
-              · simp [ExecAgreeBelowOpt, ExecAgreeBelow, hpr, hpu, hgr, hps, hl]; exact he
-  | constrain e r =>
-      have hev : e.eval p s₁.env = e.eval p s₂.env :=
-        Expr.eval_congr_vars p e fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Exec.step, hev, Option.bind_eq_bind]
-      cases e.eval p s₂.env with
-      | none => simp [ExecAgreeBelowOpt]
-      | some x =>
-          by_cases hx : r.holds x
-          · simp [hx, ExecAgreeBelowOpt, ExecAgreeBelow, hpr, hpu, hgr, hps, hl]; exact he
-          · simp [hx, ExecAgreeBelowOpt]
-  | witness g name args outs sh =>
-      have hg : g.eval p s₁.env = g.eval p s₂.env :=
-        Expr.eval_congr_vars p g fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      have ha : Expr.evalList p s₁.env args = Expr.evalList p s₂.env args :=
-        Expr.evalList_congr_vars p args fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      simp only [Exec.step, hg, ha, hps, hl, Option.bind_eq_bind]
-      cases g.eval p s₂.env with
-      | none => simp [ExecAgreeBelowOpt]
-      | some gv =>
-          simp only [Option.bind_some]
-          by_cases hoe : outs.isEmpty = true
-          · simp only [hoe, ite_true]
-            by_cases h1 : gv = 1
-            · simp only [h1, ite_true]
-              cases Expr.evalList p s₂.env args with
-              | none => simp [ExecAgreeBelowOpt]
-              | some av =>
-                  simp only [Option.bind_some]
-                  cases O.witness name av s₂.private_ s₂.ledger with
-                  | none => simp [ExecAgreeBelowOpt]
-                  | some wl =>
-                      by_cases hve : wl.1.isEmpty = true
-                      · simp only [Option.bind_some, hve, ite_true, ExecAgreeBelowOpt]
-                        exact ⟨hpr, hpu, hgr, rfl, rfl, he⟩
-                      · simp only [Option.bind_some, ite_eq_right hve, ExecAgreeBelowOpt]
-            · simp only [h1, ite_false]; exact ⟨hpr, hpu, hgr, hps, hl, he⟩
-          · simp only [hoe, Bool.false_eq_true, ite_false]
-            cases asBool gv with
-            | none => simp [ExecAgreeBelowOpt]
-            | some cb =>
-                cases cb
-                · simp only [Option.bind_some, Bool.false_eq_true, ite_false]
-                  have hag := agree_assign outs (outs.map fun _ => 0) s₁.env s₂.env he
-                  cases ha1 : Exec.assign s₁.env outs (outs.map fun _ => 0) <;>
-                    cases ha2 : Exec.assign s₂.env outs (outs.map fun _ => 0) <;>
-                    simp_all [ExecAgreeBelowOpt, ExecAgreeBelow]
-                · simp only [Option.bind_some, ite_true]
-                  cases Expr.evalList p s₂.env args with
-                  | none => simp [ExecAgreeBelowOpt]
-                  | some av =>
-                      simp only [Option.bind_some]
-                      cases O.witness name av s₂.private_ s₂.ledger with
-                      | none => simp [ExecAgreeBelowOpt]
-                      | some wl =>
-                          have hag := agree_assign outs wl.1 s₁.env s₂.env he
-                          cases ha1 : Exec.assign s₁.env outs wl.1 <;>
-                            cases ha2 : Exec.assign s₂.env outs wl.1 <;>
-                            simp_all [ExecAgreeBelowOpt, ExecAgreeBelow]
-  | ledger g rs ops =>
-      have hg : g.eval p s₁.env = g.eval p s₂.env :=
-        Expr.eval_congr_vars p g fun w hw => he w (hu w (by simp [Stmt.mUses, hw]))
-      have hreq : Exec.request p s₁.env ops = Exec.request p s₂.env ops :=
-        request_congr fun v hv => he v (hu v (by simp [Stmt.mUses, hv]))
-      simp only [Exec.step, hg, hreq, hl, Option.bind_eq_bind]
-      cases g.eval p s₂.env with
-      | none => simp [ExecAgreeBelowOpt]
-      | some gv =>
-          simp only [Option.bind_some]
-          by_cases hemp : (rs.isEmpty && ops.isEmpty) = true
-          · simp only [hemp, ite_true]; exact ⟨hpr, hpu, hgr, hps, hl, he⟩
-          · simp only [hemp, Bool.false_eq_true, ite_false]
-            cases asBool gv with
-            | none => simp [ExecAgreeBelowOpt]
-            | some cb =>
-                cases cb
-                · simp only [Option.bind_some, Bool.false_eq_true, ite_false]
-                  have hag := agree_assign (rs.map fun v => (v, none)) (rs.map fun _ => 0) s₁.env s₂.env he
-                  cases ha1 : Exec.assign s₁.env (rs.map fun v => (v, none)) (rs.map fun _ => 0) with
-                  | none =>
-                      cases ha2 : Exec.assign s₂.env (rs.map fun v => (v, none)) (rs.map fun _ => 0) <;>
-                        simp_all [ExecAgreeBelowOpt]
-                  | some env1 =>
-                      cases ha2 : Exec.assign s₂.env (rs.map fun v => (v, none)) (rs.map fun _ => 0) with
-                      | none => simp_all
-                      | some env2 =>
-                          rw [ha1, ha2] at hag
-                          simp only [Option.bind_some]
-                          have hlg : ledgerGroups p env1 false ops = ledgerGroups p env2 false ops :=
-                            ledgerGroups_congr fun v hv => hag v (hu v (by simp [Stmt.mUses, hv]))
-                          rw [hlg]
-                          cases ledgerGroups p env2 false ops with
-                          | none => simp [ExecAgreeBelowOpt]
-                          | some gs =>
-                              simp only [Option.bind_some, ExecAgreeBelowOpt, ExecAgreeBelow]
-                              exact ⟨hpr, by rw [hpu], by rw [hgr], hps, rfl, hag⟩
-                · simp only [Option.bind_some, ite_true]
-                  cases Exec.request p s₂.env ops with
-                  | none => simp [ExecAgreeBelowOpt]
-                  | some req =>
-                      simp only [Option.bind_some]
-                      cases O.ledger req s₂.ledger with
-                      | none => simp [ExecAgreeBelowOpt]
-                      | some res =>
-                          simp only [Option.bind_some]
-                          have hag := agree_assign (rs.map fun v => (v, none)) res.1 s₁.env s₂.env he
-                          cases ha1 : Exec.assign s₁.env (rs.map fun v => (v, none)) res.1 with
-                          | none =>
-                              cases ha2 : Exec.assign s₂.env (rs.map fun v => (v, none)) res.1 <;>
-                                simp_all [ExecAgreeBelowOpt]
-                          | some env1 =>
-                              cases ha2 : Exec.assign s₂.env (rs.map fun v => (v, none)) res.1 with
-                              | none => simp_all
-                              | some env2 =>
-                                  rw [ha1, ha2] at hag
-                                  simp only [Option.bind_some]
-                                  have hlg : ledgerGroups p env1 true ops = ledgerGroups p env2 true ops :=
-                                    ledgerGroups_congr fun v hv => hag v (hu v (by simp [Stmt.mUses, hv]))
-                                  rw [hlg]
-                                  cases ledgerGroups p env2 true ops with
-                                  | none => simp [ExecAgreeBelowOpt]
-                                  | some gs =>
-                                      simp only [Option.bind_some, ExecAgreeBelowOpt, ExecAgreeBelow]
-                                      exact ⟨hpr, by rw [hpu], by rw [hgr], hps, rfl, hag⟩
+      | some r₂ =>
+          obtain ⟨_, h1', _⟩ := step_congr p O st e₂ e₁ pr pu gr ps l r₂
+            (agree_range (fun v hv => (he v hv).symm) hu) h2
+          rw [h1] at h1'; cases h1'
 
 private theorem steps_agreeBelow {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {cap : Var} :
     ∀ (l : List Stmt) (_hl : VarsBelow cap l) {s₁ s₂ : Exec.State ω σ},
@@ -667,10 +456,11 @@ private theorem compGuards_eval {p : Prims} {D : Defs} {f : Bounds.UB} {env : En
   rcases hnot with hn | hn
   · have he := isNot_eval hD hn
     rcases h01 with rfl | rfl
-    · exact Or.inr ⟨hx₁, by simp [he, Expr.eval, hx₁, asBool_zero, Fr.ofInt_one]⟩
-    · exact Or.inl ⟨hx₁, by simp [he, Expr.eval, hx₁, asBool_one, Fr.ofInt_zero]⟩
+    · exact Or.inr ⟨hx₁, by simp [he, hx₁, asBool_zero, Fr.ofInt_one]⟩
+    · exact Or.inl ⟨hx₁, by simp [he, hx₁, asBool_one, Fr.ofInt_zero]⟩
   · have he := isNot_eval hD hn
-    simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def, Fr.ofInt_zero, Fr.ofInt_one] at he
+    simp only [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, Option.pure_def, Fr.ofInt_zero,
+      Fr.ofInt_one] at he
     cases hg2 : g₂.eval p env with
     | none => simp [hg2, hx₁] at he
     | some v₂ =>
@@ -698,18 +488,21 @@ private theorem compGuards_eval {p : Prims} {D : Defs} {f : Bounds.UB} {env : En
               exact Or.inr ⟨by rw [hx₁, he], by rw [hv1]⟩
 
 private def zeroVars (rs : List Var) (env : Env) : Env :=
-  fun w => if rs.contains w then 0 else env w
+  fun w => if rs.contains w then .native 0 else env w
 
 private theorem zeroVars_eq_of_mem {rs : List Var} {env : Env} {w : Var} (hw : w ∈ rs) :
-    zeroVars rs env w = 0 := by simp [zeroVars, hw]
+    zeroVars rs env w = .native 0 := by simp [zeroVars, hw]
 
 private theorem zeroVars_eq_of_not_mem {rs : List Var} {env : Env} {w : Var} (hw : w ∉ rs) :
     zeroVars rs env w = env w := by simp [zeroVars, hw]
 
-private theorem zeroVars_set_comm {rs : List Var} {v : Var} (hv : v ∉ rs) (x : Fr) (env : Env) :
-    zeroVars rs (env.set v x) = (zeroVars rs env).set v x := by
+private theorem zeroVars_setVal_comm {rs : List Var} {v : Var} (hv : v ∉ rs) (x : Zkir.Value) (env : Env) :
+    zeroVars rs (env.setVal v x) = (zeroVars rs env).setVal v x := by
   funext w
-  by_cases h1 : w ∈ rs <;> by_cases h2 : w = v <;> simp_all [zeroVars, Env.set]
+  by_cases h1 : w ∈ rs <;> by_cases h2 : w = v <;> simp_all [zeroVars, Env.setVal]
+
+private theorem zeroVars_set_comm {rs : List Var} {v : Var} (hv : v ∉ rs) (x : Fr) (env : Env) :
+    zeroVars rs (env.set v x) = (zeroVars rs env).set v x := zeroVars_setVal_comm hv (.native x) env
 
 private theorem zeroVars_comm (rs₁ rs₂ : List Var) (env : Env) :
     zeroVars rs₁ (zeroVars rs₂ env) = zeroVars rs₂ (zeroVars rs₁ env) := by
@@ -934,7 +727,7 @@ private theorem guardImplies_zero {p : Prims} {D : Defs} {env : Env} {wg g₁ : 
     | select a b c =>
         rw [hres] at hwg' hmat
         dsimp only at hmat
-        simp only [Expr.eval, Option.bind_eq_bind] at hwg'
+        simp only [Expr.eval_select, Option.bind_eq_bind] at hwg'
         cases ha : a.eval p env with
         | none => simp [ha] at hwg'
         | some av =>
@@ -977,7 +770,7 @@ private theorem guardImplies_zero {p : Prims} {D : Defs} {env : Env} {wg g₁ : 
     | mul a b =>
         rw [hres] at hwg' hmat
         dsimp only at hmat
-        simp only [Expr.eval, Option.bind_eq_bind] at hwg'
+        simp only [Expr.eval_mul, Option.bind_eq_bind] at hwg'
         cases ha : a.eval p env with
         | none => simp [ha] at hwg'
         | some av =>
@@ -1023,6 +816,205 @@ private theorem witness_step_zero {ω σ : Type} (p : Prims) (O : Exec.Oracles �
     simp [Exec.step, hg, fr_one_ne_zero.symm, zeroVars_nil]
   · simp [Exec.step, hg, Bool.eq_false_iff.mpr hoe, asBool_zero, assign_false_eq outs s.env h0]
 
+/-! ## Statements that ask no oracle
+
+A statement that asks no oracle (`Exec.Stmt.isLocal`) turns the environment into
+another one and touches nothing else (`localRun`). It commutes with a witness
+call whose results it neither reads nor binds: the call overwrites those
+variables (`ovw`) with values that do not depend on what the statement binds. -/
+
+/-- `env` with the variables `rs` holding what they hold in `φ`. -/
+private def ovw (rs : List Var) (φ env : Env) : Env := fun w => if rs.contains w then φ w else env w
+
+private theorem ovw_of_mem {rs : List Var} {φ env : Env} {w : Var} (hw : w ∈ rs) :
+    ovw rs φ env w = φ w := by simp [ovw, hw]
+
+private theorem ovw_of_not_mem {rs : List Var} {φ env : Env} {w : Var} (hw : w ∉ rs) :
+    ovw rs φ env w = env w := by simp [ovw, hw]
+
+private theorem ovw_nil (φ env : Env) : ovw [] φ env = env := by
+  funext w; simp [ovw]
+
+private theorem ovw_zeroVars (rs : List Var) (e e' : Env) :
+    ovw rs (zeroVars rs e) e' = zeroVars rs e' := by
+  funext w; by_cases h : w ∈ rs <;> simp [ovw, zeroVars, h]
+
+/-- What a witness call reads does not depend on the environment it reads into. -/
+private theorem readAll_ovw (act : Bool) (outs : List (Var × Option Range)) (e e' : Env) (st : List Fr) :
+    readAll act e' outs st =
+      (readAll act e outs st).map fun ep => (ovw (outs.map Prod.fst) ep.1 e', ep.2) := by
+  have hp := readAll_pair act outs e e' st
+  cases h1 : readAll act e outs st with
+  | none =>
+      cases h2 : readAll act e' outs st with
+      | none => rfl
+      | some _ => rw [h1, h2] at hp; exact False.elim hp
+  | some a =>
+      cases h2 : readAll act e' outs st with
+      | none => rw [h1, h2] at hp; exact False.elim hp
+      | some b =>
+          rw [h1, h2] at hp
+          obtain ⟨hst, hin, hout⟩ := hp
+          simp only [Option.map_some, Option.some.injEq]
+          refine Prod.ext (funext fun w => ?_) hst.symm
+          show b.1 w = ovw (outs.map Prod.fst) a.1 e' w
+          by_cases hw : w ∈ outs.map Prod.fst
+          · rw [ovw_of_mem hw]; exact (hin w hw).symm
+          · rw [ovw_of_not_mem hw]; exact (hout w hw).2
+
+/-- `readAll_ovw` for the executor. -/
+private theorem assign_ovw (outs : List (Var × Option Range)) (xs : List Fr) (e e' : Env) :
+    Exec.assign e' outs xs = (Exec.assign e outs xs).map fun r => ovw (outs.map Prod.fst) r e' := by
+  have hp := assign_pair outs e e' xs
+  cases h1 : Exec.assign e outs xs with
+  | none =>
+      cases h2 : Exec.assign e' outs xs with
+      | none => rfl
+      | some _ => rw [h1, h2] at hp; exact False.elim hp
+  | some a =>
+      cases h2 : Exec.assign e' outs xs with
+      | none => rw [h1, h2] at hp; exact False.elim hp
+      | some b =>
+          rw [h1, h2] at hp
+          obtain ⟨hin, hout⟩ := hp
+          simp only [Option.map_some, Option.some.injEq]
+          funext w
+          by_cases hw : w ∈ outs.map Prod.fst
+          · rw [ovw_of_mem hw]; exact (hin w hw).symm
+          · rw [ovw_of_not_mem hw]; exact (hout w hw).2
+
+/-- The environment a statement that asks no oracle leaves, from the one it starts in. -/
+private def localRun (p : Prims) (u : Stmt) (env : Env) : Option Env :=
+  (u.exec p { env, priv := [], pub := [] }).map (·.env)
+
+private theorem exec_localRun (p : Prims) {u : Stmt} (hl : Exec.Stmt.isLocal u = true) (s : RunState) :
+    u.exec p s = (localRun p u s.env).map fun e => { s with env := e } := by
+  cases u with
+  | witness | ledger | witnessTyped | ledgerTyped => cases hl
+  | bind v _ e =>
+      simp only [localRun, Stmt.exec, Option.bind_eq_bind, Option.pure_def]
+      cases e.eval p s.env <;> rfl
+  | bindVal v _ e =>
+      simp only [localRun, Stmt.exec, Option.bind_eq_bind, Option.pure_def]
+      cases e.evalVal p s.env <;> rfl
+  | assert c _ =>
+      simp only [localRun, Stmt.exec, Option.bind_eq_bind, Option.pure_def]
+      cases c.eval p s.env with
+      | none => rfl
+      | some x =>
+          simp only [Option.bind_some]
+          cases asBool x with
+          | none => rfl
+          | some b => cases b <;> rfl
+  | constrain e r =>
+      simp only [localRun, Stmt.exec, Option.bind_eq_bind, Option.pure_def]
+      cases e.eval p s.env with
+      | none => rfl
+      | some x => simp only [Option.bind_some]; split <;> rfl
+  | constrainEq a b =>
+      simp only [localRun, Stmt.exec, Option.bind_eq_bind, Option.pure_def]
+      cases a.evalVal p s.env with
+      | none => rfl
+      | some va => cases b.evalVal p s.env <;> simp <;> split <;> rfl
+  | unpack op inp outs =>
+      simp only [localRun, Stmt.exec, Option.bind_eq_bind, Option.pure_def]
+      cases inp.evalVal p s.env with
+      | none => rfl
+      | some v =>
+          simp only [Option.bind_some]
+          cases op.eval p v with
+          | none => rfl
+          | some vs => simp only [Option.bind_some]; split <;> rfl
+
+private theorem step_localRun {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {u : Stmt}
+    (hl : Exec.Stmt.isLocal u = true) (s : Exec.State ω σ) :
+    Exec.step p O s u = (localRun p u s.env).map fun e => { s with env := e } := by
+  rw [Exec.step_local p O hl, localRun, Option.map_map]; rfl
+
+private theorem localRun_frame {p : Prims} {u : Stmt} {e e' : Env} (h : localRun p u e = some e') :
+    ∀ w, w ∉ u.mBinds → e' w = e w := by
+  simp only [localRun, Option.map_eq_some_iff] at h
+  obtain ⟨r, hr, rfl⟩ := h
+  exact fun w hw => (exec_stepOK p).keeps _ _ u hr w (by rwa [← mBinds_eq_binds])
+
+/-- Overwriting variables a statement neither reads nor binds commutes with running it. -/
+private theorem localRun_ovw (p : Prims) {u : Stmt} {O : List Var} (hdu : ∀ v ∈ u.mUses, v ∉ O)
+    (hdb : ∀ v ∈ u.mBinds, v ∉ O) (φ e : Env) (hφ : ∀ w, w ∉ O → φ w = e w) :
+    localRun p u φ = (localRun p u e).map (ovw O φ) := by
+  have hag : Emit.Agree (Emit.uses u ++ u.mBinds) e φ := fun v hv => by
+    rcases List.mem_append.mp hv with h | h
+    · exact (hφ v (hdu v (uses_eq_mUses u ▸ h))).symm
+    · exact (hφ v (hdb v h)).symm
+  unfold localRun
+  cases h1 : u.exec p { env := e, priv := [], pub := [] } with
+  | some r₁ =>
+      obtain ⟨e₂', h2, hag'⟩ := Emit.stmt_congr p u e φ [] [] [] r₁ hag h1
+      have hk1 := (exec_stepOK p).keeps _ _ u h1
+      have hk2 := (exec_stepOK p).keeps _ _ u h2
+      rw [h2]
+      simp only [Option.map_some, Option.some.injEq]
+      funext w
+      by_cases hb : w ∈ u.mBinds
+      · rw [ovw_of_not_mem (hdb w hb)]; exact (hag' w (List.mem_append_right _ hb)).symm
+      · have hb' : w ∉ u.binds := by rwa [← mBinds_eq_binds]
+        by_cases hO : w ∈ O
+        · rw [ovw_of_mem hO]; exact hk2 w hb'
+        · rw [ovw_of_not_mem hO]; exact (hk2 w hb').trans ((hφ w hO).trans (hk1 w hb').symm)
+  | none =>
+      cases h2 : u.exec p { env := φ, priv := [], pub := [] } with
+      | none => rfl
+      | some r₂ =>
+          obtain ⟨_, h1', _⟩ := Emit.stmt_congr p u φ e [] [] [] r₂ (fun v hv => (hag v hv).symm) h2
+          rw [h1] at h1'; cases h1'
+
+/-- A statement `u` that asks no oracle commutes with a statement `s₂` whose results it
+    neither reads nor binds, when `s₂` writes the same results after `u` as before it. -/
+private theorem local_commute {S : Type} {p : Prims} {envOf : S → Env} {step : S → Stmt → Option S}
+    (hs : StepOK p envOf step) (setEnv : S → Env → S) {u s₂ : Stmt}
+    (hloc : ∀ t, step t u = (localRun p u (envOf t)).map (setEnv t))
+    (hdu : ∀ v ∈ u.mUses, v ∉ s₂.mBinds) (hdb : ∀ v ∈ u.mBinds, v ∉ s₂.mBinds) (s : S)
+    (hT : ∀ e', localRun p u (envOf s) = some e' →
+      step (setEnv s e') s₂ = (step s s₂).map fun r => setEnv r (ovw s₂.mBinds (envOf r) e')) :
+    (step s u).bind (fun r => step r s₂) = (step s s₂).bind (fun r => step r u) := by
+  have hr : ∀ r, step s s₂ = some r →
+      step r u = (localRun p u (envOf s)).map fun e' => setEnv r (ovw s₂.mBinds (envOf r) e') := by
+    intro r h
+    rw [hloc r, localRun_ovw p hdu hdb (envOf r) (envOf s) fun w hw =>
+      hs.keeps s r s₂ h w (by rwa [← mBinds_eq_binds]), Option.map_map]
+    rfl
+  rw [hloc s]
+  cases hL : localRun p u (envOf s) with
+  | none =>
+      cases h2 : step s s₂ with
+      | none => rfl
+      | some r => simp only [Option.map_none, Option.bind_none, Option.bind_some, hr r h2, hL]
+  | some e' =>
+      simp only [Option.map_some, Option.bind_some]
+      rw [hT e' hL]
+      cases h2 : step s s₂ with
+      | none => rfl
+      | some r => simp only [Option.map_some, Option.bind_some, hr r h2, hL]
+
+private theorem local_commute_exec (p : Prims) {u s₂ : Stmt} (hl : Exec.Stmt.isLocal u = true)
+    (hdu : ∀ v ∈ u.mUses, v ∉ s₂.mBinds) (hdb : ∀ v ∈ u.mBinds, v ∉ s₂.mBinds) (s : RunState)
+    (hT : ∀ e', localRun p u s.env = some e' →
+      s₂.exec p { s with env := e' } =
+        (s₂.exec p s).map fun r => { r with env := ovw s₂.mBinds r.env e' }) :
+    (u.exec p s).bind (fun r => s₂.exec p r) = (s₂.exec p s).bind (fun r => u.exec p r) :=
+  local_commute (envOf := RunState.env) (step := fun st t => t.exec p st) (exec_stepOK p)
+    (fun t e => { t with env := e }) (exec_localRun p hl) hdu hdb s hT
+
+private theorem local_commute_step {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {u s₂ : Stmt}
+    (hl : Exec.Stmt.isLocal u = true)
+    (hdu : ∀ v ∈ u.mUses, v ∉ s₂.mBinds) (hdb : ∀ v ∈ u.mBinds, v ∉ s₂.mBinds) (s : Exec.State ω σ)
+    (hT : ∀ e', localRun p u s.env = some e' →
+      Exec.step p O { s with env := e' } s₂ =
+        (Exec.step p O s s₂).map fun r => { r with env := ovw s₂.mBinds r.env e' }) :
+    (Exec.step p O s u).bind (fun r => Exec.step p O r s₂) =
+      (Exec.step p O s s₂).bind (fun r => Exec.step p O r u) :=
+  local_commute (envOf := Exec.State.env) (step := Exec.step p O) (stepOK_exec p O)
+    (fun t e => { t with env := e }) (step_localRun p O hl) hdu hdb s hT
+
 private theorem stmt_commute_exec (p : Prims) {D : Defs} {g₁ g₂ : Expr}
     {name₂ : String} {args₂ : List Expr} {outs₂ : List (Var × Option Range)} {sh₂ : Shape}
     (h0₂ : outs₂.all (fun (_, r) => r.all (fun rng => rng.holds 0)) = true)
@@ -1044,48 +1036,17 @@ private theorem stmt_commute_exec (p : Prims) {D : Defs} {g₁ g₂ : Expr}
   · have hs2 : (Stmt.witness g₂ name₂ args₂ outs₂ sh₂).exec p s =
         some { s with env := zeroVars (outs₂.map Prod.fst) s.env } :=
       witness_exec_zero p g₂ name₂ args₂ outs₂ sh₂ s hg2 h0₂
+    by_cases hl : Exec.Stmt.isLocal u = true
+    · refine local_commute_exec p (s₂ := .witness g₂ name₂ args₂ outs₂ sh₂) hl hu_uses hu_binds_o2 s
+        fun e' he' => ?_
+      have hg2' : g₂.eval p e' = some 0 := (Expr.eval_congr_vars p g₂ fun v hv =>
+        localRun_frame he' v (fun hm => hu_binds_g2 v hm hv)).trans hg2
+      rw [hs2, witness_exec_zero p g₂ name₂ args₂ outs₂ sh₂ { s with env := e' } hg2' h0₂]
+      simp only [Option.map_some, Stmt.mBinds, ovw_zeroVars]
     rw [hs2, Option.bind_some]
     cases u with
-    | bind bv bhint be =>
-        have hbe : be.eval p (zeroVars (outs₂.map Prod.fst) s.env) = be.eval p s.env :=
-          Expr.eval_congr_vars p be fun v hv => zeroVars_eq_of_not_mem (hu_uses v (by simp [Stmt.mUses, hv]))
-        simp only [Stmt.exec.eq_1, hbe, Option.bind_eq_bind]
-        cases hbe_s : be.eval p s.env with
-        | none => rfl
-        | some x =>
-            simp only [Option.bind_some, Option.pure_def]
-            have hg2' : g₂.eval p (s.env.set bv x) = some 0 :=
-              (Expr.eval_congr_vars p g₂ fun v hv => by
-                have hne : v ≠ bv := fun he => hu_binds_g2 bv (by simp [Stmt.mBinds]) (he ▸ hv)
-                simp [Env.set, hne]).trans hg2
-            have hs2' : (Stmt.witness g₂ name₂ args₂ outs₂ sh₂).exec p { s with env := s.env.set bv x } =
-                some { s with env := zeroVars (outs₂.map Prod.fst) (s.env.set bv x) } :=
-              witness_exec_zero p g₂ name₂ args₂ outs₂ sh₂ _ hg2' h0₂
-            rw [hs2']
-            simp only [zeroVars_set_comm (hu_binds_o2 bv (by simp [Stmt.mBinds]))]
-    | assert ac amsg =>
-        have hac : ac.eval p (zeroVars (outs₂.map Prod.fst) s.env) = ac.eval p s.env :=
-          Expr.eval_congr_vars p ac fun v hv => zeroVars_eq_of_not_mem (hu_uses v (by simp [Stmt.mUses, hv]))
-        simp only [Stmt.exec.eq_2, hac, Option.bind_eq_bind]
-        cases ac.eval p s.env with
-        | none => rfl
-        | some x =>
-            cases hb : asBool x with
-            | none => simp [hb]
-            | some b =>
-                cases b
-                · simp [hb]
-                · simp [hb, hs2]
-    | constrain e r =>
-        have he : e.eval p (zeroVars (outs₂.map Prod.fst) s.env) = e.eval p s.env :=
-          Expr.eval_congr_vars p e fun v hv => zeroVars_eq_of_not_mem (hu_uses v (by simp [Stmt.mUses, hv]))
-        simp only [Stmt.exec.eq_3, he, Option.bind_eq_bind]
-        cases e.eval p s.env with
-        | none => rfl
-        | some x =>
-            by_cases hr : r.holds x
-            · simp [hr, hs2]
-            · simp [hr]
+    | bind | assert | constrain | bindVal | constrainEq | unpack => simp [Exec.Stmt.isLocal] at hl
+    | witnessTyped | ledgerTyped => simp at hmatch
     | witness wg wname wargs wouts wsh =>
         have hwg : wg.eval p (zeroVars (outs₂.map Prod.fst) s.env) = wg.eval p s.env :=
           Expr.eval_congr_vars p wg fun v hv => zeroVars_eq_of_not_mem (hu_uses v (by simp [Stmt.mUses, hv]))
@@ -1193,106 +1154,15 @@ private theorem stmt_commute_exec (p : Prims) {D : Defs} {g₁ g₂ : Expr}
       have hgv : g₂.eval p t.env = some 1 := (Expr.eval_congr_vars p g₂ hge).trans hg2
       simp [Stmt.exec, hgv, hne₂, asBool_one, Option.bind_eq_bind]
     have hs2_s := hs2_eq s (fun _ _ => rfl)
+    by_cases hl : Exec.Stmt.isLocal u = true
+    · refine local_commute_exec p (s₂ := .witness g₂ name₂ args₂ outs₂ sh₂) hl hu_uses hu_binds_o2 s
+        fun e' he' => ?_
+      rw [hs2_s, hs2_eq { s with env := e' } (fun v hv =>
+        localRun_frame he' v (fun hm => hu_binds_g2 v hm hv)), readAll_ovw true outs₂ s.env e' s.priv]
+      cases readAll true s.env outs₂ s.priv <;> rfl
     cases u with
-    | bind bv bhint be =>
-        simp only [Stmt.exec.eq_1, Option.bind_eq_bind]
-        cases hbe : be.eval p s.env with
-        | none =>
-            rw [hs2_s]
-            cases hr2 : readAll true s.env outs₂ s.priv with
-            | none => rfl
-            | some ep2 =>
-                have hbe2 : be.eval p ep2.1 = none := by
-                  rw [Expr.eval_congr_vars p be fun v hv =>
-                    readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), hbe]
-                simp [hbe2]
-        | some x =>
-            simp only [Option.bind_some, Option.pure_def, hs2_s, hs2_eq { s with env := s.env.set bv x } (fun v hv => by
-              have hne : v ≠ bv := fun he => hu_binds_g2 bv (by simp [Stmt.mBinds]) (he ▸ hv)
-              simp [Env.set, hne])]
-            rw [readAll_set_comm bv x true outs₂ s.env s.priv (hu_binds_o2 bv (by simp [Stmt.mBinds]))]
-            cases hr2 : readAll true s.env outs₂ s.priv with
-            | none => rfl
-            | some ep2 =>
-                have hbe2 : be.eval p ep2.1 = some x := by
-                  rw [Expr.eval_congr_vars p be fun v hv =>
-                    readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), hbe]
-                simp [hbe2]
-    | assert ac amsg =>
-        simp only [Stmt.exec.eq_2, Option.bind_eq_bind]
-        cases hac : ac.eval p s.env with
-        | none =>
-            rw [hs2_s]
-            cases hr2 : readAll true s.env outs₂ s.priv with
-            | none => rfl
-            | some ep2 =>
-                have hac2 : ac.eval p ep2.1 = none := by
-                  rw [Expr.eval_congr_vars p ac fun v hv =>
-                    readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), hac]
-                simp [hac2]
-        | some cv =>
-            simp only [Option.bind_some]
-            cases hcb : asBool cv with
-            | none =>
-                rw [hs2_s]
-                cases hr2 : readAll true s.env outs₂ s.priv with
-                | none => rfl
-                | some ep2 =>
-                    have hac2 : ac.eval p ep2.1 = some cv := by
-                      rw [Expr.eval_congr_vars p ac fun v hv =>
-                        readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), hac]
-                    simp [hac2, hcb]
-            | some b =>
-                rw [hs2_s]
-                cases b
-                · cases hr2 : readAll true s.env outs₂ s.priv with
-                  | none => simp
-                  | some ep2 =>
-                      have hac2 : ac.eval p ep2.1 = some cv := by
-                        rw [Expr.eval_congr_vars p ac fun v hv =>
-                          readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), hac]
-                      simp [hac2, hcb]
-                · simp only [ite_true, Option.pure_def, Option.bind_some]
-                  cases hr2 : readAll true s.env outs₂ s.priv with
-                  | none => simp [hs2_s, hr2]
-                  | some ep2 =>
-                      rw [hs2_s] at *
-                      simp only [hr2, Option.bind_some]
-                      have hac2 : ac.eval p ep2.1 = some cv := by
-                        rw [Expr.eval_congr_vars p ac fun v hv =>
-                          readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), hac]
-                      simp [hac2, hcb]
-    | constrain e r =>
-        simp only [Stmt.exec.eq_3, Option.bind_eq_bind]
-        cases he : e.eval p s.env with
-        | none =>
-            rw [hs2_s]
-            cases hr2 : readAll true s.env outs₂ s.priv with
-            | none => rfl
-            | some ep2 =>
-                have he2 : e.eval p ep2.1 = none := by
-                  rw [Expr.eval_congr_vars p e fun v hv =>
-                    readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), he]
-                simp [he2]
-        | some x =>
-            simp only [Option.bind_some, hs2_s]
-            by_cases hrx : r.holds x
-            · simp only [hrx, ite_true, Option.pure_def, Option.bind_some]
-              cases hr2 : readAll true s.env outs₂ s.priv with
-              | none => simp [hs2_s, hr2]
-              | some ep2 =>
-                  have he2 : e.eval p ep2.1 = some x := by
-                    rw [Expr.eval_congr_vars p e fun v hv =>
-                      readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), he]
-                  simp [hs2_s, hr2, he2, hrx]
-            · simp only [hrx, Bool.false_eq_true, ite_false, Option.bind_none]
-              cases hr2 : readAll true s.env outs₂ s.priv with
-              | none => rfl
-              | some ep2 =>
-                  have he2 : e.eval p ep2.1 = some x := by
-                    rw [Expr.eval_congr_vars p e fun v hv =>
-                      readAll_keeps_vars hr2 v (hu_uses v (by simp [Stmt.mUses, hv])), he]
-                  simp [he2, hrx]
+    | bind | assert | constrain | bindVal | constrainEq | unpack => simp [Exec.Stmt.isLocal] at hl
+    | witnessTyped | ledgerTyped => simp at hmatch
     | witness wg wname wargs wouts wsh =>
         by_cases hwg_none : wg.eval p s.env = none
         · have hu_n : (Stmt.witness wg wname wargs wouts wsh).exec p s = none := by
@@ -1495,7 +1365,7 @@ private theorem ledger_isolated_nil_commute {ω σ : Type} (p : Prims) (O : Exec
         simp only [Option.bind_some]
         cases gf av t.private_ <;> rfl
   have hs2_s := hs2_nil s (fun _ _ => rfl)
-  simp only [Exec.step.eq_5, Option.bind_eq_bind]
+  simp only [Exec.step.eq_9, Option.bind_eq_bind]
   cases hwg : wg.eval p s.env with
   | none =>
       rw [hs2_s]
@@ -1761,7 +1631,7 @@ private theorem ledger_isolated_nonnil_commute {ω σ : Type} (p : Prims) (O : E
         simp only [Option.bind_some]
         cases gf av t.private_ <;> rfl
   have hs2_s := hs2_eq s (fun _ _ => rfl)
-  simp only [Exec.step.eq_5, Option.bind_eq_bind]
+  simp only [Exec.step.eq_9, Option.bind_eq_bind]
   cases hwg : wg.eval p s.env with
   | none =>
       rw [hs2_s]
@@ -1875,7 +1745,7 @@ private theorem ledger_isolated_nonnil_commute {ω σ : Type} (p : Prims) (O : E
                               simp [Exec.step, hwg2, hemp, has, Option.bind_eq_bind]
                 simp only [Option.bind_assoc, Option.pure_def, Option.bind_some]
                 simp only [List.append_nil] at hL hbr
-                simp only [Exec.step.eq_5, hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.pure_def, List.append_nil] at hR
+                simp only [Exec.step.eq_9, hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.pure_def, List.append_nil] at hR
                 rw [hL, hbr]
                 exact hR.symm
             | true =>
@@ -1980,7 +1850,7 @@ private theorem ledger_isolated_nonnil_commute {ω σ : Type} (p : Prims) (O : E
                                           assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv]))).trans hreq
                                       simp [Exec.step, hwg2, hemp, has, hreq2, hol, Option.bind_eq_bind]
                         simp only [Option.bind_assoc, Option.pure_def, Option.bind_some]
-                        simp only [Exec.step.eq_5, hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.pure_def] at hR
+                        simp only [Exec.step.eq_9, hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.pure_def] at hR
                         rw [hL, hbr]
                         exact hR.symm
 
@@ -2014,51 +1884,17 @@ private theorem stmt_commute_step {ω σ : Type} (p : Prims) (O : Exec.Oracles �
     have hs2 : Exec.step p O s (Stmt.witness g₂ name₂ args₂ outs₂ sh₂) =
         some { s with env := zeroVars (outs₂.map Prod.fst) s.env } :=
       witness_step_zero p O g₂ name₂ args₂ outs₂ sh₂ s hg2 h0₂
+    by_cases hl : Exec.Stmt.isLocal u = true
+    · refine local_commute_step p O (s₂ := .witness g₂ name₂ args₂ outs₂ sh₂) hl hu_uses hu_binds_o2 s
+        fun e' he' => ?_
+      have hg2' : g₂.eval p e' = some 0 := (Expr.eval_congr_vars p g₂ fun v hv =>
+        localRun_frame he' v (fun hm => hu_binds_g2 v hm hv)).trans hg2
+      rw [hs2, witness_step_zero p O g₂ name₂ args₂ outs₂ sh₂ { s with env := e' } hg2' h0₂]
+      simp only [Option.map_some, Stmt.mBinds, ovw_zeroVars]
     rw [hs2, Option.bind_some]
     cases u with
-    | bind bv bhint be =>
-        have hbe : be.eval p (zeroVars (outs₂.map Prod.fst) s.env) = be.eval p s.env :=
-          Expr.eval_congr_vars p be fun v hv => zeroVars_eq_of_not_mem (hu_uses v (by simp [Stmt.mUses, hv]))
-        have hus : Exec.step p O s (Stmt.bind bv bhint be) =
-            (be.eval p s.env).bind fun x => pure { s with env := s.env.set bv x } := rfl
-        have huz : Exec.step p O { s with env := zeroVars (outs₂.map Prod.fst) s.env } (Stmt.bind bv bhint be) =
-            (be.eval p s.env).bind fun x =>
-              pure { s with env := (zeroVars (outs₂.map Prod.fst) s.env).set bv x } := by
-          simp [Exec.step, hbe, Option.bind_eq_bind]
-        rw [hus, huz]
-        cases hbe_s : be.eval p s.env with
-        | none => rfl
-        | some x =>
-            simp only [Option.bind_some, Option.pure_def]
-            have hg2' : g₂.eval p (s.env.set bv x) = some 0 :=
-              (Expr.eval_congr_vars p g₂ fun v hv => by
-                have hne : v ≠ bv := fun he => hu_binds_g2 bv (by simp [Stmt.mBinds]) (he ▸ hv)
-                simp [Env.set, hne]).trans hg2
-            have hs2' : Exec.step p O { s with env := s.env.set bv x } (Stmt.witness g₂ name₂ args₂ outs₂ sh₂) =
-                some { s with env := zeroVars (outs₂.map Prod.fst) (s.env.set bv x) } :=
-              witness_step_zero p O g₂ name₂ args₂ outs₂ sh₂ _ hg2' h0₂
-            rw [hs2']
-            simp only [zeroVars_set_comm (hu_binds_o2 bv (by simp [Stmt.mBinds]))]
-    | assert ac amsg =>
-        have hac : ac.eval p (zeroVars (outs₂.map Prod.fst) s.env) = ac.eval p s.env :=
-          Expr.eval_congr_vars p ac fun v hv => zeroVars_eq_of_not_mem (hu_uses v (by simp [Stmt.mUses, hv]))
-        simp only [Exec.step.eq_2, hac, Option.bind_eq_bind]
-        cases ac.eval p s.env with
-        | none => rfl
-        | some x =>
-            cases hb : asBool x with
-            | none => simp [hb]
-            | some b =>
-                cases b
-                · simp [hb]
-                · simp [hb, hs2]
-    | constrain e r =>
-        have he : e.eval p (zeroVars (outs₂.map Prod.fst) s.env) = e.eval p s.env :=
-          Expr.eval_congr_vars p e fun v hv => zeroVars_eq_of_not_mem (hu_uses v (by simp [Stmt.mUses, hv]))
-        simp only [Exec.step.eq_3, he, Option.bind_eq_bind]
-        cases e.eval p s.env with
-        | none => rfl
-        | some x => by_cases hr : r.holds x <;> simp [hr, hs2]
+    | bind | assert | constrain | bindVal | constrainEq | unpack => simp [Exec.Stmt.isLocal] at hl
+    | witnessTyped | ledgerTyped => simp at hmatch
     | witness wg wname wargs wouts wsh =>
         have hwg : wg.eval p (zeroVars (outs₂.map Prod.fst) s.env) = wg.eval p s.env :=
           Expr.eval_congr_vars p wg fun v hv => zeroVars_eq_of_not_mem (hu_uses v (by simp [Stmt.mUses, hv]))
@@ -2267,104 +2103,23 @@ private theorem stmt_commute_step {ω σ : Type} (p : Prims) (O : Exec.Oracles �
           Expr.evalList_congr_vars p args₂ fun v hv => htv v (by simp [hv])
         simp [Exec.step, hgv, hav, hoe₂, Option.bind_eq_bind]
       have hs2_s := hs2_nil s (fun _ _ => rfl)
+      by_cases hl : Exec.Stmt.isLocal u = true
+      · refine local_commute_step p O (s₂ := .witness g₂ name₂ args₂ outs₂ sh₂) hl hu_uses hu_binds_o2 s
+          fun e' he' => ?_
+        have hO : outs₂.map Prod.fst = [] := by rw [List.isEmpty_iff.mp hoe₂]; rfl
+        rw [hs2_s, hs2_nil { s with env := e' } (fun v hv =>
+          localRun_frame he' v (fun hm => hu_binds_s2u v hm hv))]
+        simp only [Stmt.mBinds, hO, ovw_nil]
+        cases Expr.evalList p s.env args₂ with
+        | none => rfl
+        | some av =>
+            simp only [Option.bind_some]
+            cases O.witness name₂ av s.private_ s.ledger with
+            | none => rfl
+            | some wl => simp only [Option.bind_some]; split <;> rfl
       cases u with
-      | bind bv bhint be =>
-          simp only [Exec.step.eq_1, Option.bind_eq_bind]
-          cases hbe : be.eval p s.env with
-          | none =>
-              rw [hs2_s]
-              cases Expr.evalList p s.env args₂ with
-              | none => rfl
-              | some av =>
-                  simp only [Option.bind_some]
-                  cases O.witness name₂ av s.private_ s.ledger with
-                  | none => rfl
-                  | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, hbe]
-          | some x =>
-              simp only [Option.bind_some, Option.pure_def, hs2_s,
-                hs2_nil { s with env := s.env.set bv x } (fun v hv => by
-                  have hne : v ≠ bv := fun he => hu_binds_s2u bv (by simp [Stmt.mBinds]) (he ▸ hv)
-                  simp [Env.set, hne])]
-              cases Expr.evalList p s.env args₂ with
-              | none => rfl
-              | some av =>
-                  simp only [Option.bind_some]
-                  cases O.witness name₂ av s.private_ s.ledger with
-                  | none => rfl
-                  | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, hbe]
-      | assert ac amsg =>
-          simp only [Exec.step.eq_2, Option.bind_eq_bind]
-          cases hac : ac.eval p s.env with
-          | none =>
-              rw [hs2_s]
-              cases Expr.evalList p s.env args₂ with
-              | none => rfl
-              | some av =>
-                  simp only [Option.bind_some]
-                  cases O.witness name₂ av s.private_ s.ledger with
-                  | none => rfl
-                  | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, hac]
-          | some cv =>
-              simp only [Option.bind_some]
-              cases hcb : asBool cv with
-              | none =>
-                  rw [hs2_s]
-                  cases Expr.evalList p s.env args₂ with
-                  | none => rfl
-                  | some av =>
-                      simp only [Option.bind_some]
-                      cases O.witness name₂ av s.private_ s.ledger with
-                      | none => rfl
-                      | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, hac, hcb]
-              | some b =>
-                  rw [hs2_s]
-                  cases b
-                  · cases Expr.evalList p s.env args₂ with
-                    | none => simp
-                    | some av =>
-                        simp only [Option.bind_some]
-                        cases O.witness name₂ av s.private_ s.ledger with
-                        | none => simp
-                        | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, hac, hcb]
-                  · simp only [ite_true, Option.pure_def, Option.bind_some]
-                    cases hav : Expr.evalList p s.env args₂ with
-                    | none => simp [hs2_s, hav]
-                    | some av =>
-                        rw [hs2_s] at *; simp only [hav, Option.bind_some]
-                        cases how : O.witness name₂ av s.private_ s.ledger with
-                        | none => simp
-                        | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, hac, hcb]
-      | constrain e r =>
-          simp only [Exec.step.eq_3, Option.bind_eq_bind]
-          cases he : e.eval p s.env with
-          | none =>
-              rw [hs2_s]
-              cases Expr.evalList p s.env args₂ with
-              | none => rfl
-              | some av =>
-                  simp only [Option.bind_some]
-                  cases O.witness name₂ av s.private_ s.ledger with
-                  | none => rfl
-                  | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, he]
-          | some x =>
-              simp only [Option.bind_some, hs2_s]
-              by_cases hrx : r.holds x
-              · simp only [hrx, ite_true, Option.pure_def, Option.bind_some]
-                cases hav : Expr.evalList p s.env args₂ with
-                | none => simp [hs2_s, hav]
-                | some av =>
-                    rw [hs2_s] at *; simp only [hav, Option.bind_some]
-                    cases how : O.witness name₂ av s.private_ s.ledger with
-                    | none => simp
-                    | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, he, hrx]
-              · simp only [hrx, Bool.false_eq_true, ite_false, Option.bind_none]
-                cases Expr.evalList p s.env args₂ with
-                | none => rfl
-                | some av =>
-                    simp only [Option.bind_some]
-                    cases O.witness name₂ av s.private_ s.ledger with
-                    | none => rfl
-                    | some wl => by_cases hwe : wl.1 = [] <;> simp [hwe, he, hrx]
+      | bind | assert | constrain | bindVal | constrainEq | unpack => simp [Exec.Stmt.isLocal] at hl
+      | witnessTyped | ledgerTyped => simp at hmatch
       | witness wg wname wargs wouts wsh =>
           by_cases hwg_none : wg.eval p s.env = none
           · have hu_n : Exec.step p O s (.witness wg wname wargs wouts wsh) = none := by
@@ -2514,178 +2269,24 @@ private theorem stmt_commute_step {ω σ : Type} (p : Prims) (O : Exec.Oracles �
         Expr.evalList_congr_vars p args₂ fun v hv => htv v (by simp [hv])
       simp [Exec.step, hgv, hav, hne₂, asBool_one, Option.bind_eq_bind]
     have hs2_s := hs2_eq s (fun _ _ => rfl)
+    by_cases hl : Exec.Stmt.isLocal u = true
+    · refine local_commute_step p O (s₂ := .witness g₂ name₂ args₂ outs₂ sh₂) hl hu_uses hu_binds_o2 s
+        fun e' he' => ?_
+      rw [hs2_s, hs2_eq { s with env := e' } (fun v hv =>
+        localRun_frame he' v (fun hm => hu_binds_s2u v hm hv))]
+      cases Expr.evalList p s.env args₂ with
+      | none => rfl
+      | some av =>
+          simp only [Option.bind_some]
+          cases O.witness name₂ av s.private_ s.ledger with
+          | none => rfl
+          | some wl =>
+              simp only [Option.bind_some]
+              rw [assign_ovw outs₂ wl.1 s.env e']
+              cases Exec.assign s.env outs₂ wl.1 <;> rfl
     cases u with
-    | bind bv bhint be =>
-        simp only [Exec.step.eq_1, Option.bind_eq_bind]
-        cases hbe : be.eval p s.env with
-        | none =>
-            rw [hs2_s]
-            cases Expr.evalList p s.env args₂ with
-            | none => rfl
-            | some av =>
-                simp only [Option.bind_some]
-                cases O.witness name₂ av s.private_ s.ledger with
-                | none => rfl
-                | some wl =>
-                    simp only [Option.bind_some]
-                    cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                    | none => rfl
-                    | some ew =>
-                        have hbe2 : be.eval p ew = none := by
-                          rw [Expr.eval_congr_vars p be fun v hv =>
-                            assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), hbe]
-                        simp [hbe2]
-        | some x =>
-            simp only [Option.bind_some, Option.pure_def, hs2_s, hs2_eq { s with env := s.env.set bv x } (fun v hv => by
-              have hne : v ≠ bv := fun he => hu_binds_s2u bv (by simp [Stmt.mBinds]) (he ▸ hv)
-              simp [Env.set, hne])]
-            cases Expr.evalList p s.env args₂ with
-            | none => rfl
-            | some av =>
-                simp only [Option.bind_some]
-                cases O.witness name₂ av s.private_ s.ledger with
-                | none => rfl
-                | some wl =>
-                    simp only [Option.bind_some]
-                    rw [assign_set_comm bv x outs₂ wl.1 s.env (hu_binds_o2 bv (by simp [Stmt.mBinds]))]
-                    cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                    | none => simp
-                    | some ew =>
-                        have hbe2 : be.eval p ew = some x := by
-                          rw [Expr.eval_congr_vars p be fun v hv =>
-                            assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), hbe]
-                        simp [hbe2]
-    | assert ac amsg =>
-        simp only [Exec.step.eq_2, Option.bind_eq_bind]
-        cases hac : ac.eval p s.env with
-        | none =>
-            rw [hs2_s]
-            cases Expr.evalList p s.env args₂ with
-            | none => rfl
-            | some av =>
-                simp only [Option.bind_some]
-                cases O.witness name₂ av s.private_ s.ledger with
-                | none => rfl
-                | some wl =>
-                    simp only [Option.bind_some]
-                    cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                    | none => rfl
-                    | some ew =>
-                        have hac2 : ac.eval p ew = none := by
-                          rw [Expr.eval_congr_vars p ac fun v hv =>
-                            assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), hac]
-                        simp [hac2]
-        | some cv =>
-            simp only [Option.bind_some]
-            cases hcb : asBool cv with
-            | none =>
-                rw [hs2_s]
-                cases Expr.evalList p s.env args₂ with
-                | none => rfl
-                | some av =>
-                    simp only [Option.bind_some]
-                    cases O.witness name₂ av s.private_ s.ledger with
-                    | none => rfl
-                    | some wl =>
-                        simp only [Option.bind_some]
-                        cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                        | none => rfl
-                        | some ew =>
-                            have hac2 : ac.eval p ew = some cv := by
-                              rw [Expr.eval_congr_vars p ac fun v hv =>
-                                assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), hac]
-                            simp [hac2, hcb]
-            | some b =>
-                rw [hs2_s]
-                cases b
-                · cases Expr.evalList p s.env args₂ with
-                  | none => simp
-                  | some av =>
-                      simp only [Option.bind_some]
-                      cases O.witness name₂ av s.private_ s.ledger with
-                      | none => simp
-                      | some wl =>
-                          simp only [Option.bind_some]
-                          cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                          | none => simp
-                          | some ew =>
-                              have hac2 : ac.eval p ew = some cv := by
-                                rw [Expr.eval_congr_vars p ac fun v hv =>
-                                  assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), hac]
-                              simp [hac2, hcb]
-                · simp only [ite_true, Option.pure_def, Option.bind_some]
-                  cases hav : Expr.evalList p s.env args₂ with
-                  | none => simp [hs2_s, hav]
-                  | some av =>
-                      rw [hs2_s] at *
-                      simp only [hav, Option.bind_some]
-                      cases how : O.witness name₂ av s.private_ s.ledger with
-                      | none => simp
-                      | some wl =>
-                          simp only [Option.bind_some]
-                          cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                          | none => simp
-                          | some ew =>
-                              have hac2 : ac.eval p ew = some cv := by
-                                rw [Expr.eval_congr_vars p ac fun v hv =>
-                                  assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), hac]
-                              simp [hac2, hcb]
-    | constrain e r =>
-        simp only [Exec.step.eq_3, Option.bind_eq_bind]
-        cases he : e.eval p s.env with
-        | none =>
-            rw [hs2_s]
-            cases Expr.evalList p s.env args₂ with
-            | none => rfl
-            | some av =>
-                simp only [Option.bind_some]
-                cases O.witness name₂ av s.private_ s.ledger with
-                | none => rfl
-                | some wl =>
-                    simp only [Option.bind_some]
-                    cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                    | none => rfl
-                    | some ew =>
-                        have he2 : e.eval p ew = none := by
-                          rw [Expr.eval_congr_vars p e fun v hv =>
-                            assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), he]
-                        simp [he2]
-        | some x =>
-            simp only [Option.bind_some, hs2_s]
-            by_cases hrx : r.holds x
-            · simp only [hrx, ite_true, Option.pure_def, Option.bind_some]
-              cases hav : Expr.evalList p s.env args₂ with
-              | none => simp [hs2_s, hav]
-              | some av =>
-                  rw [hs2_s] at *
-                  simp only [hav, Option.bind_some]
-                  cases how : O.witness name₂ av s.private_ s.ledger with
-                  | none => simp
-                  | some wl =>
-                      simp only [Option.bind_some]
-                      cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                      | none => simp
-                      | some ew =>
-                          have he2 : e.eval p ew = some x := by
-                            rw [Expr.eval_congr_vars p e fun v hv =>
-                              assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), he]
-                          simp [he2, hrx]
-            · simp only [hrx, Bool.false_eq_true, ite_false, Option.bind_none]
-              cases Expr.evalList p s.env args₂ with
-              | none => rfl
-              | some av =>
-                  simp only [Option.bind_some]
-                  cases O.witness name₂ av s.private_ s.ledger with
-                  | none => rfl
-                  | some wl =>
-                      simp only [Option.bind_some]
-                      cases ha2 : Exec.assign s.env outs₂ wl.1 with
-                      | none => rfl
-                      | some ew =>
-                          have he2 : e.eval p ew = some x := by
-                            rw [Expr.eval_congr_vars p e fun v hv =>
-                              assign_keeps_vars ha2 v (hu_uses v (by simp [Stmt.mUses, hv])), he]
-                          simp [he2, hrx]
+    | bind | assert | constrain | bindVal | constrainEq | unpack => simp [Exec.Stmt.isLocal] at hl
+    | witnessTyped | ledgerTyped => simp at hmatch
     | witness wg wname wargs wouts wsh =>
         by_cases hwg_none : wg.eval p s.env = none
         · have hu_n : Exec.step p O s (.witness wg wname wargs wouts wsh) = none := by
@@ -3071,7 +2672,7 @@ private theorem muxExpr_eval (p : Prims) (env : Env) {g e₁ e₂ : Expr} {gv : 
   · simp only [he, ite_true]
     have heq : e₁ = e₂ := beq_iff_eq.mp he
     subst heq; split <;> rfl
-  · simp only [he, Bool.false_eq_true, ite_false, Expr.eval, hg, hx₁, hx₂]
+  · simp only [he, Bool.false_eq_true, ite_false, Expr.eval_select, hg, hx₁, hx₂]
     rcases hbit with rfl | rfl
     · simp [asBool_zero, fr_one_ne_zero.symm]
     · simp [asBool_one]
@@ -3111,23 +2712,31 @@ private theorem muxExprs_eval (p : Prims) {f : Bounds.UB} {env : Env} (hf : Boun
 /-! ## Copy/Zero Bind Blocks & Witness Output Matching -/
 
 private def copyVars (env : Env) : List Var → List Var → Env
-  | v :: vs, fv :: fvs => copyVars (env.set v (env fv)) vs fvs
+  | v :: vs, fv :: fvs => copyVars (env.setVal v (env fv)) vs fvs
   | _, _ => env
 
-private theorem copyVars_set_comm (v : Var) (x : Fr) :
+private theorem copyVars_of_not_mem : ∀ (vs fvs : List Var) (e : Env) {u : Var}, u ∉ vs →
+    copyVars e vs fvs u = e u
+  | [], _, _, _, _ => rfl
+  | _ :: _, [], _, _, _ => rfl
+  | w :: ws, fv :: fvs, e, u, hu => by
+      simp only [List.mem_cons, not_or] at hu
+      rw [copyVars, copyVars_of_not_mem ws fvs _ hu.2, Env.setVal_ne _ hu.1]
+
+private theorem copyVars_set_comm (v : Var) (x : Zkir.Value) :
     ∀ (vs fvs : List Var) (e : Env), v ∉ vs → v ∉ fvs →
-      copyVars (e.set v x) vs fvs = (copyVars e vs fvs).set v x
+      copyVars (e.setVal v x) vs fvs = (copyVars e vs fvs).setVal v x
   | [], _, _, _, _ => rfl
   | _ :: _, [], _, _, _ => rfl
   | w :: ws, fv :: fvs, e, hw, hfv => by
       have hvw : v ≠ w := fun h => hw (h ▸ List.mem_cons_self ..)
       have hvf : v ≠ fv := fun h => hfv (h ▸ List.mem_cons_self ..)
-      have heq : (e.set v x).set w ((e.set v x) fv) = (e.set w (e fv)).set v x := by
+      have heq : (e.setVal v x).setVal w ((e.setVal v x) fv) = (e.setVal w (e fv)).setVal v x := by
         funext u
         by_cases huw : u = w <;> by_cases huv : u = v <;>
-          simp [Env.set, huw, huv, hvw, hvw.symm, hvf.symm]
+          simp [Env.setVal, huw, huv, hvw, hvw.symm, hvf.symm]
       simp only [copyVars, heq]
-      exact copyVars_set_comm v x ws fvs (e.set w (e fv))
+      exact copyVars_set_comm v x ws fvs (e.setVal w (e fv))
         (fun h => hw (List.mem_cons_of_mem _ h)) (fun h => hfv (List.mem_cons_of_mem _ h))
 
 private theorem readAll_copy_match :
@@ -3192,14 +2801,14 @@ private theorem readAll_copy_match :
                     refine ⟨hp, fun u hu => ?_⟩
                     have hufv : u ≠ fv := fun h => hu (h ▸ List.mem_cons_self ..)
                     have hunf' : u ∉ fvs' := fun h => hu (List.mem_cons_of_mem _ h)
-                    have heAfv : epA.1 fv = xp.1 := by
+                    have heAfv : epA.1 fv = .native xp.1 := by
                       rw [readAll_keeps_vars hA fv (by rw [List.map_fst_zip (by simp [hlen])]; exact hnf.1)]
                       simp [Env.set]
                     simp only [copyVars, heAfv]
-                    rw [copyVars_set_comm v xp.1 (outs'.map Prod.fst) fvs' epA.1 hno.1 hv_nf']
+                    rw [copyVars_set_comm v (.native xp.1) (outs'.map Prod.fst) fvs' epA.1 hno.1 hv_nf']
                     by_cases huv : u = v
                     · simp [Env.set, huv]
-                    · simp only [Env.set, huv, ite_false]
+                    · simp only [Env.set, Env.setVal, huv, ite_false]
                       rw [heq u hunf']
                       simp [Env.set, hufv]
           cases rg with
@@ -3298,14 +2907,14 @@ private theorem assign_copy_match :
                     intro u hu
                     have hufv : u ≠ fv := fun h => hu (h ▸ List.mem_cons_self ..)
                     have hunf' : u ∉ fvs' := fun h => hu (List.mem_cons_of_mem _ h)
-                    have heAfv : eA fv = y := by
+                    have heAfv : eA fv = .native y := by
                       rw [assign_keeps_vars hA fv (by rw [List.map_fst_zip (by simp [hlen])]; exact hnf.1)]
                       simp [Env.set]
                     simp only [copyVars, heAfv]
-                    rw [copyVars_set_comm v y (outs'.map Prod.fst) fvs' eA hno.1 hv_nf']
+                    rw [copyVars_set_comm v (.native y) (outs'.map Prod.fst) fvs' eA hno.1 hv_nf']
                     by_cases huv : u = v
                     · simp [Env.set, huv]
-                    · simp only [Env.set, huv, ite_false]
+                    · simp only [Env.set, Env.setVal, huv, ite_false]
                       rw [ih u hunf']
                       simp [Env.set, hufv]
           cases rg with
@@ -3346,38 +2955,43 @@ private theorem bindsT_exec (p : Prims) (g : Expr) {gv : Fr} :
       (gv = 0 ∨ gv = 1) →
       (∀ v ∈ outs.map Prod.fst, v ∉ g.vars) →
       (∀ v ∈ outs.map Prod.fst, v ∉ fvs) →
+      (∀ fv ∈ fvs, ∃ x, s.env fv = .native x) →
       execAll p ((outs.zip fvs).map fun ((v, _), fv) =>
         Stmt.bind v "" (.select g (.var fv) (.const 0))) s =
         some { s with env := if gv = 1 then copyVars s.env (outs.map Prod.fst) fvs
                              else zeroVars (outs.map Prod.fst) s.env }
-  | [], [], s, _, _, _, _, _ => by
+  | [], [], s, _, _, _, _, _, _ => by
       simp [execAll, copyVars]; split <;> rfl
-  | [], _ :: _, _, hlen, _, _, _, _ | _ :: _, [], _, hlen, _, _, _, _ => by
+  | [], _ :: _, _, hlen, _, _, _, _, _ | _ :: _, [], _, hlen, _, _, _, _, _ => by
       simp at hlen
-  | (v, _) :: outs', fv :: fvs', s, hlen, hg, hbit, hgdisj, hfdisj => by
+  | (v, _) :: outs', fv :: fvs', s, hlen, hg, hbit, hgdisj, hfdisj, hnat => by
       simp only [List.length_cons, Nat.succ.injEq] at hlen
       have hv_g : v ∉ g.vars := hgdisj v (by simp)
       have hv_f : v ∉ fvs' := fun hm => hfdisj v (by simp) (by simp [hm])
-      have hv_ne_fv : v ≠ fv := fun heq => hfdisj v (by simp) (by simp [heq])
+      obtain ⟨x, hx⟩ := hnat fv (by simp)
       have hsel : (Expr.select g (.var fv) (.const 0)).eval p s.env =
-          some (if gv = 1 then s.env fv else 0) := by
-        simp only [Expr.eval, hg, Option.pure_def, Fr.ofInt_zero]
+          some (if gv = 1 then x else 0) := by
+        simp only [Expr.eval_select, Expr.eval_var, Expr.eval_const, hx, Value.asNative_native, hg,
+          Option.pure_def, Fr.ofInt_zero]
         rcases hbit with rfl | rfl <;> simp [asBool_zero, asBool_one, fr_one_ne_zero.symm]
       simp only [List.zip_cons_cons, List.map_cons, execAll, Stmt.exec, hsel, Option.bind_eq_bind,
         Option.pure_def, Option.bind_some]
-      have hg' : g.eval p (s.env.set v (if gv = 1 then s.env fv else 0)) = some gv :=
+      have hg' : g.eval p (s.env.set v (if gv = 1 then x else 0)) = some gv :=
         (Expr.eval_congr_vars p g fun w hw => by
           have hnw : w ≠ v := fun he => hv_g (he ▸ hw)
           simp [Env.set, hnw]).trans hg
       have ih := bindsT_exec p g outs' fvs'
-        { s with env := s.env.set v (if gv = 1 then s.env fv else 0) }
+        { s with env := s.env.set v (if gv = 1 then x else 0) }
         hlen hg' hbit
         (fun w hw => hgdisj w (by simp [hw]))
         (fun w hw hm => hfdisj w (by simp [hw]) (by simp [hm]))
+        (fun w hw => by
+          have hne : w ≠ v := fun he => hfdisj v (by simp) (by simp [← he, hw])
+          simpa [Env.set, hne] using hnat w (by simp [hw]))
       rw [ih]
       rcases hbit with rfl | rfl
       · simp [fr_one_ne_zero.symm, zeroVars_cons]
-      · simp only [ite_true, copyVars]
+      · simp only [ite_true, copyVars, hx, Env.set]
 
 private theorem bindsF_exec (p : Prims) (g : Expr) {gv : Fr} :
     ∀ (outs : List (Var × Option Range)) (fvs : List Var) (s : RunState),
@@ -3386,36 +3000,41 @@ private theorem bindsF_exec (p : Prims) (g : Expr) {gv : Fr} :
       (gv = 0 ∨ gv = 1) →
       (∀ v ∈ outs.map Prod.fst, v ∉ g.vars) →
       (∀ v ∈ outs.map Prod.fst, v ∉ fvs) →
+      (∀ fv ∈ fvs, ∃ x, s.env fv = .native x) →
       execAll p ((outs.zip fvs).map fun ((v, _), fv) =>
         Stmt.bind v "" (.select g (.const 0) (.var fv))) s =
         some { s with env := if gv = 1 then zeroVars (outs.map Prod.fst) s.env
                              else copyVars s.env (outs.map Prod.fst) fvs }
-  | [], [], s, _, _, _, _, _ => by
+  | [], [], s, _, _, _, _, _, _ => by
       simp [execAll, copyVars]; split <;> rfl
-  | [], _ :: _, _, hlen, _, _, _, _ | _ :: _, [], _, hlen, _, _, _, _ => by
+  | [], _ :: _, _, hlen, _, _, _, _, _ | _ :: _, [], _, hlen, _, _, _, _, _ => by
       simp at hlen
-  | (v, _) :: outs', fv :: fvs', s, hlen, hg, hbit, hgdisj, hfdisj => by
+  | (v, _) :: outs', fv :: fvs', s, hlen, hg, hbit, hgdisj, hfdisj, hnat => by
       simp only [List.length_cons, Nat.succ.injEq] at hlen
       have hv_g : v ∉ g.vars := hgdisj v (by simp)
-      have hv_ne_fv : v ≠ fv := fun heq => hfdisj v (by simp) (by simp [heq])
+      obtain ⟨x, hx⟩ := hnat fv (by simp)
       have hsel : (Expr.select g (.const 0) (.var fv)).eval p s.env =
-          some (if gv = 1 then 0 else s.env fv) := by
-        simp only [Expr.eval, hg, Option.pure_def, Fr.ofInt_zero]
+          some (if gv = 1 then 0 else x) := by
+        simp only [Expr.eval_select, Expr.eval_var, Expr.eval_const, hx, Value.asNative_native, hg,
+          Option.pure_def, Fr.ofInt_zero]
         rcases hbit with rfl | rfl <;> simp [asBool_zero, asBool_one, fr_one_ne_zero.symm]
       simp only [List.zip_cons_cons, List.map_cons, execAll, Stmt.exec, hsel, Option.bind_eq_bind,
         Option.pure_def, Option.bind_some]
-      have hg' : g.eval p (s.env.set v (if gv = 1 then 0 else s.env fv)) = some gv :=
+      have hg' : g.eval p (s.env.set v (if gv = 1 then 0 else x)) = some gv :=
         (Expr.eval_congr_vars p g fun w hw => by
           have hnw : w ≠ v := fun he => hv_g (he ▸ hw)
           simp [Env.set, hnw]).trans hg
       have ih := bindsF_exec p g outs' fvs'
-        { s with env := s.env.set v (if gv = 1 then 0 else s.env fv) }
+        { s with env := s.env.set v (if gv = 1 then 0 else x) }
         hlen hg' hbit
         (fun w hw => hgdisj w (by simp [hw]))
         (fun w hw hm => hfdisj w (by simp [hw]) (by simp [hm]))
+        (fun w hw => by
+          have hne : w ≠ v := fun he => hfdisj v (by simp) (by simp [← he, hw])
+          simpa [Env.set, hne] using hnat w (by simp [hw]))
       rw [ih]
       rcases hbit with rfl | rfl
-      · simp only [fr_one_ne_zero.symm, ite_false, copyVars]
+      · simp only [fr_one_ne_zero.symm, ite_false, copyVars, hx, Env.set]
       · simp [zeroVars_cons]
 
 private theorem bindsT_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (g : Expr) {gv : Fr} :
@@ -3425,37 +3044,42 @@ private theorem bindsT_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
       (gv = 0 ∨ gv = 1) →
       (∀ v ∈ outs.map Prod.fst, v ∉ g.vars) →
       (∀ v ∈ outs.map Prod.fst, v ∉ fvs) →
+      (∀ fv ∈ fvs, ∃ x, s.env fv = .native x) →
       Exec.steps p O ((outs.zip fvs).map fun ((v, _), fv) =>
         Stmt.bind v "" (.select g (.var fv) (.const 0))) s =
         some { s with env := if gv = 1 then copyVars s.env (outs.map Prod.fst) fvs
                              else zeroVars (outs.map Prod.fst) s.env }
-  | [], [], s, _, _, _, _, _ => by
+  | [], [], s, _, _, _, _, _, _ => by
       simp [Exec.steps, copyVars]; split <;> rfl
-  | [], _ :: _, _, hlen, _, _, _, _ | _ :: _, [], _, hlen, _, _, _, _ => by
+  | [], _ :: _, _, hlen, _, _, _, _, _ | _ :: _, [], _, hlen, _, _, _, _, _ => by
       simp at hlen
-  | (v, _) :: outs', fv :: fvs', s, hlen, hg, hbit, hgdisj, hfdisj => by
+  | (v, _) :: outs', fv :: fvs', s, hlen, hg, hbit, hgdisj, hfdisj, hnat => by
       simp only [List.length_cons, Nat.succ.injEq] at hlen
       have hv_g : v ∉ g.vars := hgdisj v (by simp)
-      have hv_ne_fv : v ≠ fv := fun heq => hfdisj v (by simp) (by simp [heq])
+      obtain ⟨x, hx⟩ := hnat fv (by simp)
       have hsel : (Expr.select g (.var fv) (.const 0)).eval p s.env =
-          some (if gv = 1 then s.env fv else 0) := by
-        simp only [Expr.eval, hg, Option.pure_def, Fr.ofInt_zero]
+          some (if gv = 1 then x else 0) := by
+        simp only [Expr.eval_select, Expr.eval_var, Expr.eval_const, hx, Value.asNative_native, hg,
+          Option.pure_def, Fr.ofInt_zero]
         rcases hbit with rfl | rfl <;> simp [asBool_zero, asBool_one, fr_one_ne_zero.symm]
       simp only [List.zip_cons_cons, List.map_cons, Exec.steps, Exec.step, hsel, Option.bind_eq_bind,
         Option.pure_def, Option.bind_some]
-      have hg' : g.eval p (s.env.set v (if gv = 1 then s.env fv else 0)) = some gv :=
+      have hg' : g.eval p (s.env.set v (if gv = 1 then x else 0)) = some gv :=
         (Expr.eval_congr_vars p g fun w hw => by
           have hnw : w ≠ v := fun he => hv_g (he ▸ hw)
           simp [Env.set, hnw]).trans hg
       have ih := bindsT_steps p O g outs' fvs'
-        { s with env := s.env.set v (if gv = 1 then s.env fv else 0) }
+        { s with env := s.env.set v (if gv = 1 then x else 0) }
         hlen hg' hbit
         (fun w hw => hgdisj w (by simp [hw]))
         (fun w hw hm => hfdisj w (by simp [hw]) (by simp [hm]))
+        (fun w hw => by
+          have hne : w ≠ v := fun he => hfdisj v (by simp) (by simp [← he, hw])
+          simpa [Env.set, hne] using hnat w (by simp [hw]))
       rw [ih]
       rcases hbit with rfl | rfl
       · simp [fr_one_ne_zero.symm, zeroVars_cons]
-      · simp only [ite_true, copyVars]
+      · simp only [ite_true, copyVars, hx, Env.set]
 
 private theorem bindsF_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (g : Expr) {gv : Fr} :
     ∀ (outs : List (Var × Option Range)) (fvs : List Var) (s : Exec.State ω σ),
@@ -3464,37 +3088,55 @@ private theorem bindsF_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
       (gv = 0 ∨ gv = 1) →
       (∀ v ∈ outs.map Prod.fst, v ∉ g.vars) →
       (∀ v ∈ outs.map Prod.fst, v ∉ fvs) →
+      (∀ fv ∈ fvs, ∃ x, s.env fv = .native x) →
       Exec.steps p O ((outs.zip fvs).map fun ((v, _), fv) =>
         Stmt.bind v "" (.select g (.const 0) (.var fv))) s =
         some { s with env := if gv = 1 then zeroVars (outs.map Prod.fst) s.env
                              else copyVars s.env (outs.map Prod.fst) fvs }
-  | [], [], s, _, _, _, _, _ => by
+  | [], [], s, _, _, _, _, _, _ => by
       simp [Exec.steps, copyVars]; split <;> rfl
-  | [], _ :: _, _, hlen, _, _, _, _ | _ :: _, [], _, hlen, _, _, _, _ => by
+  | [], _ :: _, _, hlen, _, _, _, _, _ | _ :: _, [], _, hlen, _, _, _, _, _ => by
       simp at hlen
-  | (v, _) :: outs', fv :: fvs', s, hlen, hg, hbit, hgdisj, hfdisj => by
+  | (v, _) :: outs', fv :: fvs', s, hlen, hg, hbit, hgdisj, hfdisj, hnat => by
       simp only [List.length_cons, Nat.succ.injEq] at hlen
       have hv_g : v ∉ g.vars := hgdisj v (by simp)
-      have hv_ne_fv : v ≠ fv := fun heq => hfdisj v (by simp) (by simp [heq])
+      obtain ⟨x, hx⟩ := hnat fv (by simp)
       have hsel : (Expr.select g (.const 0) (.var fv)).eval p s.env =
-          some (if gv = 1 then 0 else s.env fv) := by
-        simp only [Expr.eval, hg, Option.pure_def, Fr.ofInt_zero]
+          some (if gv = 1 then 0 else x) := by
+        simp only [Expr.eval_select, Expr.eval_var, Expr.eval_const, hx, Value.asNative_native, hg,
+          Option.pure_def, Fr.ofInt_zero]
         rcases hbit with rfl | rfl <;> simp [asBool_zero, asBool_one, fr_one_ne_zero.symm]
       simp only [List.zip_cons_cons, List.map_cons, Exec.steps, Exec.step, hsel, Option.bind_eq_bind,
         Option.pure_def, Option.bind_some]
-      have hg' : g.eval p (s.env.set v (if gv = 1 then 0 else s.env fv)) = some gv :=
+      have hg' : g.eval p (s.env.set v (if gv = 1 then 0 else x)) = some gv :=
         (Expr.eval_congr_vars p g fun w hw => by
           have hnw : w ≠ v := fun he => hv_g (he ▸ hw)
           simp [Env.set, hnw]).trans hg
       have ih := bindsF_steps p O g outs' fvs'
-        { s with env := s.env.set v (if gv = 1 then 0 else s.env fv) }
+        { s with env := s.env.set v (if gv = 1 then 0 else x) }
         hlen hg' hbit
         (fun w hw => hgdisj w (by simp [hw]))
         (fun w hw hm => hfdisj w (by simp [hw]) (by simp [hm]))
+        (fun w hw => by
+          have hne : w ≠ v := fun he => hfdisj v (by simp) (by simp [← he, hw])
+          simpa [Env.set, hne] using hnat w (by simp [hw]))
       rw [ih]
       rcases hbit with rfl | rfl
-      · simp only [fr_one_ne_zero.symm, ite_false, copyVars]
+      · simp only [fr_one_ne_zero.symm, ite_false, copyVars, hx, Env.set]
       · simp [zeroVars_cons]
+
+/-- The results a witness call reads into fresh variables are native. -/
+private theorem readAll_fresh_natives {act : Bool} {env : Env} {fvs : List Var}
+    {rgs : List (Option Range)} {priv : List Fr} {ep : Env × List Fr} (hlen : fvs.length ≤ rgs.length)
+    (h : readAll act env (fvs.zip rgs) priv = some ep) : ∀ fv ∈ fvs, ∃ x, ep.1 fv = .native x :=
+  fun fv hfv => Bounds.readAll_natives (r := ep.1) (st' := ep.2) h fv
+    (by rw [List.map_fst_zip hlen]; exact hfv)
+
+/-- `readAll_fresh_natives` for the executor. -/
+private theorem assign_fresh_natives {env e' : Env} {fvs : List Var} {rgs : List (Option Range)}
+    {xs : List Fr} (hlen : fvs.length ≤ rgs.length)
+    (h : Exec.assign env (fvs.zip rgs) xs = some e') : ∀ fv ∈ fvs, ∃ x, e' fv = .native x :=
+  fun fv hfv => Bounds.assign_natives h fv (by rw [List.map_fst_zip hlen]; exact hfv)
 
 /-! ## Merging Pair Specification & Soundness -/
 
@@ -3622,10 +3264,10 @@ private theorem zeroVars_copyVars_comm (rs : List Var) :
   | w :: ws, fv :: fvs, e, hw, hfv => by
       have hwr : w ∉ rs := fun hm => hw w hm (List.mem_cons_self ..)
       have hfvr : fv ∉ rs := fun hm => hfv fv hm (List.mem_cons_self ..)
-      have hset : (zeroVars rs e).set w ((zeroVars rs e) fv) = zeroVars rs (e.set w (e fv)) := by
-        rw [zeroVars_eq_of_not_mem hfvr, zeroVars_set_comm hwr]
+      have hset : (zeroVars rs e).setVal w ((zeroVars rs e) fv) = zeroVars rs (e.setVal w (e fv)) := by
+        rw [zeroVars_eq_of_not_mem hfvr, zeroVars_setVal_comm hwr]
       simp only [copyVars, hset]
-      exact zeroVars_copyVars_comm rs ws fvs (e.set w (e fv))
+      exact zeroVars_copyVars_comm rs ws fvs (e.setVal w (e fv))
         (fun v hv hm => hw v hv (List.mem_cons_of_mem _ hm))
         (fun v hv hm => hfv v hv (List.mem_cons_of_mem _ hm))
 
@@ -3679,11 +3321,11 @@ private theorem mergeBlock_exec (p : Prims) {D : Defs} {f : Bounds.UB} {nextVar 
     have hb_eq : block = [Stmt.witness (.const 1) name₁ mp.argsMerged [] sh₁] := by
       simpa [hk0, h1nil, h2nil] using mp.hblock
     rcases hguards with ⟨hg1, hg2⟩ | ⟨hg1, hg2⟩
-    · simp only [hb_eq, execAll, Stmt.exec, h1nil, h2nil, hg1, hg2, Expr.eval, Fr.ofInt_one,
+    · simp only [hb_eq, execAll, Stmt.exec, h1nil, h2nil, hg1, hg2, Expr.eval_const, Fr.ofInt_one,
         List.isEmpty_nil, ite_true, Option.bind_eq_bind, Option.pure_def, Option.bind_some,
         RunAgreeBelowOpt]
       exact ⟨rfl, rfl, rfl, fun _ _ => rfl⟩
-    · simp only [hb_eq, execAll, Stmt.exec, h1nil, h2nil, hg1, hg2, Expr.eval, Fr.ofInt_one,
+    · simp only [hb_eq, execAll, Stmt.exec, h1nil, h2nil, hg1, hg2, Expr.eval_const, Fr.ofInt_one,
         List.isEmpty_nil, ite_true, Option.bind_eq_bind, Option.pure_def, Option.bind_some,
         RunAgreeBelowOpt]
       exact ⟨rfl, rfl, rfl, fun _ _ => rfl⟩
@@ -3711,7 +3353,7 @@ private theorem mergeBlock_exec (p : Prims) {D : Defs} {f : Bounds.UB} {nextVar 
              ((outs₂.zip fvs).map fun ((v, _), fv) => Stmt.bind v "" (.select g₁ (.const 0) (.var fv))))
             { env := epA.1, priv := epA.2, pub := s.pub, groups := s.groups } := by
       rw [mp.hblock, List.cons_append, execAll]
-      simp only [Stmt.exec, Expr.eval, Fr.ofInt_one, asBool_one, hfo_ne', Bool.false_eq_true, ite_false,
+      simp only [Stmt.exec, Expr.eval_const, Fr.ofInt_one, asBool_one, hfo_ne', Bool.false_eq_true, ite_false,
         Option.bind_eq_bind, Option.pure_def, Option.bind_assoc, Option.bind_some]
       rfl
     have hs1_res : (Stmt.witness g₁ name₁ args₁ outs₁ sh₁).exec p s =
@@ -3748,15 +3390,19 @@ private theorem mergeBlock_exec (p : Prims) {D : Defs} {f : Bounds.UB} {nextVar 
                 readAll_keeps_vars hA v (by
                   rw [List.map_fst_zip (by simp [fvs, mp.hk])]
                   exact fun hm => hfvs_disj_g1 v hm hv)).trans hg1
+            have hnatA : ∀ fv ∈ fvs, ∃ x, epA.1 fv = .native x :=
+              readAll_fresh_natives (by simp [fvs, mp.hk]) hA
+            have hnatT : ∀ fv ∈ fvs, ∃ x, (copyVars epA.1 (outs₁.map Prod.fst) fvs) fv = .native x := fun fv hfv => by
+              rw [copyVars_of_not_mem _ _ _ (fun hm => hfvs_disj_o1 fv hm hfv)]; exact hnatA fv hfv
             rw [execAll_append, bindsT_exec p g₁ outs₁ fvs _ hfvs_len₁ hg1A (Or.inr rfl)
-              mp.hdisj_1g1 hfvs_disj_o1, Option.bind_some]
+              mp.hdisj_1g1 hfvs_disj_o1 hnatA, Option.bind_some]
             have hg1A2 : g₁.eval p (copyVars epA.1 (outs₁.map Prod.fst) fvs) = some 1 :=
               (Expr.eval_congr_vars p g₁ fun v hv => by
                 have hv_nf : v ∉ fvs := fun hm => hfvs_disj_g1 v hm hv
                 rw [henv_eq v hv_nf]
                 exact readAll_keeps_vars hB v (fun hm => mp.hdisj_1g1 v hm hv)).trans hg1
             rw [bindsF_exec p g₁ outs₂ fvs _ hfvs_len₂ hg1A2 (Or.inr rfl)
-              mp.hdisj_2g1 hfvs_disj_o2]
+              mp.hdisj_2g1 hfvs_disj_o2 hnatT]
             simp only [ite_true]
             exact ⟨hp_eq.symm, rfl, rfl, zeroVars_agreeBelow cap _ fun u hu =>
               (henv_eq u (fun hm => Nat.not_lt.mpr (hfvs_ge u hm) hu)).symm⟩
@@ -3770,7 +3416,7 @@ private theorem mergeBlock_exec (p : Prims) {D : Defs} {f : Bounds.UB} {nextVar 
              ((outs₂.zip fvs).map fun ((v, _), fv) => Stmt.bind v "" (.select g₁ (.const 0) (.var fv))))
             { env := epA.1, priv := epA.2, pub := s.pub, groups := s.groups } := by
       rw [mp.hblock, List.cons_append, execAll]
-      simp only [Stmt.exec, Expr.eval, Fr.ofInt_one, asBool_one, hfo_ne', Bool.false_eq_true, ite_false,
+      simp only [Stmt.exec, Expr.eval_const, Fr.ofInt_one, asBool_one, hfo_ne', Bool.false_eq_true, ite_false,
         Option.bind_eq_bind, Option.pure_def, Option.bind_assoc, Option.bind_some]
       rfl
     have hs1_res : (Stmt.witness g₁ name₁ args₁ outs₁ sh₁).exec p s =
@@ -3808,8 +3454,12 @@ private theorem mergeBlock_exec (p : Prims) {D : Defs} {f : Bounds.UB} {nextVar 
                 readAll_keeps_vars hA v (by
                   rw [List.map_fst_zip (by simp [fvs, mp.hk])]
                   exact fun hm => hfvs_disj_g1 v hm hv)).trans hg1
+            have hnatA : ∀ fv ∈ fvs, ∃ x, epA.1 fv = .native x :=
+              readAll_fresh_natives (by simp [fvs, mp.hk]) hA
+            have hnatT : ∀ fv ∈ fvs, ∃ x, (zeroVars (outs₁.map Prod.fst) epA.1) fv = .native x := fun fv hfv => by
+              rw [zeroVars_eq_of_not_mem (fun hm => hfvs_disj_o1 fv hm hfv)]; exact hnatA fv hfv
             rw [execAll_append, bindsT_exec p g₁ outs₁ fvs _ hfvs_len₁ hg1A (Or.inl rfl)
-              mp.hdisj_1g1 hfvs_disj_o1, Option.bind_some]
+              mp.hdisj_1g1 hfvs_disj_o1 hnatA, Option.bind_some]
             simp only [fr_one_ne_zero.symm, ite_false]
             have hg1A2 : g₁.eval p (zeroVars (outs₁.map Prod.fst) epA.1) = some 0 :=
               (Expr.eval_congr_vars p g₁ fun v hv => by
@@ -3818,7 +3468,7 @@ private theorem mergeBlock_exec (p : Prims) {D : Defs} {f : Bounds.UB} {nextVar 
                   rw [List.map_fst_zip (by simp [fvs, mp.hk])]
                   exact fun hm => hfvs_disj_g1 v hm hv)).trans hg1
             rw [bindsF_exec p g₁ outs₂ fvs _ hfvs_len₂ hg1A2 (Or.inl rfl)
-              mp.hdisj_2g1 hfvs_disj_o2]
+              mp.hdisj_2g1 hfvs_disj_o2 hnatT]
             simp only [fr_one_ne_zero.symm, ite_false,
               zeroVars_copyVars_comm (outs₁.map Prod.fst) (outs₂.map Prod.fst) fvs epA.1
                 mp.hdisj_12 hfvs_disj_o1]
@@ -3869,7 +3519,7 @@ private theorem mergeBlock_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
     rcases hguards with ⟨hg1, hg2⟩ | ⟨hg1, hg2⟩
     · have hmux_ev := muxExprs_eval p hf hg1 (Or.inr rfl) mp.htot₁ mp.htot₂ mp.hmux
       simp only [ite_true] at hmux_ev
-      simp only [hb_eq, Exec.steps, Exec.step, h1nil, h2nil, hg1, hmux_ev, Expr.eval,
+      simp only [hb_eq, Exec.steps, Exec.step, h1nil, h2nil, hg1, hmux_ev, Expr.eval_const,
         Fr.ofInt_one, List.isEmpty_nil, ite_true, Option.bind_eq_bind, Option.pure_def,
         Option.bind_some, Option.bind_assoc]
       cases Expr.evalList p s.env args₁ with
@@ -3885,7 +3535,7 @@ private theorem mergeBlock_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
     · have hmux_ev := muxExprs_eval p hf hg1 (Or.inl rfl) mp.htot₁ mp.htot₂ mp.hmux
       simp only [fr_one_ne_zero.symm, ite_false] at hmux_ev
       simp only [hb_eq, Exec.steps, Exec.step, h1nil, h2nil, hg1, hg2, hmux_ev, ← mp.hname,
-        Expr.eval, Fr.ofInt_one, List.isEmpty_nil, ite_true, ite_false,
+        Expr.eval_const, Fr.ofInt_one, List.isEmpty_nil, ite_true, ite_false,
         fr_one_ne_zero.symm, Option.bind_eq_bind, Option.pure_def, Option.bind_some]
       cases Expr.evalList p s.env args₂ with
       | none => simp [ExecAgreeBelowOpt]
@@ -3924,7 +3574,7 @@ private theorem mergeBlock_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
                 { env := eA, priv := s.priv ++ wl.1, pub := s.pub, groups := s.groups,
                   private_ := wl.2.1, ledger := wl.2.2 } := by
       rw [mp.hblock, List.cons_append, Exec.steps]
-      simp only [Exec.step, Expr.eval, Fr.ofInt_one, asBool_one, hfo_ne', Bool.false_eq_true, ite_false,
+      simp only [Exec.step, Expr.eval_const, Fr.ofInt_one, asBool_one, hfo_ne', Bool.false_eq_true, ite_false,
         hmux_ev, Option.bind_eq_bind, Option.pure_def, Option.bind_some]
       simp only [ite_true, Option.bind_assoc, Option.bind_some]
       rfl
@@ -3976,15 +3626,19 @@ private theorem mergeBlock_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
                         assign_keeps_vars hA v (by
                           rw [List.map_fst_zip (by simp [fvs, mp.hk])]
                           exact fun hm => hfvs_disj_g1 v hm hv)).trans hg1
+                    have hnatA : ∀ fv ∈ fvs, ∃ x, eA fv = .native x :=
+                      assign_fresh_natives (by simp [fvs, mp.hk]) hA
+                    have hnatT : ∀ fv ∈ fvs, ∃ x, (copyVars eA (outs₁.map Prod.fst) fvs) fv = .native x := fun fv hfv => by
+                      rw [copyVars_of_not_mem _ _ _ (fun hm => hfvs_disj_o1 fv hm hfv)]; exact hnatA fv hfv
                     rw [steps_append, bindsT_steps p O g₁ outs₁ fvs _ hfvs_len₁ hg1A (Or.inr rfl)
-                      mp.hdisj_1g1 hfvs_disj_o1, Option.bind_some]
+                      mp.hdisj_1g1 hfvs_disj_o1 hnatA, Option.bind_some]
                     have hg1A2 : g₁.eval p (copyVars eA (outs₁.map Prod.fst) fvs) = some 1 :=
                       (Expr.eval_congr_vars p g₁ fun v hv => by
                         have hv_nf : v ∉ fvs := fun hm => hfvs_disj_g1 v hm hv
                         rw [hmatch v hv_nf]
                         exact assign_keeps_vars hB v (fun hm => mp.hdisj_1g1 v hm hv)).trans hg1
                     rw [bindsF_steps p O g₁ outs₂ fvs _ hfvs_len₂ hg1A2 (Or.inr rfl)
-                      mp.hdisj_2g1 hfvs_disj_o2]
+                      mp.hdisj_2g1 hfvs_disj_o2 hnatT]
                     simp only [ite_true]
                     exact ⟨rfl, rfl, rfl, rfl, rfl, zeroVars_agreeBelow cap _ fun u hu =>
                       (hmatch u (fun hm => Nat.not_lt.mpr (hfvs_ge u hm) hu)).symm⟩
@@ -4007,7 +3661,7 @@ private theorem mergeBlock_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
                 { env := eA, priv := s.priv ++ wl.1, pub := s.pub, groups := s.groups,
                   private_ := wl.2.1, ledger := wl.2.2 } := by
       rw [mp.hblock, List.cons_append, Exec.steps]
-      simp only [Exec.step, Expr.eval, Fr.ofInt_one, asBool_one, hfo_ne', Bool.false_eq_true, ite_false,
+      simp only [Exec.step, Expr.eval_const, Fr.ofInt_one, asBool_one, hfo_ne', Bool.false_eq_true, ite_false,
         hmux_ev, Option.bind_eq_bind, Option.pure_def, Option.bind_some]
       simp only [ite_true, Option.bind_assoc, Option.bind_some]
       rfl
@@ -4067,8 +3721,12 @@ private theorem mergeBlock_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
                         assign_keeps_vars hA v (by
                           rw [List.map_fst_zip (by simp [fvs, mp.hk])]
                           exact fun hm => hfvs_disj_g1 v hm hv)).trans hg1
+                    have hnatA : ∀ fv ∈ fvs, ∃ x, eA fv = .native x :=
+                      assign_fresh_natives (by simp [fvs, mp.hk]) hA
+                    have hnatT : ∀ fv ∈ fvs, ∃ x, (zeroVars (outs₁.map Prod.fst) eA) fv = .native x := fun fv hfv => by
+                      rw [zeroVars_eq_of_not_mem (fun hm => hfvs_disj_o1 fv hm hfv)]; exact hnatA fv hfv
                     rw [steps_append, bindsT_steps p O g₁ outs₁ fvs _ hfvs_len₁ hg1A (Or.inl rfl)
-                      mp.hdisj_1g1 hfvs_disj_o1, Option.bind_some]
+                      mp.hdisj_1g1 hfvs_disj_o1 hnatA, Option.bind_some]
                     simp only [fr_one_ne_zero.symm, ite_false]
                     have hg1A2 : g₁.eval p (zeroVars (outs₁.map Prod.fst) eA) = some 0 :=
                       (Expr.eval_congr_vars p g₁ fun v hv => by
@@ -4077,7 +3735,7 @@ private theorem mergeBlock_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
                           rw [List.map_fst_zip (by simp [fvs, mp.hk])]
                           exact fun hm => hfvs_disj_g1 v hm hv)).trans hg1
                     rw [bindsF_steps p O g₁ outs₂ fvs _ hfvs_len₂ hg1A2 (Or.inl rfl)
-                      mp.hdisj_2g1 hfvs_disj_o2]
+                      mp.hdisj_2g1 hfvs_disj_o2 hnatT]
                     simp only [fr_one_ne_zero.symm, ite_false,
                       zeroVars_copyVars_comm (outs₁.map Prod.fst) (outs₂.map Prod.fst) fvs eA
                         mp.hdisj_12 hfvs_disj_o1]
@@ -4160,7 +3818,7 @@ private theorem findPartnerWith_spec (ledgerMode : Bool) :
         refine ⟨g₂, n₂, a₂, o₂, s₂, ?_, hpair⟩
         simpa [List.reverse_cons, List.append_assoc] using hsplit
       cases t with
-      | bind _ _ _ | assert _ _ | constrain _ _ | ledger _ _ _ =>
+      | bind | assert | constrain | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped =>
           exact ih_case h
       | witness g₂ name₂ args₂ outs₂ sh₂ =>
           simp only at h
@@ -4250,18 +3908,9 @@ private theorem mergeGo_exec (p : Prims) :
                   sm₁ sm₂ (Defs.valid_after (exec_stepOK p) hDa h2)
                   ((Bounds.stmt_exec p hfa s₀).2 sm₂ h2) hstep
       cases s with
-      | bind bv bh be =>
+      | bind | assert | constrain | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped =>
           simp only [mergeGo, mergeGoWith]
-          exact skipCase (.bind bv bh be) hcap_s hcap_rest hcap_le hD hf hagree
-      | assert ac am =>
-          simp only [mergeGo, mergeGoWith]
-          exact skipCase (.assert ac am) hcap_s hcap_rest hcap_le hD hf hagree
-      | constrain ce cr =>
-          simp only [mergeGo, mergeGoWith]
-          exact skipCase (.constrain ce cr) hcap_s hcap_rest hcap_le hD hf hagree
-      | ledger lg lrs lops =>
-          simp only [mergeGo, mergeGoWith]
-          exact skipCase (.ledger lg lrs lops) hcap_s hcap_rest hcap_le hD hf hagree
+          exact skipCase _ hcap_s hcap_rest hcap_le hD hf hagree
       | witness g₁ name₁ args₁ outs₁ sh₁ =>
           simp only [mergeGo, mergeGoWith]
           cases hfp : findPartnerWith false D (D.after (.witness g₁ name₁ args₁ outs₁ sh₁)) f nextVar
@@ -4462,18 +4111,9 @@ private theorem mergeGoWith_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles �
                   sm₁ sm₂ (Defs.valid_after (stepOK_exec p O) hDa h2)
                   ((Bounds.stmt_step p O hf s₀).2 sm₂ h2) hstep
       cases s with
-      | bind bv bh be =>
+      | bind | assert | constrain | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped =>
           simp only [mergeGoWith]
-          exact skipCase (.bind bv bh be) hcap_s hcap_rest hcap_le hD hf hagree
-      | assert ac am =>
-          simp only [mergeGoWith]
-          exact skipCase (.assert ac am) hcap_s hcap_rest hcap_le hD hf hagree
-      | constrain ce cr =>
-          simp only [mergeGoWith]
-          exact skipCase (.constrain ce cr) hcap_s hcap_rest hcap_le hD hf hagree
-      | ledger lg lrs lops =>
-          simp only [mergeGoWith]
-          exact skipCase (.ledger lg lrs lops) hcap_s hcap_rest hcap_le hD hf hagree
+          exact skipCase _ hcap_s hcap_rest hcap_le hD hf hagree
       | witness g₁ name₁ args₁ outs₁ sh₁ =>
           simp only [mergeGoWith]
           cases hfp : findPartnerWith ledgerMode D (D.after (.witness g₁ name₁ args₁ outs₁ sh₁)) f nextVar
@@ -4646,25 +4286,7 @@ private theorem mergeGoWith_ledgerProblem (ledgerMode : Bool) :
       have hrest : ∀ x ∈ rest, x.ledgerProblem = none := fun x hx => h x (by simp [hx])
       have hs0 := h s (by simp)
       cases s with
-      | bind bv bh be =>
-          intro x hx
-          simp only [mergeGoWith, List.mem_cons] at hx
-          rcases hx with rfl | hx
-          · exact hs0
-          · exact mergeGoWith_ledgerProblem ledgerMode fuel (D.after _) (Bounds.stmt f _).2 nextVar rest hrest x hx
-      | assert ac am =>
-          intro x hx
-          simp only [mergeGoWith, List.mem_cons] at hx
-          rcases hx with rfl | hx
-          · exact hs0
-          · exact mergeGoWith_ledgerProblem ledgerMode fuel (D.after _) (Bounds.stmt f _).2 nextVar rest hrest x hx
-      | constrain ce cr =>
-          intro x hx
-          simp only [mergeGoWith, List.mem_cons] at hx
-          rcases hx with rfl | hx
-          · exact hs0
-          · exact mergeGoWith_ledgerProblem ledgerMode fuel (D.after _) (Bounds.stmt f _).2 nextVar rest hrest x hx
-      | ledger lg lrs lops =>
+      | bind | assert | constrain | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped =>
           intro x hx
           simp only [mergeGoWith, List.mem_cons] at hx
           rcases hx with rfl | hx
@@ -4742,68 +4364,60 @@ open Damp.Zkir (Prims)
 theorem Circuit.witnessIfMerge_run (p : Prims) (c : Circuit) (inputs priv pub : List Fr) :
     c.witnessIfMerge.run p inputs priv pub = c.run p inputs priv pub := by
   simp only [Circuit.run, Circuit.witnessIfMerge, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
       let cap := LedgerIfMerge.maxCircuitVar c + 1
       let s0 : RunState := { env := env0, priv, pub }
-      have hmg := WitnessIfMerge.mergeGo_exec p c.body.size [] [] cap cap c.body.toList
+      have hmg := WitnessIfMerge.mergeGo_exec p c.body.size [] (Bounds.init c.inputs []) cap cap c.body.toList
         (WitnessIfMerge.maxCircuitVar_varsBelow c) (Nat.le_refl _) s0 s0
-        (Defs.valid_nil p _) (Bounds.holds_nil _)
+        (Defs.valid_nil p _) (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)
         ⟨rfl, rfl, rfl, fun _ _ => rfl⟩
       cases h1 : execAll p c.body.toList s0 with
       | none =>
           rw [h1] at hmg
-          cases h2 : execAll p (WitnessIfMerge.mergeGoWith false c.body.size [] [] cap c.body.toList) s0 with
+          cases h2 : execAll p (WitnessIfMerge.mergeGoWith false c.body.size [] (Bounds.init c.inputs []) cap c.body.toList) s0 with
           | none => rfl
           | some _ => rw [h2] at hmg; exact False.elim hmg
       | some sa =>
           rw [h1] at hmg
-          cases h2 : execAll p (WitnessIfMerge.mergeGoWith false c.body.size [] [] cap c.body.toList) s0 with
+          cases h2 : execAll p (WitnessIfMerge.mergeGoWith false c.body.size [] (Bounds.init c.inputs []) cap c.body.toList) s0 with
           | none => rw [h2] at hmg; exact False.elim hmg
           | some sb =>
               rw [h2] at hmg
               obtain ⟨hpr, hpu, hgr, henv⟩ := hmg
-              have hout : Expr.evalList p sb.env c.outputs = Expr.evalList p sa.env c.outputs :=
-                Expr.evalList_congr_vars p c.outputs fun v hv =>
-                  let ⟨e, he, hve⟩ := WitnessIfMerge.exprList_vars_mem hv
-                  (henv v (WitnessIfMerge.maxCircuitVar_outputs c e he v hve)).symm
-              simp only [Option.bind_some, hout, hpr, hpu, hgr]
+              simp only [Option.bind_some, WitnessIfMerge.evalOutputs_agree p c henv, hpr, hpu, hgr]
 
 theorem Circuit.witnessIfMerge_exec {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (c : Circuit)
     (inputs : List Fr) (private_ : ω) (ledger : σ) :
     Exec.run p O c.witnessIfMerge inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
   simp only [Exec.run, Circuit.witnessIfMerge, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
       let cap := LedgerIfMerge.maxCircuitVar c + 1
       let s0 : Exec.State ω σ := { env := env0, private_, ledger }
       have hmg := WitnessIfMerge.mergeGoWith_steps p O false (fun h => by cases h)
-        c.body.size [] [] cap cap c.body.toList
+        c.body.size [] (Bounds.init c.inputs []) cap cap c.body.toList
         (WitnessIfMerge.maxCircuitVar_varsBelow c) (Nat.le_refl _) s0 s0
-        (Defs.valid_nil p _) (Bounds.holds_nil _)
+        (Defs.valid_nil p _) (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)
         ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
       cases h1 : Exec.steps p O c.body.toList s0 with
       | none =>
           rw [h1] at hmg
-          cases h2 : Exec.steps p O (WitnessIfMerge.mergeGoWith false c.body.size [] [] cap c.body.toList) s0 with
+          cases h2 : Exec.steps p O (WitnessIfMerge.mergeGoWith false c.body.size [] (Bounds.init c.inputs []) cap c.body.toList) s0 with
           | none => rfl
           | some _ => rw [h2] at hmg; exact False.elim hmg
       | some sa =>
           rw [h1] at hmg
-          cases h2 : Exec.steps p O (WitnessIfMerge.mergeGoWith false c.body.size [] [] cap c.body.toList) s0 with
+          cases h2 : Exec.steps p O (WitnessIfMerge.mergeGoWith false c.body.size [] (Bounds.init c.inputs []) cap c.body.toList) s0 with
           | none => rw [h2] at hmg; exact False.elim hmg
           | some sb =>
               rw [h2] at hmg
               obtain ⟨hpr, hpu, hgr, hps, hl, henv⟩ := hmg
-              have hout : Expr.evalList p sb.env c.outputs = Expr.evalList p sa.env c.outputs :=
-                Expr.evalList_congr_vars p c.outputs fun v hv =>
-                  let ⟨e, he, hve⟩ := WitnessIfMerge.exprList_vars_mem hv
-                  (henv v (WitnessIfMerge.maxCircuitVar_outputs c e he v hve)).symm
-              simp only [Option.bind_some, hout, hpr, hpu, hgr, hps, hl]
+              simp only [Option.bind_some, WitnessIfMerge.evalOutputs_agree p c henv, hpr, hpu, hgr, hps, hl]
 
 /-- `Circuit.witnessIfMerge` is sound for all hash implementations and oracles. -/
 theorem Circuit.witnessIfMerge_sound : Pass.Sound Circuit.witnessIfMerge :=
@@ -4815,7 +4429,7 @@ theorem Circuit.witnessIfMerge_checkLedger (c : Circuit) (h : c.checkLedger = .o
     c.witnessIfMerge.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.witnessIfMerge, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact WitnessIfMerge.mergeGoWith_ledgerProblem false c.body.size [] [] (LedgerIfMerge.maxCircuitVar c + 1) _ h
+  exact WitnessIfMerge.mergeGoWith_ledgerProblem false c.body.size [] (Bounds.init c.inputs []) (LedgerIfMerge.maxCircuitVar c + 1) _ h
 
 theorem Circuit.witnessIfMergeLedger_exec {ω : Type} (p : Prims) (H : Ledger.Hooks)
     (w : Exec.WitnessOracle ω Ledger.LedgerState) (hW : Ledger.WitnessesOK w)
@@ -4823,7 +4437,7 @@ theorem Circuit.witnessIfMergeLedger_exec {ω : Type} (p : Prims) (H : Ledger.Ho
     Exec.run p (Ledger.oracles H w) c.witnessIfMergeLedger inputs private_ σ =
       Exec.run p (Ledger.oracles H w) c inputs private_ σ := by
   simp only [Exec.run, Circuit.witnessIfMergeLedger, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -4832,28 +4446,24 @@ theorem Circuit.witnessIfMergeLedger_exec {ω : Type} (p : Prims) (H : Ledger.Ho
       let s0 : Exec.State ω Ledger.LedgerState := { env := env0, private_, ledger := σ }
       have hmg := WitnessIfMerge.mergeGoWith_steps p O true
         (fun _ nm hcls => hW.isolated hcls)
-        c.body.size [] [] cap cap c.body.toList
+        c.body.size [] (Bounds.init c.inputs []) cap cap c.body.toList
         (WitnessIfMerge.maxCircuitVar_varsBelow c) (Nat.le_refl _) s0 s0
-        (Defs.valid_nil p _) (Bounds.holds_nil _)
+        (Defs.valid_nil p _) (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)
         ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
       cases h1 : Exec.steps p O c.body.toList s0 with
       | none =>
           rw [h1] at hmg
-          cases h2 : Exec.steps p O (WitnessIfMerge.mergeGoWith true c.body.size [] [] cap c.body.toList) s0 with
+          cases h2 : Exec.steps p O (WitnessIfMerge.mergeGoWith true c.body.size [] (Bounds.init c.inputs []) cap c.body.toList) s0 with
           | none => rfl
           | some _ => rw [h2] at hmg; exact False.elim hmg
       | some sa =>
           rw [h1] at hmg
-          cases h2 : Exec.steps p O (WitnessIfMerge.mergeGoWith true c.body.size [] [] cap c.body.toList) s0 with
+          cases h2 : Exec.steps p O (WitnessIfMerge.mergeGoWith true c.body.size [] (Bounds.init c.inputs []) cap c.body.toList) s0 with
           | none => rw [h2] at hmg; exact False.elim hmg
           | some sb =>
               rw [h2] at hmg
               obtain ⟨hpr, hpu, hgr, hps, hl, henv⟩ := hmg
-              have hout : Expr.evalList p sb.env c.outputs = Expr.evalList p sa.env c.outputs :=
-                Expr.evalList_congr_vars p c.outputs fun v hv =>
-                  let ⟨e, he, hve⟩ := WitnessIfMerge.exprList_vars_mem hv
-                  (henv v (WitnessIfMerge.maxCircuitVar_outputs c e he v hve)).symm
-              simp only [Option.bind_some, hout, hpr, hpu, hgr, hps, hl]
+              simp only [Option.bind_some, WitnessIfMerge.evalOutputs_agree p c henv, hpr, hpu, hgr, hps, hl]
 
 /-- `Circuit.witnessIfMergeLedger` is sound against the modelled ledger (`Pass.SoundLedger`). -/
 theorem Circuit.witnessIfMergeLedger_soundLedger : Pass.SoundLedger Circuit.witnessIfMergeLedger :=
@@ -4866,7 +4476,7 @@ theorem Circuit.witnessIfMergeLedger_checkLedger (c : Circuit) (h : c.checkLedge
     c.witnessIfMergeLedger.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.witnessIfMergeLedger, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact WitnessIfMerge.mergeGoWith_ledgerProblem true c.body.size [] [] (LedgerIfMerge.maxCircuitVar c + 1) _ h
+  exact WitnessIfMerge.mergeGoWith_ledgerProblem true c.body.size [] (Bounds.init c.inputs []) (LedgerIfMerge.maxCircuitVar c + 1) _ h
 
 end Damp.IR
 

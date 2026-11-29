@@ -12,8 +12,8 @@ cancel or fold into the surrounding operator:
 * `eq k (select c 0 1) ↦ eq c 0` (when `k = 1`) or `eq c 1` (when `k = 0`)
 
 Each rule evaluates the exact same subexpressions as the left-hand side, so
-failure behavior is identical (`BoolNorm.rw_eval`), and keeping witness and
-ledger statements untouched preserves `checkLedger` (`Circuit.boolNorm_checkLedger`).
+failure behavior is identical (`BoolNorm.rw_eval`), and keeping witness,
+ledger and typed statements (and typed outputs) untouched preserves `checkLedger` (`Circuit.boolNorm_checkLedger`).
 Proved `Pass.Sound` in `Damp/Proofs/Optimize/BoolNorm.lean`.
 -/
 import Damp.Optimize.Bounds
@@ -95,7 +95,7 @@ end BoolNorm
 
 /-- Normalize boolean negations in a circuit (`--O2`, `--O3`). -/
 def Circuit.boolNorm (c : Circuit) : Circuit :=
-  let (body', Dend, fend) := BoolNorm.stmts [] [] c.body.toList
-  { c with body := body'.toArray, outputs := c.outputs.map (BoolNorm.rw Dend fend) }
+  let (body', Dend, fend) := BoolNorm.stmts [] (Bounds.init c.inputs []) c.body.toList
+  { c with body := body'.toArray, outputs := c.mapNativeOutputs (BoolNorm.rw Dend fend) }
 
 end Damp.IR

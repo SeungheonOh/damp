@@ -24,7 +24,7 @@ set_option linter.unusedSectionVars false
 
 namespace Damp.Exec
 open Damp.IR
-open Damp.Zkir (Prims Group)
+open Damp.Zkir (Prims Group IrType Value)
 
 variable {ω σ : Type}
 
@@ -136,7 +136,7 @@ theorem assign_pair : ∀ (outs : List (Var × Option Range)) (env env' : Env) (
         · intro w hw
           simp only [List.map_cons, List.mem_cons, not_or] at hw
           have := hout w hw.2
-          simp only [Env.set, hw.1, ite_false] at this
+          simp only [Env.set, Env.setVal, hw.1, ite_false] at this
           exact this
       cases rg with
       | none => simpa only [assign] using step
@@ -173,10 +173,10 @@ theorem assign_readAll' :
           · simp [hh] at h
 
 /-- Assigning zeros succeeds when zero passes every range check, and sets the
-    variables to zero. -/
+    variables to `.native 0`. -/
 theorem assign_zeros : ∀ (outs : List (Var × Option Range)) (env : Env),
     (outs.all fun (_, r) => r.all (Range.holds 0)) = true →
-    ∃ r, assign env outs (outs.map fun _ => 0) = some r ∧ (∀ w ∈ outs.map (·.1), r w = 0) ∧
+    ∃ r, assign env outs (outs.map fun _ => 0) = some r ∧ (∀ w ∈ outs.map (·.1), r w = .native 0) ∧
       (∀ w, w ∉ outs.map (·.1) → r w = env w)
   | [], env, _ => ⟨env, rfl, by simp, fun _ _ => rfl⟩
   | (v, rg) :: outs, env, h => by
@@ -200,6 +200,263 @@ theorem assign_zeros : ∀ (outs : List (Var × Option Range)) (env : Env),
       · intro w hw
         simp only [List.map_cons, List.mem_cons, not_or] at hw
         rw [hout w hw.2]; simp [Env.set, hw.1]
+
+/-- `encodeArgList` commutes with `Expr.subst f.known` when `KnownHolds` holds. -/
+theorem encodeArgList_subst (p : Prims) {env env' : Env} {known : List (Var × Expr)}
+    (hk : KnownHolds p env env' known) :
+    ∀ args : List Expr, encodeArgList p env' (args.map (Expr.subst known)) = encodeArgList p env args
+  | [] => rfl
+  | a :: rest => by
+      simp only [List.map_cons, encodeArgList, Expr.subst_evalVal p env env' known hk a,
+        encodeArgList_subst p hk rest]
+
+theorem assignTyped_ne_native (p : Prims) (env : Env) {v : Var} {ty : IrType}
+    (hne : ty ≠ .wire .native) (rg : Option Range) (outs : List (Var × IrType × Option Range))
+    (xs : List Fr) :
+    assignTyped p env ((v, ty, rg) :: outs) xs =
+      if xs.length < ty.encodedWidth then none
+      else
+        (Zkir.decodeVal p ty (xs.take ty.encodedWidth)).bind fun val =>
+          (match rg with
+          | some r => match val with | .native x => if r.holds x then some () else none | _ => none
+          | none => some ()).bind fun _ =>
+            assignTyped p (env.setVal v val) outs (xs.drop ty.encodedWidth) := by
+  have fin : ∀ (val : Value) (k : Option Env),
+      (match rg with
+        | some r =>
+          match val with
+          | .native x => if r.holds x then k else (none : Option Unit).bind fun _ => k
+          | _ => (none : Option Unit).bind fun _ => k
+        | none => k) =
+      (match rg with
+        | some r => match val with | .native x => if r.holds x then some () else none | _ => none
+        | none => some ()).bind fun _ => k := by
+    intro val k
+    cases rg with
+    | none => rfl
+    | some r => cases val <;> first | rfl | (simp only; split <;> rfl)
+  cases ty with
+  | wire wt =>
+    cases wt <;> first
+      | exact absurd rfl hne
+      | (simp only [assignTyped, Option.bind_eq_bind, Option.pure_def]
+         split
+         · rfl
+         · exact congrArg _ (funext fun val => fin val _))
+  | bytes _ =>
+    simp only [assignTyped, Option.bind_eq_bind, Option.pure_def]
+    split
+    · rfl
+    · exact congrArg _ (funext fun val => fin val _)
+
+/-- `assignTyped` into two environments agrees on all assigned variables and preserves others. -/
+theorem assignTyped_pair (p : Prims) :
+    ∀ (outs : List (Var × IrType × Option Range)) (env env' : Env) (vals : List Fr),
+    OptRel (fun a b => (∀ w ∈ outs.map (·.1), a w = b w) ∧
+        (∀ w, w ∉ outs.map (·.1) → a w = env w ∧ b w = env' w))
+      (assignTyped p env outs vals) (assignTyped p env' outs vals)
+  | [], env, env', [] => by simp [assignTyped, OptRel]
+  | [], _, _, _ :: _ => by simp [assignTyped, OptRel]
+  | (v, ty, rg) :: outs, env, env', xs => by
+      by_cases hnat : ty = .wire .native
+      · subst hnat
+        cases xs with
+        | nil => simp [assignTyped, OptRel]
+        | cons x xs =>
+            have step : OptRel (fun a b => (∀ w ∈ ((v, .wire .native, rg) :: outs).map (·.1), a w = b w) ∧
+                (∀ w, w ∉ ((v, .wire .native, rg) :: outs).map (·.1) → a w = env w ∧ b w = env' w))
+                (assignTyped p (env.set v x) outs xs) (assignTyped p (env'.set v x) outs xs) := by
+              refine (assignTyped_pair p outs (env.set v x) (env'.set v x) xs).mono ?_
+              intro a b ⟨hin, hout⟩
+              refine ⟨?_, ?_⟩
+              · intro w hw
+                by_cases hwo : w ∈ outs.map (·.1)
+                · exact hin w hwo
+                · have hwv : w = v := by
+                    simp only [List.map_cons, List.mem_cons] at hw
+                    rcases hw with rfl | h
+                    · rfl
+                    · exact absurd h hwo
+                  subst hwv; have := hout w hwo; rw [this.1, this.2, Env.set_self, Env.set_self]
+              · intro w hw
+                simp only [List.map_cons, List.mem_cons, not_or] at hw
+                have := hout w hw.2
+                rw [this.1, this.2, Env.set_ne _ hw.1, Env.set_ne _ hw.1]; exact ⟨rfl, rfl⟩
+            cases rg with
+            | none => simpa only [assignTyped] using step
+            | some r => simp only [assignTyped]; split; exact step; simp [OptRel]
+      · rw [assignTyped_ne_native p env hnat, assignTyped_ne_native p env' hnat]
+        split
+        · simp [OptRel]
+        · cases Zkir.decodeVal p ty (xs.take ty.encodedWidth) with
+          | none => simp [OptRel]
+          | some val =>
+            simp only [Option.bind_some]
+            have wrap : OptRel (fun a b => (∀ w ∈ ((v, ty, rg) :: outs).map (·.1), a w = b w) ∧
+                (∀ w, w ∉ ((v, ty, rg) :: outs).map (·.1) → a w = env w ∧ b w = env' w))
+                (assignTyped p (env.setVal v val) outs (xs.drop ty.encodedWidth))
+                (assignTyped p (env'.setVal v val) outs (xs.drop ty.encodedWidth)) := by
+              refine (assignTyped_pair p outs (env.setVal v val) (env'.setVal v val) _).mono ?_
+              intro a b ⟨hin, hout⟩
+              refine ⟨?_, ?_⟩
+              · intro w hw
+                by_cases hwo : w ∈ outs.map (·.1)
+                · exact hin w hwo
+                · have hwv : w = v := by
+                    simp only [List.map_cons, List.mem_cons] at hw
+                    rcases hw with rfl | h
+                    · rfl
+                    · exact absurd h hwo
+                  subst hwv; have := hout w hwo; rw [this.1, this.2, Env.setVal_self, Env.setVal_self]
+              · intro w hw
+                simp only [List.map_cons, List.mem_cons, not_or] at hw
+                have := hout w hw.2
+                rw [this.1, this.2, Env.setVal_ne _ hw.1, Env.setVal_ne _ hw.1]; exact ⟨rfl, rfl⟩
+            cases rg with
+            | none => simpa using wrap
+            | some r =>
+                cases val with
+                | native x => simp only; split; exact wrap; simp [OptRel]
+                | _ => simp [OptRel]
+
+theorem assignLedgerTyped_ne_native (p : Prims) (env : Env) {v : Var} {ty : IrType}
+    (hne : ty ≠ .wire .native) (ev : List Var) (reads : List (Var × IrType × List Var))
+    (xs : List Fr) :
+    assignLedgerTyped p env ((v, ty, ev) :: reads) xs =
+      if xs.length < ty.encodedWidth then none
+      else
+        (Zkir.decodeVal p ty (xs.take ty.encodedWidth)).bind fun val =>
+          (Zkir.encodeVal p val).bind fun fs =>
+            if (fs == xs.take ty.encodedWidth && ev.length == fs.length) = true then
+              assignLedgerTyped p ((ev.zip fs).foldl (fun e (w, f) => e.set w f) (env.setVal v val))
+                reads (xs.drop ty.encodedWidth)
+            else none := by
+  cases ty with
+  | wire wt => cases wt <;> first | exact absurd rfl hne | rfl
+  | bytes _ => rfl
+
+/-- `assignLedgerTyped` into two environments agrees on `ledgerTypedBoundVars` and preserves others. -/
+theorem assignLedgerTyped_pair (p : Prims) :
+    ∀ (reads : List (Var × IrType × List Var)) (env env' : Env) (vals : List Fr),
+    OptRel (fun a b => (∀ w ∈ ledgerTypedBoundVars reads, a w = b w) ∧
+        (∀ w, w ∉ ledgerTypedBoundVars reads → a w = env w ∧ b w = env' w))
+      (assignLedgerTyped p env reads vals) (assignLedgerTyped p env' reads vals)
+  | [], env, env', [] => by simp [assignLedgerTyped, ledgerTypedBoundVars, OptRel]
+  | [], _, _, _ :: _ => by simp [assignLedgerTyped, OptRel]
+  | (v, ty, ev) :: reads, env, env', xs => by
+      by_cases hnat : ty = .wire .native
+      · subst hnat
+        cases xs with
+        | nil => simp [assignLedgerTyped, OptRel]
+        | cons x xs =>
+            simp only [assignLedgerTyped]
+            by_cases hev : ev == [v]
+            · simp only [hev, ite_true]
+              refine (assignLedgerTyped_pair p reads (env.setVal v (.native x)) (env'.setVal v (.native x)) xs).mono ?_
+              intro a b ⟨hin, hout⟩
+              have hev' : ev = [v] := by simpa using hev
+              have hbv : ledgerTypedBoundVars ((v, .wire .native, ev) :: reads) = v :: ledgerTypedBoundVars reads := by
+                simp [ledgerTypedBoundVars, hev']; rfl
+              rw [hbv]
+              refine ⟨?_, ?_⟩
+              · intro w hw
+                by_cases hwo : w ∈ ledgerTypedBoundVars reads
+                · exact hin w hwo
+                · have hwv : w = v := by simp at hw; rcases hw with rfl | h; rfl; exact absurd h hwo
+                  subst hwv; have := hout w hwo; rw [this.1, this.2, Env.setVal_self, Env.setVal_self]
+              · intro w hw
+                simp only [List.mem_cons, not_or] at hw
+                have := hout w hw.2; rw [this.1, this.2, Env.setVal_ne _ hw.1, Env.setVal_ne _ hw.1]; exact ⟨rfl, rfl⟩
+            · simp only [hev, Bool.false_eq_true, ite_false]
+              split
+              · next hlen =>
+                have hev' : ev.length = 1 := by simpa using hlen
+                have hfp := foldl_setVal_pair (ev.zip ([x].map Value.native)) (env.setVal v (.native x)) (env'.setVal v (.native x))
+                have hmap : (ev.zip ([x].map Value.native)).map (·.1) = ev := zip_map_fst ev _ (by simp [hev'])
+                rw [hmap] at hfp
+                refine (assignLedgerTyped_pair p reads _ _ xs).mono ?_
+                intro a b ⟨hin, hout⟩
+                have hbv : ledgerTypedBoundVars ((v, .wire .native, ev) :: reads) = v :: (ev ++ ledgerTypedBoundVars reads) := by
+                  have hne : ¬((IrType.wire .native == .native) = true ∧ ev = [v]) := fun ⟨_, h⟩ => hev (by simp [h])
+                  simp [ledgerTypedBoundVars, hne]
+                rw [hbv]
+                refine ⟨?_, ?_⟩
+                · intro w hw
+                  by_cases hwo : w ∈ ledgerTypedBoundVars reads
+                  · exact hin w hwo
+                  · have := hout w hwo
+                    rw [this.1, this.2, foldl_set_eq_setVal, foldl_set_eq_setVal]
+                    by_cases hwv_ev : w ∈ ev
+                    · exact hfp.1 w hwv_ev
+                    · have hwv : w = v := by simp at hw; rcases hw with rfl | h1 | h2; rfl; exact absurd h1 hwv_ev; exact absurd h2 hwo
+                      subst hwv; have hnot := hfp.2 w hwv_ev; rw [hnot.1, hnot.2, Env.setVal_self, Env.setVal_self]
+                · intro w hw
+                  simp only [List.mem_cons, List.mem_append, not_or] at hw
+                  have := hout w hw.2.2
+                  rw [this.1, this.2, foldl_set_eq_setVal, foldl_set_eq_setVal]
+                  have hnot := hfp.2 w hw.2.1
+                  rw [hnot.1, hnot.2, Env.setVal_ne _ hw.1, Env.setVal_ne _ hw.1]; exact ⟨rfl, rfl⟩
+              · simp [OptRel]
+      · rw [assignLedgerTyped_ne_native p env hnat, assignLedgerTyped_ne_native p env' hnat]
+        split
+        · simp [OptRel]
+        · cases Zkir.decodeVal p ty (xs.take ty.encodedWidth) with
+          | none => simp [OptRel]
+          | some val =>
+            simp only [Option.bind_some]
+            cases Zkir.encodeVal p val with
+            | none => simp [OptRel]
+            | some fs =>
+              simp only [Option.bind_some]
+              split
+              · next hok =>
+                simp only [Bool.and_eq_true, beq_iff_eq] at hok
+                have hfp := foldl_setVal_pair (ev.zip (fs.map Value.native)) (env.setVal v val) (env'.setVal v val)
+                have hmap : (ev.zip (fs.map Value.native)).map (·.1) = ev :=
+                  zip_map_fst ev (fs.map Value.native) (by simpa using hok.2)
+                rw [hmap] at hfp
+                refine (assignLedgerTyped_pair p reads _ _ _).mono ?_
+                intro a b ⟨hin, hout⟩
+                have hne : ¬((ty == .native) = true ∧ ev = [v]) := fun ⟨h1, _⟩ =>
+                  hnat (by cases ty with | wire wt => (cases wt <;> first | rfl | cases h1) | bytes _ => cases h1)
+                have hbv : ledgerTypedBoundVars ((v, ty, ev) :: reads) = v :: (ev ++ ledgerTypedBoundVars reads) := by
+                  simp [ledgerTypedBoundVars, hne]
+                rw [hbv]
+                refine ⟨?_, ?_⟩
+                · intro w hw
+                  by_cases hwo : w ∈ ledgerTypedBoundVars reads
+                  · exact hin w hwo
+                  · have := hout w hwo
+                    rw [this.1, this.2, foldl_set_eq_setVal, foldl_set_eq_setVal]
+                    by_cases hev : w ∈ ev
+                    · exact hfp.1 w hev
+                    · have hwv : w = v := by simp at hw; rcases hw with rfl | h1 | h2; rfl; exact absurd h1 hev; exact absurd h2 hwo
+                      subst hwv; have hnot := hfp.2 w hev; rw [hnot.1, hnot.2, Env.setVal_self, Env.setVal_self]
+                · intro w hw
+                  simp only [List.mem_cons, List.mem_append, not_or] at hw
+                  have := hout w hw.2.2
+                  rw [this.1, this.2, foldl_set_eq_setVal, foldl_set_eq_setVal]
+                  have hnot := hfp.2 w hw.2.1
+                  rw [hnot.1, hnot.2, Env.setVal_ne _ hw.1, Env.setVal_ne _ hw.1]; exact ⟨rfl, rfl⟩
+              · simp [OptRel]
+
+/-- A successful typed assignment leaves the variables it does not assign unchanged. -/
+theorem assignTyped_unchanged (p : Prims) {outs : List (Var × IrType × Option Range)} {env r : Env}
+    {vals : List Fr} (h : assignTyped p env outs vals = some r) :
+    ∀ w, w ∉ outs.map (·.1) → r w = env w := by
+  have := assignTyped_pair p outs env env vals
+  rw [h] at this
+  simp only [OptRel] at this
+  exact fun w hw => (this.2 w hw).1
+
+/-- A successful typed ledger assignment leaves the variables it does not bind unchanged. -/
+theorem assignLedgerTyped_unchanged (p : Prims) {reads : List (Var × IrType × List Var)} {env r : Env}
+    {vals : List Fr} (h : assignLedgerTyped p env reads vals = some r) :
+    ∀ w, w ∉ ledgerTypedBoundVars reads → r w = env w := by
+  have := assignLedgerTyped_pair p reads env env vals
+  rw [h] at this
+  simp only [OptRel] at this
+  exact fun w hw => (this.2 w hw).1
 
 /-! ## Executor states -/
 
@@ -235,9 +492,9 @@ theorem steps_append : ∀ (a b : List Stmt) (s : State ω σ),
 
 /-! ### Statements that ask no oracle -/
 
-/-- A statement that asks no oracle: `bind`, `assert` or `constrain`. -/
+/-- A statement that asks no oracle: `bind`, `assert`, `constrain`, `bindVal`, `constrainEq`, or `unpack`. -/
 def Stmt.isLocal : Stmt → Bool
-  | .bind .. | .assert .. | .constrain .. => true
+  | .bind .. | .assert .. | .constrain .. | .bindVal .. | .constrainEq .. | .unpack .. => true
   | _ => false
 
 /-- The environment of an executor state, as a run state with nothing recorded. -/
@@ -266,8 +523,27 @@ theorem step_local {st : Stmt} (hl : Stmt.isLocal st = true) (s : State ω σ) :
       | some x =>
           simp only [Option.bind_some]
           split <;> rfl
+  | bindVal v _ e =>
+      simp only [step, Stmt.exec, State.toRun, Option.bind_eq_bind, Option.pure_def]
+      cases e.evalVal p s.env <;> rfl
+  | constrainEq a b =>
+      simp only [step, Stmt.exec, State.toRun, Option.bind_eq_bind, Option.pure_def]
+      cases a.evalVal p s.env with
+      | none => rfl
+      | some va => cases b.evalVal p s.env <;> simp <;> split <;> rfl
+  | unpack op inp outs =>
+      simp only [step, Stmt.exec, State.toRun, Option.bind_eq_bind, Option.pure_def]
+      cases inp.evalVal p s.env with
+      | none => rfl
+      | some v =>
+          simp only [Option.bind_some]
+          cases op.eval p v with
+          | none => rfl
+          | some vs => simp only [Option.bind_some]; split <;> rfl
   | witness => cases hl
   | ledger => cases hl
+  | witnessTyped => cases hl
+  | ledgerTyped => cases hl
 
 /-- A statement that asks no oracle records nothing in a run state. -/
 theorem exec_local {st : Stmt} (hl : Stmt.isLocal st = true) {r0 r : RunState}
@@ -285,8 +561,24 @@ theorem exec_local {st : Stmt} (hl : Stmt.isLocal st = true) {r0 r : RunState}
       simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨x, _, hb⟩ := h
       split at hb <;> simp_all
+  | bindVal v _ e =>
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+        Option.some.injEq] at h
+      obtain ⟨val, _, rfl⟩ := h; rfl
+  | constrainEq a b =>
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff] at h
+      obtain ⟨va, _, vb, _, hres⟩ := h
+      split at hres <;> simp_all
+  | unpack op inp outs =>
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff] at h
+      obtain ⟨v, _, vs, _, hres⟩ := h
+      split at hres
+      · cases hres; rfl
+      · cases hres
   | witness => cases hl
   | ledger => cases hl
+  | witnessTyped => cases hl
+  | ledgerTyped => cases hl
 
 /-- The executor runs statements that ask no oracle as the semantics does. -/
 theorem steps_local : ∀ (out : List Stmt), (∀ st ∈ out, Stmt.isLocal st = true) → ∀ (s : State ω σ),
@@ -313,7 +605,12 @@ theorem optimize_local {f f' : Facts} {st : Stmt} {out : List Stmt} (hl : Stmt.i
       simp only [Stmt.optimize] at ho
       split at ho
       · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho; simp
-      · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho; simp
+      · split at ho
+        · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho; simp
+        · split at ho
+          · cases ho
+          · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho
+            simp [Stmt.isLocal]
       · split at ho
         · cases ho
         · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho
@@ -330,15 +627,33 @@ theorem optimize_local {f f' : Facts} {st : Stmt} {out : List Stmt} (hl : Stmt.i
       · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho; simp
       · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho
         simp [Stmt.isLocal]
+  | bindVal v hint e =>
+      simp only [Stmt.optimize] at ho
+      split at ho
+      · cases ho
+      · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho
+        simp [Stmt.isLocal]
+  | constrainEq a b =>
+      simp only [Stmt.optimize, Option.some.injEq, Prod.mk.injEq] at ho
+      obtain ⟨rfl, -⟩ := ho; simp [Stmt.isLocal]
+  | unpack op inp outs =>
+      simp only [Stmt.optimize] at ho
+      split at ho
+      · cases ho
+      · simp only [Option.some.injEq, Prod.mk.injEq] at ho; obtain ⟨rfl, -⟩ := ho
+        simp [Stmt.isLocal]
   | witness => cases hl
   | ledger => cases hl
+  | witnessTyped => cases hl
+  | ledgerTyped => cases hl
 
 /-- A statement that asks no oracle is optimized soundly for the executor: this
     is `Stmt.optimize_sound`, since the executor runs it as the semantics does. -/
 theorem optimize_local_exec {f f' : Facts} {st : Stmt} {out : List Stmt} (hl : Stmt.isLocal st = true)
-    (ho : st.optimize f = some (out, f')) {s s' : State ω σ} (hr : ExecRel p f s s') :
+    (ho : st.optimize f = some (out, f')) {s s' : State ω σ} (hr : ExecRel p f s s')
+    (ht : ∀ v ∈ st.typedDefs, v ∈ f.nonNatives) :
     OptRel (ExecRel p f') (step p O s st) (steps p O out s') := by
-  have hs := Stmt.optimize_sound p ho (s := s.toRun) (s' := s'.toRun) ⟨hr.facts, rfl, rfl, rfl⟩
+  have hs := Stmt.optimize_sound p ho (s := s.toRun) (s' := s'.toRun) ⟨hr.facts, rfl, rfl, rfl⟩ ht
   rw [step_local p O hl, steps_local p O out (optimize_local hl ho)]
   revert hs
   cases st.exec p s.toRun <;> cases execAll p out s'.toRun <;> simp only [OptRel, Option.map_none,
@@ -368,7 +683,7 @@ theorem optimize_witness_exec {f f' : Facts} {guard : Expr} {name : String} {arg
       rw [hc] at hrw
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hskip
       obtain ⟨h0, hall⟩ := hskip
-      simp only [step, ← hrw, Expr.eval, h0, Option.bind_eq_bind, Option.bind_some, steps]
+      simp only [step, ← hrw, Expr.eval_const, h0, Option.bind_eq_bind, Option.bind_some, steps]
       by_cases he : outs.isEmpty
       · have : outs = [] := List.isEmpty_iff.mp he
         subst this
@@ -378,8 +693,8 @@ theorem optimize_witness_exec {f f' : Facts} {guard : Expr} {name : String} {arg
       · obtain ⟨r, hrd, hin, hout⟩ := assign_zeros outs s.env hall
         simp only [he, Bool.false_eq_true, ite_false, asBool_zero, Option.bind_some, hrd,
           Option.pure_def, OptRel]
-        exact ⟨⟨hr.facts.known.zeros p _ hin hout, hr.facts.bools, hr.facts.checked⟩, hr.priv,
-          hr.pub, hr.groups, hr.private_, hr.ledger⟩
+        exact ⟨⟨hr.facts.known.zeros p _ hin hout, hr.facts.bools, hr.facts.checked, hr.facts.natives⟩,
+          hr.priv, hr.pub, hr.groups, hr.private_, hr.ledger⟩
     · cases hskip
   · split at ho
     · cases ho
@@ -397,7 +712,7 @@ theorem optimize_witness_exec {f f' : Facts} {guard : Expr} {name : String} {arg
         · have : outs = [] := List.isEmpty_iff.mp he
           subst this
           have hf := Facts.forget_holds p hr.facts (Bool.eq_false_iff.mpr hc) (r := s.env)
-              (r' := s'.env) (by simp) (fun w _ => ⟨rfl, rfl⟩)
+              (r' := s'.env) (by simp) (fun w _ => ⟨rfl, rfl⟩) hr.facts.natives
           simp only [List.isEmpty_nil, ite_true]
           split
           · cases Expr.evalList p s.env args with
@@ -448,9 +763,10 @@ theorem optimize_witness_exec {f f' : Facts} {guard : Expr} {name : String} {arg
                   simp only [OptRel] at hp
                   obtain ⟨hin, hout⟩ := hp
                   have hrd := assign_readAll' outs s.env vals r h1
+                  have hn' := assign_nativesExcept outs s'.env vals hr.facts.natives h2
                   simp only [Option.bind_some, Option.pure_def, OptRel]
                   refine ⟨?_, by rw [hr.priv], hr.pub, hr.groups, hpv, by cases act <;> simp [hr.ledger]⟩
-                  exact (Facts.forget_holds p hr.facts (Bool.eq_false_iff.mpr hc) hin hout).extend p
+                  exact (Facts.forget_holds p hr.facts (Bool.eq_false_iff.mpr hc) hin hout hn').extend p
                     (witnessChecks_holds p hrd hin) (witnessBools_holds hrd hin)
             cases act
             · simpa [hr.ledger] using key (outs.map fun _ => 0) s.private_ s.private_ s.ledger rfl
@@ -465,6 +781,112 @@ theorem optimize_witness_exec {f f' : Facts} {guard : Expr} {name : String} {arg
                   obtain ⟨vals, pv, lv⟩ := res
                   simpa using key vals pv pv lv rfl
 
+/-- `witnessTyped` is optimized soundly for the executor. -/
+theorem optimize_witnessTyped_exec {f f' : Facts} {guard : Expr} {name : String} {args : List Expr}
+    {outs : List (Var × IrType × Option Range)} {shape : Shape} {out : List Stmt}
+    (ho : (Stmt.witnessTyped guard name args outs shape).optimize f = some (out, f')) {s s' : State ω σ}
+    (hr : ExecRel p f s s')
+    (ht : ∀ v ∈ outs.filterMap (fun (v, ty, _) => match ty with | .wire .native => none | _ => some v),
+        v ∈ f.nonNatives) :
+    OptRel (ExecRel p f') (step p O s (.witnessTyped guard name args outs shape)) (steps p O out s') := by
+  have hrw := Facts.rw_eval p hr.facts guard
+  simp only [Stmt.optimize] at ho
+  split at ho
+  · cases ho
+  · next hc =>
+    simp only [Option.some.injEq, Prod.mk.injEq] at ho
+    obtain ⟨rfl, rfl⟩ := ho
+    rw [steps_single]
+    have hargs := encodeArgList_subst p hr.facts.known args
+    simp only [step, Option.bind_eq_bind, hrw, hargs, hr.private_, hr.ledger]
+    cases guard.eval p s.env with
+    | none => simp [OptRel]
+    | some gx =>
+      simp only [Option.bind_some]
+      by_cases he : outs.isEmpty
+      · have : outs = [] := List.isEmpty_iff.mp he
+        subst this
+        have hf := Facts.forget_holds p hr.facts (Bool.eq_false_iff.mpr hc) (r := s.env)
+            (r' := s'.env) (by simp) (fun _ _ => ⟨rfl, rfl⟩) hr.facts.natives
+        simp only [List.isEmpty_nil, ite_true]
+        split
+        · cases encodeArgList p s.env args with
+          | none => simp [OptRel]
+          | some av =>
+            simp only [Option.bind_some]
+            cases O.witness name av s.private_ s.ledger with
+            | none => simp [OptRel]
+            | some res =>
+              obtain ⟨vals, pv, lv⟩ := res
+              simp only [Option.bind_some]
+              split
+              · simp only [Option.pure_def, OptRel]
+                exact ⟨hf, hr.priv, hr.pub, hr.groups, rfl, rfl⟩
+              · simp [OptRel]
+        · simp only [Option.pure_def, OptRel]
+          exact ⟨hf, hr.priv, hr.pub, hr.groups, hr.private_, hr.ledger⟩
+      · simp only [he, Bool.false_eq_true, ite_false]
+        cases asBool gx with
+        | none => simp [OptRel]
+        | some act =>
+          simp only [Option.bind_some]
+          have hsub' : ∀ v ty r, (v, ty, r) ∈ outs → (match ty with | .wire .native => none | _ => some v) = none ∨ v ∈ f.nonNatives := by
+            intro v ty r hm
+            cases ty with
+            | wire wt => cases wt with | native => exact Or.inl rfl | _ => exact Or.inr (ht v (List.mem_filterMap.mpr ⟨_, hm, rfl⟩))
+            | bytes _ => exact Or.inr (ht v (List.mem_filterMap.mpr ⟨_, hm, rfl⟩))
+          cases act
+          · simp only [Bool.false_eq_true, ite_false]
+            have hp := readAllTyped_pair p false outs s.env s'.env []
+            cases h1 : readAllTyped p false s.env outs [] with
+            | none =>
+              rw [h1] at hp
+              cases h2 : readAllTyped p false s'.env outs [] with
+              | none => simp [OptRel]
+              | some b => rw [h2] at hp; simp [OptRel] at hp
+            | some a =>
+              rw [h1] at hp
+              cases h2 : readAllTyped p false s'.env outs [] with
+              | none => rw [h2] at hp; simp [OptRel] at hp
+              | some b =>
+                rw [h2] at hp
+                obtain ⟨r, st⟩ := a
+                obtain ⟨r', st'⟩ := b
+                simp only [OptRel] at hp
+                obtain ⟨_, hin, hout⟩ := hp
+                have hn' := readAllTyped_nativesExcept outs s'.env [] hr.facts.natives hsub' h2
+                simp only [Option.bind_some, Option.pure_def, OptRel]
+                exact ⟨Facts.forget_holds p hr.facts (Bool.eq_false_iff.mpr hc) hin hout hn',
+                  hr.priv, hr.pub, hr.groups, rfl, rfl⟩
+          · simp only [ite_true]
+            cases encodeArgList p s.env args with
+            | none => simp [OptRel]
+            | some av =>
+              simp only [Option.bind_some]
+              cases O.witness name av s.private_ s.ledger with
+              | none => simp [OptRel]
+              | some res =>
+                obtain ⟨vals, pv, lv⟩ := res
+                have hp := assignTyped_pair p outs s.env s'.env vals
+                cases h1 : assignTyped p s.env outs vals with
+                | none =>
+                  rw [h1] at hp
+                  cases h2 : assignTyped p s'.env outs vals with
+                  | none => simp [h1, h2, OptRel]
+                  | some b => rw [h2] at hp; simp [OptRel] at hp
+                | some r =>
+                  rw [h1] at hp
+                  cases h2 : assignTyped p s'.env outs vals with
+                  | none => rw [h2] at hp; simp [OptRel] at hp
+                  | some r' =>
+                    rw [h2] at hp
+                    simp only [OptRel] at hp
+                    obtain ⟨hin, hout⟩ := hp
+                    have hn' := assignTyped_nativesExcept outs s'.env vals hr.facts.natives hsub' h2
+                    simp only [h1, h2, Option.bind_some, Option.pure_def, OptRel]
+                    exact ⟨Facts.forget_holds p hr.facts (Bool.eq_false_iff.mpr hc) hin hout hn',
+                      by rw [hr.priv], hr.pub, hr.groups, rfl, rfl⟩
+
 /-! ### Ledger statements -/
 
 /-- The variables a ledger statement reads, set to zero, as the executor sets them. -/
@@ -478,7 +900,7 @@ theorem reads_zeros (reads : List Var) :
 theorem Facts.forget_holds_before {f : Facts} {env env' : Env} {reads : List Var}
     (h : f.Holds p env env') (hc : f.clash reads = false) (hk : f.knows reads = false) :
     (f.forget reads).Holds p env env' := by
-  refine Facts.forget_holds p h hc ?_ (fun _ _ => ⟨rfl, rfl⟩)
+  refine Facts.forget_holds p h hc ?_ (fun _ _ => ⟨rfl, rfl⟩) h.natives
   intro w hw
   have hl : f.known.lookup w = none := by
     simp only [Facts.knows, List.any_eq_false] at hk
@@ -488,7 +910,7 @@ theorem Facts.forget_holds_before {f : Facts} {env env' : Env} {reads : List Var
     · simp [hl] at this
   have := h.known w
   rw [subst_var_of_lookup_none hl] at this
-  simpa [Expr.eval] using this.symm
+  simpa [Expr.evalVal] using this.symm
 
 /-- `ledger` is optimized soundly for the executor: the same instructions are
     sent to the ledger, or, when its guard is the constant 0 and it was dropped,
@@ -508,7 +930,7 @@ theorem optimize_ledger_exec {f f' : Facts} {guard : Expr} {reads : List Var}
     split at hskip
     · next c hc =>
       rw [hc] at hrw
-      simp only [step, ← hrw, Expr.eval, Option.bind_eq_bind, Option.bind_some, steps]
+      simp only [step, ← hrw, Expr.eval_const, Option.bind_eq_bind, Option.bind_some, steps]
       by_cases he : (reads.isEmpty && ops.isEmpty) = true
       · simp only [Bool.and_eq_true] at he
         have : reads = [] := List.isEmpty_iff.mp he.1
@@ -524,11 +946,11 @@ theorem optimize_ledger_exec {f f' : Facts} {guard : Expr} {reads : List Var}
         rw [reads_vars] at hin hout
         rw [reads_zeros] at hrd
         have hf0 : Facts.Holds p { f with known := reads.map (fun v => (v, Expr.const 0)) ++ f.known }
-            r s'.env := ⟨hr.facts.known.zeros p reads hin hout, hr.facts.bools, hr.facts.checked⟩
+            r s'.env := ⟨hr.facts.known.zeros p reads hin hout, hr.facts.bools, hr.facts.checked, hr.facts.natives⟩
         obtain ⟨gs, hgs, hgf⟩ := ledgerGroups_inactive p r ops (by
           intro op hop
           have := htot (op.map _) (List.mem_map_of_mem hop)
-          obtain ⟨ys, hys⟩ := Expr.totalList_eval p s'.env _ hr.facts.bools _ this
+          obtain ⟨ys, hys⟩ := Expr.totalList_eval p s'.env _ _ hr.facts.bools hr.facts.natives _ this
           refine ⟨ys, ?_⟩
           simp only [opOperands] at hys
           rw [Op.encode_map _ (Facts.rw_const _), Facts.rw_evalList p hf0] at hys
@@ -562,7 +984,8 @@ theorem optimize_ledger_exec {f f' : Facts} {guard : Expr} {reads : List Var}
             subst this
             simp only [OptRel]
             exact ⟨Facts.forget_holds p hr.facts hc' (r := s.env) (r' := s'.env)
-              (by simp) (fun w _ => ⟨rfl, rfl⟩), hr.priv, hr.pub, hr.groups, hr.private_, hr.ledger⟩
+              (by simp) (fun w _ => ⟨rfl, rfl⟩) hr.facts.natives, hr.priv, hr.pub, hr.groups,
+              hr.private_, hr.ledger⟩
           · cases asBool gx with
             | none => simp [OptRel]
             | some act =>
@@ -593,7 +1016,8 @@ theorem optimize_ledger_exec {f f' : Facts} {guard : Expr} {reads : List Var}
                     simp only [OptRel] at hp
                     obtain ⟨hin, hout⟩ := hp
                     rw [reads_vars] at hin hout
-                    have hf := Facts.forget_holds p hr.facts hc' hin hout
+                    have hn' := assign_nativesExcept (reads.map fun v => (v, none)) s'.env vals hr.facts.natives h2
+                    have hf := Facts.forget_holds p hr.facts hc' hin hout hn'
                     simp only [Option.bind_some, ledgerGroups_rw p hf]
                     cases ledgerGroups p r act ops with
                     | none => simp [OptRel]
@@ -614,40 +1038,153 @@ theorem optimize_ledger_exec {f f' : Facts} {guard : Expr} {reads : List Var}
                     obtain ⟨vals, l⟩ := res
                     simpa using key vals l
 
+/-- `ledgerTyped` is optimized soundly for the executor. -/
+theorem optimize_ledgerTyped_exec {f f' : Facts} {guard : Expr}
+    {reads : List (Var × IrType × List Var)} {ops : List (Impact.Op Expr)} {out : List Stmt}
+    (ho : (Stmt.ledgerTyped guard reads ops).optimize f = some (out, f')) {s s' : State ω σ}
+    (hr : ExecRel p f s s')
+    (ht : ∀ v ∈ reads.filterMap (fun (v, ty, _) => match ty with | .wire .native => none | _ => some v),
+        v ∈ f.nonNatives) :
+    OptRel (ExecRel p f') (step p O s (.ledgerTyped guard reads ops)) (steps p O out s') := by
+  have hrw := Facts.rw_eval p hr.facts guard
+  simp only [Stmt.optimize] at ho
+  split at ho
+  · cases ho
+  · next hc =>
+    have hc1 : f.clash (ledgerTypedBoundVars reads) = false :=
+      Bool.eq_false_iff.mpr fun h => hc (by simp [h])
+    have hk1 : f.knows (ledgerTypedBoundVars reads) = false :=
+      Bool.eq_false_iff.mpr fun h => hc (by simp [h])
+    simp only [Option.some.injEq, Prod.mk.injEq] at ho
+    obtain ⟨rfl, rfl⟩ := ho
+    rw [steps_single]
+    have hreq := request_rw p (Facts.forget_holds_before p hr.facts hc1 hk1) ops
+    simp only [step, Option.bind_eq_bind, hrw, List.isEmpty_map, hreq, hr.ledger]
+    cases guard.eval p s.env with
+    | none => simp [OptRel]
+    | some gx =>
+      simp only [Option.bind_some]
+      split
+      · next he =>
+        simp only [Bool.and_eq_true] at he
+        have : reads = [] := List.isEmpty_iff.mp he.1
+        subst this
+        simp only [ledgerTypedBoundVars, OptRel]
+        exact ⟨Facts.forget_holds p hr.facts hc1 (r := s.env) (r' := s'.env)
+          (by simp) (fun _ _ => ⟨rfl, rfl⟩) hr.facts.natives, hr.priv, hr.pub, hr.groups,
+          hr.private_, hr.ledger⟩
+      · cases asBool gx with
+        | none => simp [OptRel]
+        | some act =>
+          simp only [Option.bind_some]
+          have hsub' : ∀ v ty ev, (v, ty, ev) ∈ reads → (match ty with | .wire .native => none | _ => some v) = none ∨ v ∈ f.nonNatives := by
+            intro v ty ev hm
+            cases ty with
+            | wire wt => cases wt with | native => exact Or.inl rfl | _ => exact Or.inr (ht v (List.mem_filterMap.mpr ⟨_, hm, rfl⟩))
+            | bytes _ => exact Or.inr (ht v (List.mem_filterMap.mpr ⟨_, hm, rfl⟩))
+          cases act
+          · simp only [Bool.false_eq_true, ite_false]
+            have hp := readLedgerTyped_pair p false reads s.env s'.env []
+            cases h1 : readLedgerTyped p false s.env reads [] with
+            | none =>
+              rw [h1] at hp
+              cases h2 : readLedgerTyped p false s'.env reads [] with
+              | none => simp [OptRel]
+              | some b => rw [h2] at hp; simp [OptRel] at hp
+            | some a =>
+              rw [h1] at hp
+              cases h2 : readLedgerTyped p false s'.env reads [] with
+              | none => rw [h2] at hp; simp [OptRel] at hp
+              | some b =>
+                rw [h2] at hp
+                obtain ⟨r, st⟩ := a
+                obtain ⟨r', st'⟩ := b
+                simp only [OptRel] at hp
+                obtain ⟨_, hin, hout⟩ := hp
+                have hn' := readLedgerTyped_nativesExcept reads s'.env [] hr.facts.natives hsub' h2
+                have hf := Facts.forget_holds p hr.facts hc1 hin hout hn'
+                simp only [Option.bind_some, ledgerGroups_rw p hf]
+                cases ledgerGroups p r false ops with
+                | none => simp [OptRel]
+                | some gs =>
+                  simp only [Option.bind_some, Option.pure_def, OptRel]
+                  exact ⟨hf, hr.priv, hr.pub, by simp [List.filter_append, hr.groups], hr.private_, rfl⟩
+          · simp only [ite_true]
+            cases request p s.env ops with
+            | none => simp [OptRel]
+            | some req =>
+              simp only [Option.bind_some]
+              cases O.ledger req s.ledger with
+              | none => simp [OptRel]
+              | some res =>
+                obtain ⟨vals, l⟩ := res
+                have hp := assignLedgerTyped_pair p reads s.env s'.env vals
+                cases h1 : assignLedgerTyped p s.env reads vals with
+                | none =>
+                  rw [h1] at hp
+                  cases h2 : assignLedgerTyped p s'.env reads vals with
+                  | none => simp [h1, h2, OptRel]
+                  | some b => rw [h2] at hp; simp [OptRel] at hp
+                | some r =>
+                  rw [h1] at hp
+                  cases h2 : assignLedgerTyped p s'.env reads vals with
+                  | none => rw [h2] at hp; simp [OptRel] at hp
+                  | some r' =>
+                    rw [h2] at hp
+                    simp only [OptRel] at hp
+                    obtain ⟨hin, hout⟩ := hp
+                    have hn' := assignLedgerTyped_nativesExcept reads s'.env vals hr.facts.natives hsub' h2
+                    have hf := Facts.forget_holds p hr.facts hc1 hin hout hn'
+                    simp only [h1, h2, Option.bind_some, ledgerGroups_rw p hf]
+                    cases ledgerGroups p r true ops with
+                    | none => simp [OptRel]
+                    | some gs =>
+                      simp only [Option.bind_some, Option.pure_def, OptRel]
+                      exact ⟨hf, hr.priv, by rw [hr.pub], by simp [List.filter_append, hr.groups], hr.private_, rfl⟩
+
 /-! ### Statement lists -/
 
 /-- Every statement is optimized soundly for the executor. -/
 theorem Stmt.optimize_exec {f f' : Facts} {stmt : Stmt} {out : List Stmt}
-    (ho : stmt.optimize f = some (out, f')) {s s' : State ω σ} (hr : ExecRel p f s s') :
+    (ho : stmt.optimize f = some (out, f')) {s s' : State ω σ} (hr : ExecRel p f s s')
+    (ht : ∀ v ∈ stmt.typedDefs, v ∈ f.nonNatives) :
     OptRel (ExecRel p f') (step p O s stmt) (steps p O out s') := by
   cases stmt with
-  | bind => exact optimize_local_exec p O rfl ho hr
-  | assert => exact optimize_local_exec p O rfl ho hr
-  | constrain => exact optimize_local_exec p O rfl ho hr
+  | bind => exact optimize_local_exec p O rfl ho hr ht
+  | assert => exact optimize_local_exec p O rfl ho hr ht
+  | constrain => exact optimize_local_exec p O rfl ho hr ht
+  | bindVal => exact optimize_local_exec p O rfl ho hr ht
+  | constrainEq => exact optimize_local_exec p O rfl ho hr ht
+  | unpack => exact optimize_local_exec p O rfl ho hr ht
   | witness => exact optimize_witness_exec p O ho hr
   | ledger => exact optimize_ledger_exec p O ho hr
+  | witnessTyped => exact optimize_witnessTyped_exec p O ho hr ht
+  | ledgerTyped => exact optimize_ledgerTyped_exec p O ho hr ht
 
 /-- A list of statements is optimized soundly for the executor. -/
 theorem Stmt.optimizeAll_exec : ∀ {f f' : Facts} {stmts out : List Stmt},
     Stmt.optimizeAll f stmts = some (out, f') → ∀ {s s' : State ω σ}, ExecRel p f s s' →
+    (∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ f.nonNatives) →
     OptRel (ExecRel p f') (steps p O stmts s) (steps p O out s')
-  | f, f', [], out, ho, s, s', hr => by
+  | f, f', [], out, ho, s, s', hr, _ => by
       simp only [Stmt.optimizeAll, Option.some.injEq, Prod.mk.injEq] at ho
       obtain ⟨rfl, rfl⟩ := ho
       exact hr
-  | f, f', st :: rest, out, ho, s, s', hr => by
+  | f, f', st :: rest, out, ho, s, s', hr, ht => by
       simp only [Stmt.optimizeAll, Option.bind_eq_bind, Option.bind_eq_some_iff,
         Option.pure_def, Option.some.injEq] at ho
       obtain ⟨⟨a, f1⟩, h1, ⟨b, f2⟩, h2, hab⟩ := ho
       simp only [Prod.mk.injEq] at hab
       obtain ⟨rfl, rfl⟩ := hab
-      have hs := Stmt.optimize_exec p O h1 hr
+      have hs := Stmt.optimize_exec p O h1 hr (ht st (by simp))
       simp only [steps, steps_append, Option.bind_eq_bind]
       revert hs
       cases step p O s st <;> cases steps p O a s' <;> simp only [OptRel, Option.bind_none,
         Option.bind_some, imp_self, false_implies]
       intro hs
-      exact Stmt.optimizeAll_exec h2 hs
+      have hn1 := Stmt.optimize_nonNatives h1
+      exact Stmt.optimizeAll_exec h2 hs fun st' hm v hv =>
+        hn1 ▸ ht st' (List.mem_cons_of_mem _ hm) v hv
 
 end Stmts
 
@@ -667,15 +1204,16 @@ theorem simplify_correct (p : Prims) (O : Oracles ω σ) (c : Circuit)
   split
   · next body f ho =>
     simp only [run, Option.bind_eq_bind]
-    cases bindInputs (fun _ => 0) c.inputs inputs with
+    cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
     | none => rfl
     | some env0 =>
       simp only [Option.bind_some]
-      have hr0 : ExecRel p {} ({ env := env0, private_, ledger } : State ω σ)
+      have hn0 : Env.NativesExcept env0 c.typedVars := c.bindInputs_typedVars hb
+      have hr0 : ExecRel p { nonNatives := c.typedVars } ({ env := env0, private_, ledger } : State ω σ)
           { env := env0, private_, ledger } :=
-        ⟨⟨fun v => by simp [Expr.subst, List.lookup, Expr.eval], (fun _ h => nomatch h),
-          (fun _ _ h => nomatch h)⟩, rfl, rfl, rfl, rfl, rfl⟩
-      have hs := Stmt.optimizeAll_exec p O ho hr0
+        ⟨⟨fun v => by simp [Expr.subst, List.lookup, Expr.evalVal], (fun _ h => nomatch h),
+          (fun _ _ h => nomatch h), hn0⟩, rfl, rfl, rfl, rfl, rfl⟩
+      have hs := Stmt.optimizeAll_exec p O ho hr0 c.typedDefs_typedVars
       rw [List.toList_toArray]
       revert hs
       cases steps p O c.body.toList { env := env0, private_, ledger } <;>
@@ -684,8 +1222,8 @@ theorem simplify_correct (p : Prims) (O : Oracles ω σ) (c : Circuit)
       · next t t' =>
         intro hrel
         simp only [Option.bind_some]
-        rw [Facts.rw_evalList p hrel.facts]
-        cases Expr.evalList p t.env c.outputs with
+        rw [evalOutputs_rwOutputs p hrel.facts]
+        cases evalOutputs p t.env c.outputs with
         | none => rfl
         | some outs =>
           simp [Result.observable, hrel.priv, hrel.pub, hrel.groups, hrel.private_, hrel.ledger]

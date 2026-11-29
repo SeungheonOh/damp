@@ -119,7 +119,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 /-- The run fails, before and after optimization. -/
 def rejects (c : Circuit) (inputs priv pub : List Fr) : Bool :=
@@ -138,7 +138,7 @@ private def selBool := mk 1 [.bind 1 "t" (.select x (.const 1) (.const 0))] [.va
 -- After a boolean check it is rewritten to `c`.
 private def selBool' := mk 1 [.constrain x .bool, .bind 1 "t" (.select x (.const 1) (.const 0))] [.var 1]
 #guard selBool'.optimize.body.size == 1
-#guard selBool'.optimize.outputs == [x]
+#guard selBool'.optimize.outputs.map Prod.fst == [x]
 #guard agrees selBool' [1] [] [] && rejects selBool' [5] [] []
 
 -- `select c a a` with `c` not known to be 0 or 1.

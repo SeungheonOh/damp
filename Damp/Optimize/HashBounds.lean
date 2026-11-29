@@ -80,7 +80,8 @@ def stmt (D : Defs) (GZ : GuardZero) (f : UB) (s : Stmt) : List Stmt × Defs × 
     | .bind v hint e => [.bind v hint (tighten f e)]
     | .assert c msg => [.assert (tighten f c) msg]
     | .constrain e r => if implied f e r then [] else [.constrain (tighten f e) r]
-    | .witness .. | .ledger .. => [s]
+    | .witness .. | .ledger .. | .bindVal .. | .constrainEq .. | .unpack .. | .witnessTyped ..
+    | .ledgerTyped .. => [s]
   (out, D.after s, ShareBranchPhash.GuardZero.after GZ s, hashFacts D GZ s ++ f₁)
 
 /-- Rewrite a list of statements in order, returning `(stmts, endD, endGZ, endF)`. -/
@@ -95,7 +96,7 @@ end HashBounds
 
 /-- Value-range analysis enriched with byte-slot bounds from persistent hashes (`--O3`). -/
 def Circuit.hashBounds (c : Circuit) : Circuit :=
-  let r := HashBounds.stmts [] [] [] c.body.toList
-  { c with body := r.1.toArray, outputs := c.outputs.map (HashBounds.tighten r.2.2.2) }
+  let r := HashBounds.stmts [] [] (Bounds.init c.inputs []) c.body.toList
+  { c with body := r.1.toArray, outputs := c.mapNativeOutputs (HashBounds.tighten r.2.2.2) }
 
 end Damp.IR

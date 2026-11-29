@@ -82,8 +82,8 @@ theorem self_runs {s : Build} {st : Exec.State ω LedgerState} {gb : Bool} (hg :
   rw [Kernel.self_eq]
   have h := XRuns.ledgerReadG (p := p) (O := oracles H (Damp.Exec.liftWitness w)) (s := s) (st := st) (gb := gb) roundTrip_contractAddress
     (ReadOps.popeq_last [.dup 2, .idx true false [fieldKey 0]] true [.bytes 32]) (by decide) hg
-    (res := some (selfFs, st.ledger)) (fun e _ =>
-      read_req' (Kernel.self_spec H p e st.ledger cfs wa selfFs hctx hc0 hwf hself))
+    (res := some (selfFs, st.ledger)) (fun e _ hrn =>
+      read_req' (Kernel.self_spec H p e st.ledger cfs wa selfFs hctx hc0 hwf hself hrn))
   have hsh := ledgerRead_shaped ContractAddress (fun es => [.dup 2, .idx true false [fieldKey 0], .popeq true [.bytes 32] es]) s
   refine (h.addResult hsh).conseq ⟨fun _ => trivial, fun _ _ => ⟨selfFs, _, rfl, fieldsOf_bytes32_length hself⟩⟩ ?_
   intro r e w' l ⟨⟨hw, hq⟩, hsh⟩
@@ -208,7 +208,7 @@ theorem Kernel.balanceLessThan_spec (H : Hooks) (p : Zkir.Prims) (env : Env) (σ
     (amount : Uint128) (ks : List Fr) (kv : AV) (hk : Expr.evalList p env (Value.toExprs t) = some ks)
     (hkv : AV.ofFields alignTokenType ks = some kv) (av : Fr) (hav : amount.expr.eval p env = some av)
     (cfs : List SV) (bal : List (AV × SV)) (hctx : σ.context = .array cfs) (hb : cfs[5]? = some (.map bal))
-    (hwf : σ.WF) (B : Nat) (hB : balAtom bal kv = some B) :
+    (hwf : σ.WF) (B : Nat) (hB : balAtom bal kv = some B) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (Kernel.balanceLessThan t amount)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = if B < 2 ^ 64 ∧ av.val < 2 ^ 64 then some ([Fr.ofBool (decide (B < av.val))], σ)
         else none := by
@@ -221,7 +221,8 @@ theorem Kernel.balanceLessThan_spec (H : Hooks) (p : Zkir.Prims) (env : Env) (σ
   refine ⟨[.dup 2, .idx true false [⟨[.bytes 1], [Fr.ofInt 5]⟩], .dup 0, .push false ⟨alignTokenType, ks⟩, .member,
     .branch 3, .pop, .push false ⟨[.bytes 16], [Fr.ofInt 0]⟩, .jmp 1, .idx true false [⟨alignTokenType, ks⟩],
     .push false ⟨[.bytes 16], [av]⟩, .lt, .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, alignedOf, hk, hav]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, alignedOf, hk, hav]
     rfl
   · have hkey : AV.ofFields [.bytes 1] [Fr.ofInt 5] = some ⟨[.bytes 1], [5]⟩ := ofAligned_byteKey (i := 5) (by decide)
     have h00 : (Fr.ofInt 0).val = 0 := rfl
@@ -272,7 +273,7 @@ theorem Kernel.balanceGreaterThan_spec (H : Hooks) (p : Zkir.Prims) (env : Env) 
     (amount : Uint128) (ks : List Fr) (kv : AV) (hk : Expr.evalList p env (Value.toExprs t) = some ks)
     (hkv : AV.ofFields alignTokenType ks = some kv) (av : Fr) (hav : amount.expr.eval p env = some av)
     (cfs : List SV) (bal : List (AV × SV)) (hctx : σ.context = .array cfs) (hb : cfs[5]? = some (.map bal))
-    (hwf : σ.WF) (B : Nat) (hB : balAtom bal kv = some B) :
+    (hwf : σ.WF) (B : Nat) (hB : balAtom bal kv = some B) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (Kernel.balanceGreaterThan t amount)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = if B < 2 ^ 64 ∧ av.val < 2 ^ 64 then some ([Fr.ofBool (decide (av.val < B))], σ)
         else none := by
@@ -287,7 +288,8 @@ theorem Kernel.balanceGreaterThan_spec (H : Hooks) (p : Zkir.Prims) (env : Env) 
     .push false ⟨alignTokenType, ks⟩, .member,
     .branch 3, .pop, .push false ⟨[.bytes 16], [Fr.ofInt 0]⟩, .jmp 1, .idx true false [⟨alignTokenType, ks⟩],
     .lt, .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, alignedOf, hk, hav]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, alignedOf, hk, hav]
     rfl
   · have hkey : AV.ofFields [.bytes 1] [Fr.ofInt 5] = some ⟨[.bytes 1], [5]⟩ := ofAligned_byteKey (i := 5) (by decide)
     have h00 : (Fr.ofInt 0).val = 0 := rfl
@@ -766,7 +768,7 @@ theorem fieldsOf_small' {k X : Nat} (hk : k ≤ 31) (hX : X < 2 ^ (8 * k)) :
     `gb → P`, and the result means `gb && b`; nothing changes. -/
 theorem boolRead_runs {mk : List Expr → List (Op Expr)} (hmk : ReadOps mk) {s : Build}
     {st : Exec.State ω LedgerState} {gb : Bool} (hg : GuardIs p s st.runState gb) {P : Prop} [Decidable P] {b : Bool}
-    (hreq : ∀ e, Agree s.next st.env e → ∃ req, Exec.request p e (mk (readVars Boolean)) = some req ∧
+    (hreq : ∀ e, Agree s.next st.env e → ReadsNative Boolean e → ∃ req, Exec.request p e (mk (readVars Boolean)) = some req ∧
       (oracles H (Damp.Exec.liftWitness w)).ledger req st.ledger = if P then some ([Fr.ofBool b], st.ledger) else none) :
     XRuns p (oracles H (Damp.Exec.liftWitness w)) (ledgerRead Boolean mk) s st (gb = true → P)
       (fun r e w' l => w' = st.private_ ∧ l = st.ledger ∧ Boolean.Is p e r (gb && b)) := by
@@ -809,15 +811,15 @@ theorem unshieldedBalance_runs (color : Bytes 32) {s : Build} {st : Exec.State �
     (hwf : st.ledger.WF) (B : Nat) (hB : balAtom bal (leftKey c) = some B) (hB128 : B < 2 ^ 128) :
     XRuns p (oracles H (Damp.Exec.liftWitness w)) (unshieldedBalance color) s st True
       (fun r e w' l => w' = st.private_ ∧ l = st.ledger ∧ Value.Is p e r [Fr.ofNat (if gb then B else 0)]) := by
-  have hres : ∀ e, Agree s.next st.env e → ∃ req, Exec.request p e
+  have hres : ∀ e, Agree s.next st.env e → ReadsNative Uint128 e → ∃ req, Exec.request p e
       ((fun es => [.dup 2, .idx true false [fieldKey 5], .dup 0, .push false (alignedOf (left color : TokenType)),
         .member, .branch 3, .pop, .push false ⟨[.bytes 16], [.const 0]⟩, .jmp 1,
         .idx true false [alignedOf (left color : TokenType)], .popeq true [.bytes 16] es]) (readVars Uint128)) =
           some req ∧ (oracles H (Damp.Exec.liftWitness w)).ledger req st.ledger = some ([Fr.ofNat B], st.ledger) := by
-    intro e he
+    intro e he hrn
     obtain ⟨ks, hks, hkv, -⟩ := tokenKey_left p e color cs c (hcs e he) hcl hc
     obtain ⟨req, h1, h2⟩ := read_req' (Kernel.balance_spec H p e st.ledger (left color) ks (leftKey c) hks hkv cfs bal
-      hctx hb hwf)
+      hctx hb hwf hrn)
     refine ⟨req, h1, ?_⟩
     show ledgerOracle H req st.ledger = _
     rw [h2]
@@ -866,10 +868,10 @@ theorem unshieldedBalanceLt_runs (color : Bytes 32) (amount : Uint128) {s : Buil
        .push false ⟨[.bytes 16], [amount.expr]⟩, .lt]
   rw [show unshieldedBalanceLt color amount = ledgerRead Boolean (fun es => pre ++ [.popeq true [.bytes 1] es]) from rfl]
   exact boolRead_runs H p w (P := B < 2 ^ 64 ∧ av.val < 2 ^ 64) (b := decide (B < av.val))
-    (ReadOps.popeq_last pre true [.bytes 1]) hg fun e he => by
+    (ReadOps.popeq_last pre true [.bytes 1]) hg fun e he hrn => by
     obtain ⟨ks, hks, hkv, -⟩ := tokenKey_left p e color cs c (hcs e he) hcl hc
     exact read_req' (Kernel.balanceLessThan_spec H p e st.ledger (left color) amount ks (leftKey c) hks hkv av
-      (hav e he) cfs bal hctx hb hwf B hB)
+      (hav e he) cfs bal hctx hb hwf B hB hrn)
 
 /-- `unshieldedBalanceGte`: the negation of `unshieldedBalanceLt`. -/
 theorem unshieldedBalanceGte_runs (color : Bytes 32) (amount : Uint128) {s : Build} {st : Exec.State ω LedgerState}
@@ -903,10 +905,10 @@ theorem unshieldedBalanceGt_runs (color : Bytes 32) (amount : Uint128) {s : Buil
        .push false ⟨[.bytes 16], [.const 0]⟩, .jmp 1, .idx true false [alignedOf (left color : TokenType)], .lt]
   rw [show unshieldedBalanceGt color amount = ledgerRead Boolean (fun es => pre ++ [.popeq true [.bytes 1] es]) from rfl]
   exact boolRead_runs H p w (P := B < 2 ^ 64 ∧ av.val < 2 ^ 64) (b := decide (av.val < B))
-    (ReadOps.popeq_last pre true [.bytes 1]) hg fun e he => by
+    (ReadOps.popeq_last pre true [.bytes 1]) hg fun e he hrn => by
     obtain ⟨ks, hks, hkv, -⟩ := tokenKey_left p e color cs c (hcs e he) hcl hc
     exact read_req' (Kernel.balanceGreaterThan_spec H p e st.ledger (left color) amount ks (leftKey c) hks hkv av
-      (hav e he) cfs bal hctx hb hwf B hB)
+      (hav e he) cfs bal hctx hb hwf B hB hrn)
 
 /-- `unshieldedBalanceLte`: the negation of `unshieldedBalanceGt`. -/
 theorem unshieldedBalanceLte_runs (color : Bytes 32) (amount : Uint128) {s : Build} {st : Exec.State ω LedgerState}
@@ -1851,14 +1853,14 @@ theorem sendShielded_runs (input : QualifiedShieldedCoinInfo) (recipient : Eithe
     · by_cases h0 : chg = 0
       · simp only [h0, decide_true, ite_true] at hsel
         have e : v.val - k = 0 := h0
-        rw [if_pos e]
+        rw [ite_eq_left_of_eq_true _ _ (eq_true e)]
         have : (Fr.ofBool false :: List.replicate (Value.width ShieldedCoinInfo) 0) ++
             (derivedNonceFs p "midnight:kernel:nonce_evolve" n ++ c ++ [Fr.ofNat k]) = noneFs ++ (outFs ++ []) := by
           simp [noneFs, outFs]
         rw [this]; exact hsel
       · simp only [h0, decide_false, ite_false] at hsel
         have e : ¬ v.val - k = 0 := h0
-        rw [if_neg e]
+        rw [ite_eq_right_of_eq_false _ _ (eq_false e)]
         have : (Fr.ofBool true :: (derivedNonceFs p "midnight:kernel:nonce_evolve/2" n ++ c ++
             [Fr.ofNat (v.val - k)])) ++ (derivedNonceFs p "midnight:kernel:nonce_evolve" n ++ c ++ [Fr.ofNat k]) =
             (Fr.ofBool true :: chFs) ++ (outFs ++ []) := by

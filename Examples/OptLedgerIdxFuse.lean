@@ -10,7 +10,7 @@ private def keyExpr (i : Nat) : Aligned Expr :=
   { align := [.bytes 1], vals := [.const i] }
 
 private def mkC (name : String) (stmts : List Stmt) (outs : List Expr) : Circuit :=
-  { name, args := [], inputs := [], body := stmts.toArray, result := .tuple [], outputs := outs }
+  { name, args := [], inputs := [], body := stmts.toArray, result := .tuple [], outputs := outs.map (·, .native) }
 
 /-- Consecutive uncached/cached `idx _ false` instructions fuse into a single multi-hop `idx`. -/
 private def fuseCircuit : Circuit :=

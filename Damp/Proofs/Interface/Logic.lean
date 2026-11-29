@@ -42,8 +42,7 @@ theorem Agree.mono {k k' : Nat} {a b : Env} (hk : k ≤ k') (h : Agree k' a b) :
   fun v hv => h v (Nat.lt_of_lt_of_le hv hk)
 theorem Agree.set {k : Nat} {e : Env} {v : Var} (hv : k ≤ v) (x : Fr) : Agree k e (e.set v x) := by
   intro w hw
-  show e w = (if w = v then x else e w)
-  simp only [Nat.ne_of_lt (Nat.lt_of_lt_of_le hw hv), ↓reduceIte]
+  exact (Env.set_ne e (Nat.ne_of_lt (Nat.lt_of_lt_of_le hw hv)) x).symm
 
 theorem Stable.holds {k : Nat} {env : Env} {P : Env → Prop} (h : Stable k env P) : P env := h env (Agree.refl _ _)
 theorem Stable.mono {k k' : Nat} {env : Env} {P : Env → Prop} (hk : k ≤ k') (h : Stable k env P) :
@@ -56,10 +55,10 @@ theorem Stable.imp {k : Nat} {env : Env} {P Q : Env → Prop} (h : Stable k env 
     Stable k env Q := fun e he => hpq e (h e he)
 theorem Stable.const {k : Nat} {env : Env} {P : Prop} (h : P) : Stable k env (fun _ => P) := fun _ _ => h
 
-/-- The value of variable `v < k` is stable below `k`. -/
-theorem Stable.var {k : Nat} {env : Env} {v : Var} (hv : v < k) :
-    Stable k env (fun e => (Expr.var v).eval p e = some (env v)) := fun e he => by
-  show some (e v) = some (env v); rw [he v hv]
+/-- The field element held by variable `v < k` is stable below `k`. -/
+theorem Stable.var {k : Nat} {env : Env} {v : Var} {x : Fr} (hv : v < k) (hx : env v = .native x) :
+    Stable k env (fun e => (Expr.var v).eval p e = some x) := fun _ he =>
+  eval_var_native ((he v hv).symm.trans hx)
 
 /-- Building `m` from any state only appends statements, keeps the guard and does not move
     the counter back. -/

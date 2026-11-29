@@ -199,7 +199,7 @@ theorem valLoop_run (hint : String) : ∀ (es : List Expr) (s : Build),
 theorem exec_bindList (hint : String) (k₀ : Nat) : ∀ (es : List Expr) (k : Nat) (st : RunState) (xs : List Fr),
     k₀ ≤ k → Stable k₀ st.env (fun e => Expr.evalList p e es = some xs) →
     ∃ env', execAll p (bindList k hint es) st = some { st with env := env' } ∧
-      Agree k st.env env' ∧ (List.range' k es.length).map env' = xs
+      Agree k st.env env' ∧ (List.range' k es.length).map env' = xs.map .native
   | [], k, st, xs, _, h => by
     have := h.holds; simp [Expr.evalList] at this; subst this
     exact ⟨st.env, by simp [bindList, execAll], Agree.refl _ _, rfl⟩
@@ -218,7 +218,7 @@ theorem exec_bindList (hint : String) (k₀ : Nat) : ∀ (es : List Expr) (k : N
     · exact (Agree.set (Nat.le_refl k) x).trans (hagr.mono (Nat.le_succ k))
     · simp only [List.length_cons, List.range'_succ, List.map_cons, hvals, List.cons.injEq, and_true]
       rw [← hagr k (Nat.lt_succ_self k)]
-      simp [st₁, Env.set]
+      simp [st₁]
 
 /-- `val x` computes `x` once: it always succeeds, and its result means what `x` meant. -/
 theorem Runs.val {α : Type} [Value α] (hrt : Value.RoundTrip α) {x : α} {xs : List Fr} (hint : String)
@@ -240,7 +240,7 @@ theorem Runs.val {α : Type} [Value α] (hrt : Value.RoundTrip α) {x : α} {xs 
   intro e he
   unfold Value.Is
   rw [hlen] at he hvals ⊢
-  rw [hrt _ (by simp [argVars]) p e, evalList_argVars, ← hvals]
+  rw [hrt _ (by simp [argVars]) p e, evalList_argVars, ← asNatives_map_native xs, ← hvals]
   congr 1
   exact List.map_congr_left fun v hv => by
     have := List.mem_range'_1.1 hv; exact (he v (by omega)).symm
@@ -298,9 +298,7 @@ theorem Runs.nameGuard {e : Expr} {v : Fr} {s : Build} {st : RunState}
       refine ⟨Agree.set (Nat.le_refl _) v, rfl, rfl, rfl, ?_⟩
       rw [hrun]
       intro env hag
-      show some (env s.next) = some v
-      rw [← hag s.next (Nat.lt_succ_self _)]
-      simp [Env.set]
+      exact eval_var_native ((hag s.next (Nat.lt_succ_self _)).symm.trans (Env.set_self ..))
 
 /-- `underGuard g body` runs `body` with `g` as the guard, then restores the guard. -/
 theorem Runs.underGuard {α : Type} {g : Expr} {body : CircuitM α} {s : Build} {st : RunState} {ok : Prop}

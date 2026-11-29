@@ -5,7 +5,7 @@ namespace Examples.OptWitnessIfMerge
 open Damp.IR
 
 private def mkC (name : String) (ins : List Input) (stmts : List Stmt) (outs : List Expr) : Circuit :=
-  { name, args := [], inputs := ins, body := stmts.toArray, result := .tuple [], outputs := outs }
+  { name, args := [], inputs := ins, body := stmts.toArray, result := .tuple [], outputs := outs.map (·, .native) }
 
 /- Complementary guarded `.witness` calls of the same name/shape merge into one
    unconditional `.witness (.const 1)` call with multiplexed result bindings. -/

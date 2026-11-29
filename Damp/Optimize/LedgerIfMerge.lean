@@ -38,7 +38,7 @@ def exprMaxVar : Expr → Var
   | .neg a | .disclose a | .divmod _ _ a => exprMaxVar a
   | .add a b | .mul a b | .lt _ a b | .eq a b => max (exprMaxVar a) (exprMaxVar b)
   | .select c a b => max (exprMaxVar c) (max (exprMaxVar a) (exprMaxVar b))
-  | .hash xs | .phash _ _ xs => xs.foldl (fun acc e => max acc (exprMaxVar e)) 0
+  | .hash xs | .phash _ _ xs | .zop _ xs => xs.foldl (fun acc e => max acc (exprMaxVar e)) 0
 
 /-- Maximum variable index occurring in a statement (0 if none). -/
 def stmtMaxVar : Stmt → Var
@@ -54,11 +54,23 @@ def stmtMaxVar : Stmt → Var
       let om := ops.foldl (fun acc op =>
         max acc ((op.encode Expr.const).foldl (fun a e => max a (exprMaxVar e)) 0)) 0
       max (exprMaxVar g) (max rm om)
+  | .bindVal v _ e => max v (exprMaxVar e)
+  | .constrainEq a b => max (exprMaxVar a) (exprMaxVar b)
+  | .unpack _ e outs => max (exprMaxVar e) (outs.foldl max 0)
+  | .witnessTyped g _ args outs _ =>
+      let am := args.foldl (fun acc e => max acc (exprMaxVar e)) 0
+      let om := outs.foldl (fun acc p => max acc p.1) 0
+      max (exprMaxVar g) (max am om)
+  | .ledgerTyped g reads ops =>
+      let rm := (ledgerTypedBoundVars reads).foldl max 0
+      let om := ops.foldl (fun acc op =>
+        max acc ((op.encode Expr.const).foldl (fun a e => max a (exprMaxVar e)) 0)) 0
+      max (exprMaxVar g) (max rm om)
 
 /-- Maximum variable index anywhere in `c` (`inputs`, `outputs`, `body`). -/
 def maxCircuitVar (c : Circuit) : Var :=
   let mi := c.inputs.foldl (fun acc p => max acc p.var) 0
-  let mo := c.outputs.foldl (fun acc e => max acc (exprMaxVar e)) 0
+  let mo := c.outputs.foldl (fun acc e => max acc (exprMaxVar e.1)) 0
   let mb := c.body.toList.foldl (fun acc s => max acc (stmtMaxVar s)) 0
   max mi (max mo mb)
 
@@ -142,12 +154,14 @@ def opsNonPopeqVars (ops : List (Op Expr)) : List Var :=
   ops.flatMap fun op => Expr.varsList (op.blank.encode Expr.const)
 
 /-- Check that `s₂ = .ledger g₂ rs₂ ops₂` may commute left past statement `u`
-    under defs `D` (where `g₁` has its original value). -/
+    under defs `D` (where `g₁` has its original value). Nothing moves past a statement
+    over typed values. -/
 def canCommutePast (D : Defs) (g₁ : Expr) (u s₂ : Stmt) : Bool :=
   !u.isLedger &&
   (match u with
     | .witness wg name _ _ _ =>
         isolatedWitness name || (D.resolve wg == D.resolve g₁)
+    | .bindVal .. | .constrainEq .. | .unpack .. | .witnessTyped .. | .ledgerTyped .. => false
     | _ => true) &&
   disjointVars u.mUses s₂.mBinds &&
   disjointVars u.mBinds (g₁.vars ++ s₂.mUses ++ s₂.mBinds)
@@ -164,11 +178,12 @@ def isWitness : Stmt → Bool
 
 /-- Check that `s₁ = .ledger g₁ rs₁ ops₁` may commute right past a non-ledger statement `u`
     under defs `D` (where `g₂` has its value): `u` may be a local statement, an isolated
-    witness, or a witness whose guard resolves to `g₂`. -/
+    witness, or a witness whose guard resolves to `g₂`, but no statement over typed values. -/
 def canCommuteRight (D : Defs) (g₂ : Expr) (s₁ u : Stmt) : Bool :=
   !u.isLedger &&
   (match u with
     | .witness wg name _ _ _ => isolatedWitness name || (D.resolve wg == D.resolve g₂)
+    | .bindVal .. | .constrainEq .. | .unpack .. | .witnessTyped .. | .ledgerTyped .. => false
     | _ => true) &&
   disjointVars s₁.mBinds u.mUses &&
   disjointVars u.mBinds (g₂.vars ++ s₁.mUses ++ s₁.mBinds)
@@ -204,8 +219,10 @@ def countNewMuxes : List (Op Expr) → List (Op Expr) → Nat
   | _, _ => 0
 
 /-- Attempt to merge `s₁ = .ledger g₁ rs₁ ops₁` and `s₂ = .ledger g₂ rs₂ ops₂` using fresh vars
-    starting at `nextVar`. Returns `(mergedStmts, freshCount)` on success. -/
-def tryMergeLedgers (D : Defs) (f : Bounds.UB) (nextVar : Var)
+    starting at `nextVar`. Returns `(mergedStmts, freshCount)` on success. `typed` are the
+    variables that may hold a typed value (`Circuit.typedVars`); no read variable may be one
+    (`bindable`), since the reads are replaced by bindings. -/
+def tryMergeLedgers (typed : List Var) (D : Defs) (f : Bounds.UB) (nextVar : Var)
     (g₁ : Expr) (rs₁ : List Var) (ops₁ : List (Op Expr))
     (g₂ : Expr) (rs₂ : List Var) (ops₂ : List (Op Expr)) : Option (List Stmt × Nat) :=
   if !ops₁.isEmpty && !ops₂.isEmpty &&
@@ -214,6 +231,7 @@ def tryMergeLedgers (D : Defs) (f : Bounds.UB) (nextVar : Var)
       (IR.ledgerProblem rs₁ ops₁).isNone &&
       (IR.ledgerProblem rs₂ ops₂).isNone &&
       rs₁.length == rs₂.length &&
+      bindable typed (rs₁ ++ rs₂) [] &&
       disjointVars rs₁ rs₂ &&
       disjointVars rs₁ (g₁.vars ++ g₂.vars ++ opsNonPopeqVars ops₁ ++ opsVars ops₂) &&
       disjointVars rs₂ (g₁.vars ++ g₂.vars ++ opsVars ops₁ ++ opsNonPopeqVars ops₂) then
@@ -246,7 +264,7 @@ def boundsAfterList : Bounds.UB → List Stmt → Bounds.UB
 /-- Search up to `window` non-ledger statements ahead for a complementary `.ledger` statement `s₂`,
     trying left-commutation (`placeAfter = false`) or right-commutation of `s₁` past pure `mid`
     (`placeAfter = true`) with `tryMergeLedgers`. -/
-def findPartner (D₀ : Defs) (f₀ : Bounds.UB) (nextVar : Var)
+def findPartner (typed : List Var) (D₀ : Defs) (f₀ : Bounds.UB) (nextVar : Var)
     (g₁ : Expr) (rs₁ : List Var) (ops₁ : List (Op Expr)) :
     Nat → List Stmt → List Stmt → Option (Bool × List Stmt × Nat × List Stmt × List Stmt)
   | _, [], _ => none
@@ -258,7 +276,7 @@ def findPartner (D₀ : Defs) (f₀ : Bounds.UB) (nextVar : Var)
           let D₁ := D₀.after (.ledger g₁ rs₁ ops₁)
           let leftOpt :=
             if midCommutable D₁ g₁ t mid then
-              (tryMergeLedgers D₁ f₀ nextVar g₁ rs₁ ops₁ g₂ rs₂ ops₂).map fun (block, k) =>
+              (tryMergeLedgers typed D₁ f₀ nextVar g₁ rs₁ ops₁ g₂ rs₂ ops₂).map fun (block, k) =>
                 (false, block, k, mid, ts)
             else none
           let rightOpt := fun (_ : Unit) =>
@@ -268,38 +286,38 @@ def findPartner (D₀ : Defs) (f₀ : Bounds.UB) (nextVar : Var)
                 midCommutableRight D₀ g₂ (.ledger g₁ rs₁ ops₁) mid then
               let Dmid := defsAfterList D₀ mid
               let fmid := boundsAfterList f₀ mid
-              (tryMergeLedgers Dmid fmid nextVar g₁ rs₁ ops₁ g₂ rs₂ ops₂).map fun (block, k) =>
+              (tryMergeLedgers typed Dmid fmid nextVar g₁ rs₁ ops₁ g₂ rs₂ ops₂).map fun (block, k) =>
                 (true, block, k, mid, ts)
             else none
           leftOpt <|> rightOpt ()
       | _ =>
           if t.isLedger then none
-          else findPartner D₀ f₀ nextVar g₁ rs₁ ops₁ w ts (t :: revMid)
+          else findPartner typed D₀ f₀ nextVar g₁ rs₁ ops₁ w ts (t :: revMid)
 
 /-- Maximum lookahead between two complementary ledger statements. -/
 def mergeWindow : Nat := 32
 
 /-- Main `LedgerIfMerge` scan. -/
-def mergeGo : Nat → Defs → Bounds.UB → Var → List Stmt → List Stmt
+def mergeGo (typed : List Var) : Nat → Defs → Bounds.UB → Var → List Stmt → List Stmt
   | 0, _, _, _, l => l
   | _ + 1, _, _, _, [] => []
   | fuel + 1, D, f, nextVar, s₁ :: rest =>
       match s₁ with
       | .ledger g₁ rs₁ ops₁ =>
-          match findPartner D f nextVar g₁ rs₁ ops₁ (mergeWindow + 1) rest [] with
+          match findPartner typed D f nextVar g₁ rs₁ ops₁ (mergeWindow + 1) rest [] with
           | some (placeAfter, block, k, mid, tail) =>
               if placeAfter then
                 let Dmid := defsAfterList D mid
                 let fmid := boundsAfterList f mid
                 let D' := defsAfterList Dmid block
                 let f' := boundsAfterList fmid block
-                mid ++ block ++ mergeGo fuel D' f' (nextVar + k) tail
+                mid ++ block ++ mergeGo typed fuel D' f' (nextVar + k) tail
               else
                 let D' := defsAfterList D block
                 let f' := boundsAfterList f block
-                block ++ mergeGo fuel D' f' (nextVar + k) (mid ++ tail)
-          | none => s₁ :: mergeGo fuel (D.after s₁) (Bounds.stmt f s₁).2 nextVar rest
-      | _ => s₁ :: mergeGo fuel (D.after s₁) (Bounds.stmt f s₁).2 nextVar rest
+                block ++ mergeGo typed fuel D' f' (nextVar + k) (mid ++ tail)
+          | none => s₁ :: mergeGo typed fuel (D.after s₁) (Bounds.stmt f s₁).2 nextVar rest
+      | _ => s₁ :: mergeGo typed fuel (D.after s₁) (Bounds.stmt f s₁).2 nextVar rest
 
 end LedgerIfMerge
 
@@ -307,6 +325,6 @@ end LedgerIfMerge
     (`--O3 --ledger-opt`, `Pass.SoundLedger`). -/
 def Circuit.ledgerIfMerge (c : Circuit) : Circuit :=
   let baseFresh := LedgerIfMerge.maxCircuitVar c + 1
-  { c with body := (LedgerIfMerge.mergeGo c.body.size [] [] baseFresh c.body.toList).toArray }
+  { c with body := (LedgerIfMerge.mergeGo c.typedVars c.body.size [] (Bounds.init c.inputs []) baseFresh c.body.toList).toArray }
 
 end Damp.IR

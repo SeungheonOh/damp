@@ -160,7 +160,7 @@ theorem Cell.writeCoin_spec (c : Cell QualifiedShieldedCoinInfo)
   rw [he, qualify_eq]
   rw [evalList_eq_mapM] at hcoin hcm
   refine ⟨[.push false ⟨[.bytes 1], [Fr.ofInt c.index]⟩] ++ qualifyReq 3 cmFs coinFs ++ [.ins false 1], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hcoin, hcm, Exec.blank, fieldKey, Expr.eval, qualifyReq,
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hcoin, hcm, Exec.blank, fieldKey, Expr.eval_const, qualifyReq,
       alignOf_bytes32, alignOf_coin]
   · have hk := ofAligned_byteKey hb
     have hk1 := ofFields_key1
@@ -206,7 +206,7 @@ theorem Map.insertCoin_spec {κ : Type} [Value κ] (mp : Map κ QualifiedShielde
   rw [evalList_eq_mapM] at hcoin hcm hk
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt mp.index]⟩], .push false ⟨alignOf κ, ks⟩] ++
     qualifyReq 5 cmFs coinFs ++ [.ins false 1, .ins true 1], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hcoin, hcm, hk, Exec.blank, fieldKey, Expr.eval, qualifyReq,
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hcoin, hcm, hk, Exec.blank, fieldKey, Expr.eval_const, qualifyReq,
       alignOf_bytes32, alignOf_coin]
   · have hkey := ofAligned_byteKey hb
     have hk1 := ofFields_key1
@@ -254,7 +254,7 @@ theorem Set.insertCoin_spec (st : Set QualifiedShieldedCoinInfo) (m : List (AV �
   rw [evalList_eq_mapM] at hcoin hcm
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt st.index]⟩]] ++
     qualifyReq 4 cmFs coinFs ++ [.pushNull true, .ins false 1, .ins true 1], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hcoin, hcm, Exec.blank, fieldKey, Expr.eval, qualifyReq,
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hcoin, hcm, Exec.blank, fieldKey, Expr.eval_const, qualifyReq,
       alignOf_bytes32, alignOf_coin]
   · have hkey := ofAligned_byteKey hb
     have hk1 := ofFields_key1
@@ -308,7 +308,7 @@ theorem LedgerList.pushFrontCoin_spec (l : LedgerList QualifiedShieldedCoinInfo)
     qualifyReq 7 cmFs coinFs ++ [.ins true 1, .swap 0, .push false ⟨[.bytes 1], [Fr.ofInt 2]⟩, .swap 0, .ins true 1,
       .swap 0, .push false ⟨[.bytes 1], [Fr.ofInt 1]⟩, .swap 0, .ins true 2], ?_, ?_⟩
   · simp [Exec.request, Op.mapM, Aligned.mapM, StateLit.mapM, StateLit.mapMList, hcoin, hcm, Exec.blank, fieldKey,
-      Expr.eval, qualifyReq, alignOf_bytes32, alignOf_coin]
+      Expr.eval_const, qualifyReq, alignOf_bytes32, alignOf_coin]
   · have hkey := ofAligned_byteKey hb
     have hk0 := ofFields_key0
     have hk1 := ofFields_key1

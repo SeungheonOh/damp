@@ -142,7 +142,7 @@ private theorem isConst_vals_mapM (p : Prims) (env : Env) :
       obtain ⟨vs', hv, hvs⟩ := bind_some_elim h
       simp only [Option.pure_def, Option.some.injEq] at hvs; cases hvs
       simp only [List.all_cons, Bool.true_and] at ha
-      simp only [Expr.eval, isConst_vals_mapM p env es vs' ha hv, Option.bind_some, Option.pure_def]
+      simp only [Expr.eval_const, isConst_vals_mapM p env es vs' ha hv, Option.bind_some, Option.pure_def]
   | .var _ :: _, _, ha, _ | .add _ _ :: _, _, ha, _ | .mul _ _ :: _, _, ha, _
   | .neg _ :: _, _, ha, _ | .lt _ _ _ :: _, _, ha, _ | .eq _ _ :: _, _, ha, _
   | .select _ _ _ :: _, _, ha, _ | .hash _ :: _, _, ha, _ | .phash _ _ _ :: _, _, ha, _
@@ -1213,18 +1213,18 @@ private theorem constImm?_spec (p : Prims) (env : Env) {e : Expr} {d : Nat}
         · simp at h; subst h; assumption
         · simp at h
       have haddi : (ledgerGroups p env true [.addi (.const c)]).isSome = true := by
-        simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+        simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
       have haddiF : (ledgerGroups p env false [.addi (.const c)]).isSome = true := by
-        simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+        simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
       have hsubi : (ledgerGroups p env true [.subi (.const c)]).isSome = true := by
-        simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+        simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
       have hsubiF : (ledgerGroups p env false [.subi (.const c)]).isSome = true := by
-        simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+        simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
       refine ⟨c, rfl, h, hd, ?_, ?_, ?_, ?_, haddi, haddiF, hsubi, hsubiF, rfl, rfl⟩
-      · simp [Exec.request, Op.mapM, Expr.eval, Exec.blank]
-      · simp [Exec.request, Op.mapM, Expr.eval, Exec.blank]
-      · simp [Exec.request, Op.mapM, Expr.eval, Exec.blank, Op.toR, h]
-      · simp [Exec.request, Op.mapM, Expr.eval, Exec.blank, Op.toR, h]
+      · simp [Exec.request, Op.mapM, Expr.eval_const, Exec.blank]
+      · simp [Exec.request, Op.mapM, Expr.eval_const, Exec.blank]
+      · simp [Exec.request, Op.mapM, Expr.eval_const, Exec.blank, Op.toR, h]
+      · simp [Exec.request, Op.mapM, Expr.eval_const, Exec.blank, Op.toR, h]
   | _ => simp [constImm?] at h
 
 private theorem toHash_ofU64 {n : Nat} (hn : n < 2 ^ 64) :
@@ -1530,9 +1530,9 @@ private theorem pushWrite_const_spec (p : Prims) (env : Env) {k v : Aligned Expr
   have hinsTo : (Exec.request p env [.ins false 1]).bind (List.mapM Op.toR) = some [.ins false 1] := by
     simp [Exec.request, Op.mapM, Exec.blank, Op.toR]
   have hinsT : (ledgerGroups p env true [.ins false 1]).isSome = true := by
-    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
   have hinsF : (ledgerGroups p env false [.ins false 1]).isSome = true := by
-    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
   have hlgT : (ledgerGroups p env true [.push false k, .push true v, .ins false 1]).isSome = true := by
     rw [hsplit, ledgerGroups_append, ledgerGroups_append]
     obtain ⟨_, h1⟩ := Option.isSome_iff_exists.mp hklgT
@@ -1761,16 +1761,16 @@ private theorem oneFoldCounterStep_spec (p : Prims) (env : Env)
   have hins_tor : (Exec.request p env [.ins c2 1]).bind (List.mapM Op.toR) = some [.ins c2 1] := by
     simp [hins_req, Op.toR]
   have hins_lgT : (ledgerGroups p env true [.ins c2 1]).isSome = true := by
-    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
   have hins_lgF : (ledgerGroups p env false [.ins c2 1]).isSome = true := by
-    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
   have hidx_lg : ∀ act, (ledgerGroups p env act [.idx false true [k2]]).isSome = true := by
     intro act
     have hk2_enc : (Expr.evalList p env (k2.encode Expr.const)).isSome = true := by
-      simp only [ledgerGroups, Op.encode, Expr.evalList, Expr.eval, Option.bind_eq_bind] at hkf2_lgT
+      simp only [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const, Option.bind_eq_bind] at hkf2_lgT
       cases h : Expr.evalList p env (k2.encode Expr.const) <;> simp_all
     obtain ⟨ek2, hek2⟩ := Option.isSome_iff_exists.mp hk2_enc
-    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval, hek2]
+    simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const, hek2]
   have hidx_lgT : (ledgerGroups p env true [.idx false true [k2]]).isSome = true := hidx_lg true
   have hidx_lgF : (ledgerGroups p env false [.idx false true [k2]]).isSome = true := hidx_lg false
   let step2 : List (Op Expr) := [.idx false true [k2], (if isAdd then .addi (.const cImm) else .subi (.const cImm)), .ins c2 1]
@@ -2409,93 +2409,11 @@ private theorem hoistDeadStmt_step {ω : Type} (H : Hooks) (p : Prims) (w : Witn
       match Exec.step p (oracles H w) s₁ st0, Exec.step p (oracles H w) s₂ st0 with
       | none, none => True
       | some s₁', some s₂' => SameObs s₁' s₂'
-      | _, _ => False := by
-    intro st0
-    cases st0 with
-    | bind v _ e =>
-        simp only [Exec.step, Option.bind_eq_bind, henv]
-        cases he : e.eval p s₂.env <;> simp [SameObs, hpriv, hpub, hprv, hled]
-    | assert c _ =>
-        simp only [Exec.step, Option.bind_eq_bind, henv]
-        cases hc : c.eval p s₂.env with
-        | none => simp
-        | some v => cases hb : asBool v with
-          | none => simp [hb]
-          | some b => cases b <;> simp [hb, SameObs, henv, hpriv, hpub, hprv, hled]
-    | constrain e r =>
-        simp only [Exec.step, Option.bind_eq_bind, henv]
-        cases he : e.eval p s₂.env with
-        | none => simp
-        | some v => by_cases hr : r.holds v <;> simp [hr, SameObs, henv, hpriv, hpub, hprv, hled]
-    | witness g name args outs _ =>
-        simp only [Exec.step, Option.bind_eq_bind, henv, hprv, hled, oracles]
-        cases hg0 : g.eval p s₂.env with
-        | none => simp
-        | some gv =>
-            cases ho : outs.isEmpty with
-            | true =>
-                simp only [ite_true]
-                by_cases hg : gv = 1
-                · simp only [hg]
-                  cases ha : Expr.evalList p s₂.env args with
-                  | none => simp
-                  | some avs =>
-                      cases hw : w name avs s₂.private_ s₂.ledger with
-                      | none => simp [hw]
-                      | some res =>
-                          cases hre : res.1 with
-                          | nil => simp [hw, hre, SameObs, hpriv, hpub]
-                          | cons _ _ => simp [hw, hre]
-                · simp [hg, SameObs, henv, hpriv, hpub, hprv, hled]
-            | false =>
-                simp only [Bool.false_eq_true, ite_false]
-                cases hb : asBool gv with
-                | none => simp [hb]
-                | some b =>
-                    cases b with
-                    | false =>
-                        cases assign s₂.env outs (outs.map fun _ => 0) <;> simp [hb, SameObs, hpriv, hpub]
-                    | true =>
-                        cases ha : Expr.evalList p s₂.env args with
-                        | none => simp [hb]
-                        | some avs =>
-                            cases hw : w name avs s₂.private_ s₂.ledger with
-                            | none => simp [hb, hw]
-                            | some res =>
-                                cases hass : assign s₂.env outs res.1 <;> simp [hb, hw, hass, SameObs, hpriv, hpub]
-    | ledger g rs ops =>
-        simp only [Exec.step, Option.bind_eq_bind, henv, hled]
-        cases hg0 : g.eval p s₂.env with
-        | none => simp
-        | some gv =>
-            cases hne : rs.isEmpty && ops.isEmpty with
-            | true => simp [SameObs, henv, hpriv, hpub, hprv, hled]
-            | false =>
-                simp only [Bool.false_eq_true, ite_false]
-                cases hb : asBool gv with
-                | none => simp [hb]
-                | some b =>
-                    cases b with
-                    | false =>
-                        cases hass : assign s₂.env (rs.map fun v => (v, none)) (rs.map fun _ => 0) with
-                        | none => simp [hb]
-                        | some env' =>
-                            cases hlg : ledgerGroups p env' false ops <;>
-                              simp [hb, hlg, SameObs, hpriv, hpub, hprv]
-                    | true =>
-                        cases hreq : Exec.request p s₂.env ops with
-                        | none => simp [hb]
-                        | some req =>
-                            cases hle : (oracles H w).ledger req s₂.ledger with
-                            | none => simp [hb, hle]
-                            | some res =>
-                                cases hass : assign s₂.env (rs.map fun v => (v, none)) res.1 with
-                                | none => simp [hb, hle, hass]
-                                | some env' =>
-                                    cases hlg : ledgerGroups p env' true ops <;>
-                                      simp [hb, hle, hass, hlg, SameObs, hpriv, hpub, hprv]
+      | _, _ => False :=
+    LedgerBatchPath.step_sameObs H p w ⟨henv, hpriv, hpub, hprv, hled⟩
   cases st with
-  | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ => exact hkeep _
+  | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _
+  | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => exact hkeep _
   | ledger g rs ops =>
       unfold hoistDeadStmt
       by_cases hcond : (ops.length ≤ 10000 && LedgerBatchPath.noJumps ops) = true
@@ -2592,6 +2510,11 @@ private theorem hoistDeadStmt_ledgerProblem :
   | .assert _ _, h => h
   | .constrain _ _, h => h
   | .witness _ _ _ _ _, h => h
+  | .bindVal _ _ _, h => h
+  | .constrainEq _ _, h => h
+  | .unpack _ _ _, h => h
+  | .witnessTyped _ _ _ _ _, h => h
+  | .ledgerTyped _ _ _, h => h
   | .ledger g rs ops, h => by
       unfold hoistDeadStmt
       by_cases hcond : (ops.length ≤ 10000 && LedgerBatchPath.noJumps ops) = true
@@ -2626,7 +2549,7 @@ end LedgerIntraDeadStore
 theorem Circuit.ledgerIntraDeadStore_soundLedger : Pass.SoundLedger Circuit.ledgerIntraDeadStore := by
   refine ⟨fun {ω} H p w _ c inputs pr σ _ => ?_⟩
   simp only [Exec.run, Circuit.ledgerIntraDeadStore, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -2646,7 +2569,7 @@ theorem Circuit.ledgerIntraDeadStore_soundLedger : Pass.SoundLedger Circuit.ledg
               rw [h1, h2] at hs
               obtain ⟨henv, hpriv, hpub, hprv, hled⟩ := hs
               simp only [Option.bind_some, henv]
-              cases ho : Expr.evalList p r2.env c.outputs with
+              cases ho : evalOutputs p r2.env c.outputs with
               | none => simp
               | some outs =>
                   simp [Option.bind_some, Option.pure_def, Option.map_some,

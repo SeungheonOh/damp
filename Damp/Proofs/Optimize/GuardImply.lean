@@ -72,7 +72,7 @@ private theorem hasImplyNeg_spec {p : Prims} {D : Defs} {env : Env} {imp : Impli
     rcases hnot with hn | hn
     · have he := isNot_eval hd hn
       rw [hc0] at he
-      simp only [Expr.eval, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind, Option.pure_def] at he
+      simp only [Expr.eval_select, Expr.eval_const, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind, Option.pure_def] at he
       cases hg : g'.eval p env with
       | none => simp [hg] at he
       | some vg =>
@@ -84,7 +84,7 @@ private theorem hasImplyNeg_spec {p : Prims} {D : Defs} {env : Env} {imp : Impli
               | false => simp [hab] at he; exact absurd he.symm fr_one_ne_zero
               | true => exact congrArg some (asBool_eq_true_iff.mp hab)
     · have he := isNot_eval hd hn
-      simp only [Expr.eval, hc0, asBool_zero, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind,
+      simp only [Expr.eval_select, Expr.eval_const, hc0, asBool_zero, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind,
         Option.bind_some, Option.pure_def] at he
       exact he
   have ⟨v, hx, hy⟩ := hv _ hmem hg1
@@ -119,15 +119,15 @@ private theorem matchNegPair_eval (p : Prims) {D : Defs} {env : Env} (hd : Defs.
       cases h
       refine ⟨rfl, ?_⟩
       cases hy : y.eval p env with
-      | none => left; exact ⟨by simpa [Expr.eval, hy] using hnb.symm, rfl⟩
-      | some v => right; exact ⟨v, rfl, by simpa [Expr.eval, hy] using hnb.symm⟩
+      | none => left; exact ⟨by simpa [hy] using hnb.symm, rfl⟩
+      | some v => right; exact ⟨v, rfl, by simpa [hy] using hnb.symm⟩
   | const nk =>
       rw [hres] at h hnb
       cases h
       refine ⟨rfl, Or.inr ⟨- Fr.ofInt nk, canon_eval p env _, ?_⟩⟩
-      simpa [Expr.eval, fr_neg_neg] using hnb.symm
+      simpa [fr_neg_neg] using hnb.symm
   | var _ | add _ _ | mul _ _ | lt _ _ _ | eq _ _ | select _ _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
       rw [hres] at h; cases h
 
 private theorem matchSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.Valid p D env)
@@ -144,7 +144,7 @@ private theorem matchSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.Vali
           rw [h1] at hm
           cases hm
           obtain ⟨rfl, hnb⟩ := matchNegPair_eval p hd h1
-          simp only [Expr.eval, Option.bind_eq_bind] at hd_ev
+          simp only [Expr.eval_add, Option.bind_eq_bind] at hd_ev
           cases hp1 : a.eval p env with
           | none => simp [hp1] at hd_ev
           | some v1 =>
@@ -161,7 +161,7 @@ private theorem matchSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.Vali
               rw [h2] at hm
               cases hm
               obtain ⟨rfl, hnb⟩ := matchNegPair_eval p hd h2
-              simp only [Expr.eval, Option.bind_eq_bind] at hd_ev
+              simp only [Expr.eval_add, Option.bind_eq_bind] at hd_ev
               cases hp2 : a.eval p env with
               | none => simp [hp2] at hd_ev
               | some v2 =>
@@ -171,7 +171,7 @@ private theorem matchSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.Vali
                     obtain rfl := fr_neg_add_eq_zero hd_ev
                     exact ⟨va, rfl, hy⟩
   | var _ | const _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
       simp only [matchSub?, hres] at hm; cases hm
 
 private theorem matchSelSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.Valid p D env)
@@ -190,7 +190,7 @@ private theorem matchSelSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.V
           split at hm
           · next hbb =>
             cases hm
-            simp only [Expr.eval, ← hs_ev, hg, asBool_one, Option.bind_eq_bind, Option.bind_some] at hz
+            simp only [Expr.eval_add, Expr.eval_select, ← hs_ev, hg, asBool_one, Option.bind_eq_bind, Option.bind_some] at hz
             cases ha : a.eval p env with
             | none => simp [ha] at hz
             | some va =>
@@ -205,7 +205,7 @@ private theorem matchSelSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.V
                         rw [beq_iff_eq.mp hres_eq] at h1
                         rw [← h2, h1, hb]
                     have hnb2 : nb.eval p env = some (-vb) := by
-                      simpa [Expr.eval, hb2] using hnb_ev.symm
+                      simpa [hb2] using hnb_ev.symm
                     simp only [ha, hb, ite_true, Option.bind_some, hnb2, Option.pure_def,
                       Option.some.injEq] at hz
                     obtain rfl := fr_add_neg_eq_zero hz
@@ -221,9 +221,9 @@ private theorem matchSelSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.V
                 cases hm
                 have hbv := Defs.resolve_eval hd b
                 rw [hrb] at hbv
-                have hbe : b.eval p env = some (Fr.ofInt k) := by simpa [Expr.eval] using hbv.symm
-                have hnbe : nb.eval p env = some (Fr.ofInt nk) := by simpa [Expr.eval] using hnb_ev.symm
-                simp only [Expr.eval, ← hs_ev, hg, asBool_one, hbe, hnbe, Option.bind_eq_bind,
+                have hbe : b.eval p env = some (Fr.ofInt k) := by simpa using hbv.symm
+                have hnbe : nb.eval p env = some (Fr.ofInt nk) := by simpa using hnb_ev.symm
+                simp only [Expr.eval_add, Expr.eval_select, ← hs_ev, hg, asBool_one, hbe, hnbe, Option.bind_eq_bind,
                   Option.bind_some, Option.pure_def] at hz
                 cases ha : a.eval p env with
                 | none => simp [ha] at hz
@@ -238,13 +238,13 @@ private theorem matchSelSub_spec (p : Prims) {D : Defs} {env : Env} (hd : Defs.V
                     exact ⟨Fr.ofInt k, rfl, hbe⟩
               · cases hm
           | var _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-          | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+          | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
               simp only [matchSelSub?, hres, hrnb, hrb] at hm; cases hm
       | var _ | add _ _ | mul _ _ | lt _ _ _ | eq _ _ | select _ _ _
-      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
           simp only [matchSelSub?, hres, hrnb] at hm; cases hm
   | var _ | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
       simp only [matchSelSub?, hres] at hm; cases hm
 
 private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
@@ -294,7 +294,7 @@ private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
                       simp only [List.mem_singleton] at hmem
                       subst hmem
                       have hcomm : (Expr.add p2 p1).eval p s.env = some 0 := by
-                        simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def] at hde ⊢
+                        simp only [Expr.eval_add, Option.bind_eq_bind, Option.pure_def] at hde ⊢
                         cases hp1 : p1.eval p s.env <;> cases hp2 : p2.eval p s.env
                         · simp [hp1] at hde
                         · simp [hp1] at hde
@@ -311,7 +311,7 @@ private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
                   rw [h1] at hmem
                   simp only [List.mem_singleton] at hmem
                   subst hmem
-                  simp only [Expr.eval, hg1, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hde
+                  simp only [Expr.eval_mul, hg1, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hde
                   cases hp2 : p2.eval p s.env with
                   | none => simp [hp2] at hde
                   | some v2 =>
@@ -326,7 +326,7 @@ private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
                       rw [h2] at hmem
                       simp only [List.mem_singleton] at hmem
                       subst hmem
-                      simp only [Expr.eval, hg1, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hde
+                      simp only [Expr.eval_mul, hg1, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hde
                       cases hp1 : p1.eval p s.env with
                       | none => simp [hp1] at hde
                       | some v1 =>
@@ -347,7 +347,7 @@ private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
                         rw [hm] at hmem
                         simp only [List.mem_singleton] at hmem
                         subst hmem
-                        simp only [Expr.eval, hg1, asBool_one, hk0, Option.bind_eq_bind,
+                        simp only [Expr.eval_select, Expr.eval_const, hg1, asBool_one, hk0, Option.bind_eq_bind,
                           Option.bind_some] at hde
                         cases hd0 : d.eval p s.env with
                         | none => simp [hd0] at hde
@@ -357,10 +357,10 @@ private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
                             exact matchSub_spec p hd hm (by rw [hd0, hde])
                   · cases hmem
               | var _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-              | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+              | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
                   cases hmem
           | var _ | const _ | neg _ | lt _ _ _ | eq _ _
-          | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+          | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
               rw [hres] at hmem; cases hmem
       | bool | bits _ | below _ _ => simp [extractFacts] at hmem
   | assert e msg =>
@@ -411,7 +411,7 @@ private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
                     | eq lhs rhs =>
                         rw [hrc] at hae hce
                         cases hae
-                        simp only [Expr.eval, hg1, asBool_one, hk1', Option.bind_eq_bind,
+                        simp only [Expr.eval_select, Expr.eval_const, hg1, asBool_one, hk1', Option.bind_eq_bind,
                           Option.bind_some] at hde
                         cases hcv : c.eval p s.env with
                         | none => simp [hcv] at hde
@@ -419,7 +419,7 @@ private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
                             simp only [hcv, ite_true, Option.bind_some, Option.pure_def,
                               Option.some.injEq] at hde
                             rw [hcv, hde] at hce
-                            simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def] at hce
+                            simp only [Expr.eval_eq, Option.bind_eq_bind, Option.pure_def] at hce
                             cases ha : a.eval p s.env with
                             | none => simp [ha] at hce
                             | some va =>
@@ -433,16 +433,17 @@ private theorem extractFacts_exec (p : Prims) {D : Defs} {s s' : RunState}
                                       rw [hf0] at hce
                                       exact absurd hce.symm fr_one_ne_zero
                     | var _ | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | select _ _ _
-                    | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+                    | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
                         rw [hrc] at hae; cases hae
               · cases hmem
           | var _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-          | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+          | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
               cases hmem
       | var _ | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _
-      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
           rw [hres] at hmem; cases hmem
-  | bind _ _ _ | witness _ _ _ _ _ | ledger _ _ _ => simp [extractFacts] at hmem
+  | bind _ _ _ | witness _ _ _ _ _ | ledger _ _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _
+    | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => simp [extractFacts] at hmem
 
 private theorem asEq_eval (p : Prims) {D : Defs} {env : Env} (hd : Defs.Valid p D env)
     {e lhs rhs : Expr} (h : asEq? D e = some (lhs, rhs)) :
@@ -452,7 +453,7 @@ private theorem asEq_eval (p : Prims) {D : Defs} {env : Env} (hd : Defs.Valid p 
   cases hres : D.resolve e with
   | eq a b => rw [hres] at h hev; cases h; exact hev.symm
   | var _ | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | select _ _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
       rw [hres] at h; cases h
 
 private theorem isZeroExpr_eval (p : Prims) {D : Defs} {env : Env} (hd : Defs.Valid p D env)
@@ -463,9 +464,9 @@ private theorem isZeroExpr_eval (p : Prims) {D : Defs} {env : Env} (hd : Defs.Va
   | const k =>
       rw [hres] at h hev
       have hk : Fr.ofInt k = 0 := by simpa using h
-      simpa [Expr.eval, hk] using hev.symm
+      simpa [hk] using hev.symm
   | var _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
       rw [hres] at h; cases h
 
 private theorem mulEqFold_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB} {imp : Implies}
@@ -491,21 +492,21 @@ private theorem mulEqFold_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB
           cases hg : g.eval p env with
           | none =>
               have hnone : eqe.eval p env = some (Fr.ofBool (decide (vl = vr))) := by
-                rw [hce]; simp [Expr.eval, hvl, hvr]
-              exact ⟨by simp [Expr.eval, hg], by simp [Expr.eval, hnone, hg]⟩
+                rw [hce]; simp [Expr.eval_eq, hvl, hvr]
+              exact ⟨by simp [Expr.eval_mul, hg], by simp [Expr.eval_mul, hnone, hg]⟩
           | some vg =>
               rcases Bounds.isBit_spec p hf hbit hg with rfl | rfl
               · have hsome : eqe.eval p env = some (Fr.ofBool (decide (vl = vr))) := by
-                  rw [hce]; simp [Expr.eval, hvl, hvr]
-                exact ⟨by simp [Expr.eval, hg, hsome, Fr.zero_mul],
-                  by simp [Expr.eval, hg, hsome, Fr.mul_zero]⟩
+                  rw [hce]; simp [Expr.eval_eq, hvl, hvr]
+                exact ⟨by simp [Expr.eval_mul, hg, hsome, Fr.zero_mul],
+                  by simp [Expr.eval_mul, hg, hsome, Fr.mul_zero]⟩
               · obtain ⟨v, hl', hr'⟩ := hasImply_spec hi himp hg
                 rw [hvl] at hl'; rw [hvr] at hr'
                 cases hl'; cases hr'
                 have hsome : eqe.eval p env = some 1 := by
-                  rw [hce]; simp [Expr.eval, hvl, hvr, Fr.ofBool]
-                exact ⟨by simp [Expr.eval, hg, hsome, Fr.one_mul],
-                  by simp [Expr.eval, hg, hsome, Fr.mul_one]⟩
+                  rw [hce]; simp [Expr.eval_eq, hvl, hvr, Fr.ofBool]
+                exact ⟨by simp [Expr.eval_mul, hg, hsome, Fr.one_mul],
+                  by simp [Expr.eval_mul, hg, hsome, Fr.mul_one]⟩
         · simp [hc] at h
   · cases h
 
@@ -522,24 +523,24 @@ private theorem selectEq_fold_c (p : Prims) {D : Defs} {env : Env} {f : Bounds.U
   cases hg : g.eval p env with
   | none =>
       have hc0 : c.eval p env = some (Fr.ofBool (decide (vl = vr))) := by
-        rw [heq]; simp [Expr.eval, hvl, hvr]
-      simp [Expr.eval, hc0, hg]
+        rw [heq]; simp [Expr.eval_eq, hvl, hvr]
+      simp [Expr.eval_select, hc0, hg]
   | some vg =>
       rcases Bounds.isBit_spec p hf hbit hg with rfl | rfl
       · have hc0 : c.eval p env = some (Fr.ofBool (decide (vl = vr))) := by
-          rw [heq]; simp [Expr.eval, hvl, hvr]
+          rw [heq]; simp [Expr.eval_eq, hvl, hvr]
         have hbool : asBool (Fr.ofBool (decide (vl = vr))) = some (decide (vl = vr)) := by
           by_cases heqv : vl = vr
           · subst heqv; simp [Fr.ofBool, asBool_one]
           · simp [heqv, Fr.ofBool, asBool_zero]
-        simp only [Expr.eval, hc0, hbool, hg, hbe, Option.bind_eq_bind, Option.bind_some]
+        simp only [Expr.eval_select, hc0, hbool, hg, hbe, Option.bind_eq_bind, Option.bind_some]
         split <;> rfl
       · obtain ⟨v, hl', hr'⟩ := hasImply_spec hi himp hg
         rw [hvl] at hl'; rw [hvr] at hr'
         cases hl'; cases hr'
         have hc1 : c.eval p env = some 1 := by
-          rw [heq]; simp [Expr.eval, hvl, hvr, Fr.ofBool]
-        simp [Expr.eval, hc1, asBool_one, hg, hbe]
+          rw [heq]; simp [Expr.eval_eq, hvl, hvr, Fr.ofBool]
+        simp [Expr.eval_select, hc1, asBool_one, hg, hbe]
 
 private theorem selectEq_fold_a (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB} {imp : Implies}
     (hd : Defs.Valid p D env) (hf : Bounds.Holds env f) (himp : Implies.Valid p env imp)
@@ -552,18 +553,18 @@ private theorem selectEq_fold_a (p : Prims) {D : Defs} {env : Env} {f : Bounds.U
   obtain ⟨vl, hvl⟩ := Bounds.totalB_eval p hf lhs hl
   obtain ⟨vr, hvr⟩ := Bounds.totalB_eval p hf rhs hr
   cases hg : g.eval p env with
-  | none => simp [Expr.eval, hg]
+  | none => simp [Expr.eval_select, hg]
   | some vg =>
       rcases Bounds.isBit_spec p hf hbit hg with rfl | rfl
       · have ha0 : a.eval p env = some (Fr.ofBool (decide (vl = vr))) := by
-          rw [heq]; simp [Expr.eval, hvl, hvr]
-        simp [Expr.eval, hg, asBool_zero, ha0, hbe]
+          rw [heq]; simp [Expr.eval_eq, hvl, hvr]
+        simp [Expr.eval_select, hg, asBool_zero, ha0, hbe]
       · obtain ⟨v, hl', hr'⟩ := hasImply_spec hi himp hg
         rw [hvl] at hl'; rw [hvr] at hr'
         cases hl'; cases hr'
         have ha1 : a.eval p env = some 1 := by
-          rw [heq]; simp [Expr.eval, hvl, hvr, Fr.ofBool]
-        simp [Expr.eval, hg, asBool_one, ha1, hbe]
+          rw [heq]; simp [Expr.eval_eq, hvl, hvr, Fr.ofBool]
+        simp [Expr.eval_select, hg, asBool_one, ha1, hbe]
 
 private theorem select_imply_eval (p : Prims) {env : Env} {f : Bounds.UB} {imp : Implies}
     (hf : Bounds.Holds env f) (himp : Implies.Valid p env imp)
@@ -575,11 +576,11 @@ private theorem select_imply_eval (p : Prims) {env : Env} {f : Bounds.UB} {imp :
   obtain ⟨va, hva⟩ := Bounds.totalB_eval p hf a hta
   obtain ⟨vb, hvb⟩ := Bounds.totalB_eval p hf b htb
   rcases Bounds.isBit_spec p hf hbit hvc with rfl | rfl
-  · simp [Expr.eval, hvc, asBool_zero, hva, hvb]
+  · simp [Expr.eval_select, hvc, asBool_zero, hva, hvb]
   · obtain ⟨v, hl', hr'⟩ := hasImply_spec hi himp hvc
     rw [hva] at hl'; rw [hvb] at hr'
     cases hl'; cases hr'
-    simp [Expr.eval, hvc, asBool_one, hva, hvb]
+    simp [Expr.eval_select, hvc, asBool_one, hva, hvb]
 
 private theorem select_implyNeg_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB} {imp : Implies}
     (hd : Defs.Valid p D env) (hf : Bounds.Holds env f) (himp : Implies.Valid p env imp)
@@ -594,24 +595,24 @@ private theorem select_implyNeg_eval (p : Prims) {D : Defs} {env : Env} {f : Bou
   · obtain ⟨v, hl', hr'⟩ := hasImplyNeg_spec hd himp hi hvc
     rw [hva] at hl'; rw [hvb] at hr'
     cases hl'; cases hr'
-    simp [Expr.eval, hvc, asBool_zero, hva, hvb]
-  · simp [Expr.eval, hvc, asBool_one, hva, hvb]
+    simp [Expr.eval_select, hvc, asBool_zero, hva, hvb]
+  · simp [Expr.eval_select, hvc, asBool_one, hva, hvb]
 
 mutual
 theorem rwExpr_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB} {imp : Implies}
     (hd : Defs.Valid p D env) (hf : Bounds.Holds env f) (himp : Implies.Valid p env imp) :
     ∀ e : Expr, (rwExpr D f imp e).eval p env = e.eval p env
   | .const _ => rfl
-  | .invalid _ => rfl
+  | .invalid _ | .zop _ _ => rfl
   | .var v => by
       simp only [rwExpr]
       have hdv := Defs.resolve_eval hd (.var v)
       cases hres : D.resolve (.var v) with
       | var u => rw [hres] at hdv; exact hdv
       | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ => rfl
+      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ => rfl
   | .add a b => by
-      simp only [rwExpr, Expr.eval, rwExpr_eval p hd hf himp a, rwExpr_eval p hd hf himp b]
+      simp only [rwExpr, Expr.eval_add, rwExpr_eval p hd hf himp a, rwExpr_eval p hd hf himp b]
   | .mul a b => by
       dsimp only [rwExpr]
       have ha := rwExpr_eval p hd hf himp a
@@ -620,28 +621,28 @@ theorem rwExpr_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB} {imp : Im
       | some g =>
           dsimp only []
           have hm := (mulEqFold_eval p hd hf himp h1).1
-          simpa [Expr.eval, ha, hb] using hm
+          simpa [ha, hb] using hm
       | none =>
           dsimp only []
           cases h2 : foldMulEq D f imp (rwExpr D f imp b) (rwExpr D f imp a) with
           | some g =>
               dsimp only []
               have hm := (mulEqFold_eval p hd hf himp h2).2
-              simpa [Expr.eval, ha, hb] using hm
+              simpa [ha, hb] using hm
           | none =>
-              simp only [Expr.eval, ha, hb]
-  | .neg a => by simp only [rwExpr, Expr.eval, rwExpr_eval p hd hf himp a]
+              simp only [Expr.eval_mul, ha, hb]
+  | .neg a => by simp only [rwExpr, Expr.eval_neg, rwExpr_eval p hd hf himp a]
   | .lt bits a b => by
-      simp only [rwExpr, Expr.eval, rwExpr_eval p hd hf himp a, rwExpr_eval p hd hf himp b]
+      simp only [rwExpr, Expr.eval_lt, rwExpr_eval p hd hf himp a, rwExpr_eval p hd hf himp b]
   | .eq a b => by
-      simp only [rwExpr, Expr.eval, rwExpr_eval p hd hf himp a, rwExpr_eval p hd hf himp b]
+      simp only [rwExpr, Expr.eval_eq, rwExpr_eval p hd hf himp a, rwExpr_eval p hd hf himp b]
   | .select c a b => by
       dsimp only [rwExpr]
       have hc := rwExpr_eval p hd hf himp c
       have ha := rwExpr_eval p hd hf himp a
       have hb := rwExpr_eval p hd hf himp b
       have hsel : (Expr.select (rwExpr D f imp c) (rwExpr D f imp a) (rwExpr D f imp b)).eval p env =
-          (Expr.select c a b).eval p env := by simp only [Expr.eval, hc, ha, hb]
+          (Expr.select c a b).eval p env := by simp only [Expr.eval_select, hc, ha, hb]
       split
       · next hcond =>
         simp only [Bool.and_eq_true] at hcond
@@ -679,13 +680,13 @@ theorem rwExpr_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB} {imp : Im
                 | none => exact hsel
           · exact hsel
   | .hash xs => by
-      simp only [rwExpr, Expr.eval, rwExprList_eval p hd hf himp xs]
+      simp only [rwExpr, Expr.eval_hash, rwExprList_eval p hd hf himp xs]
   | .phash h al xs => by
-      simp only [rwExpr, Expr.eval, rwExprList_eval p hd hf himp xs]
+      simp only [rwExpr, Expr.eval_phash, rwExprList_eval p hd hf himp xs]
   | .divmod q bits a => by
-      simp only [rwExpr, Expr.eval, rwExpr_eval p hd hf himp a]
+      simp only [rwExpr, Expr.eval_divmod, rwExpr_eval p hd hf himp a]
   | .disclose a => by
-      simp only [rwExpr, Expr.eval, rwExpr_eval p hd hf himp a]
+      simp only [rwExpr, Expr.eval_disclose, rwExpr_eval p hd hf himp a]
 
 theorem rwExprList_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB} {imp : Implies}
     (hd : Defs.Valid p D env) (hf : Bounds.Holds env f) (himp : Implies.Valid p env imp) :
@@ -736,19 +737,19 @@ private theorem matchDoublePair_constrain (p : Prims) {D : Defs} {s : RunState} 
                       simp only [Stmt.exec, Option.bind_eq_bind]
                       rw [show (Expr.add p1 p2).eval p s.env =
                           do let a ← (Expr.select g' x sc).eval p s.env; let b ← (Expr.neg s').eval p s.env; pure (a + b) from by
-                        simp only [Expr.eval, ← hp1, ← hp2]]
+                        simp only [Expr.eval_add, Expr.eval_neg, Expr.eval_select, ← hp1, ← hp2]]
                       cases hg : g'.eval p s.env with
-                      | none => simp [Expr.eval, hg]
+                      | none => simp [Expr.eval_add, Expr.eval_neg, Expr.eval_select, hg]
                       | some gv =>
                           cases hb : asBool gv with
-                          | none => simp [Expr.eval, hg, hb]
+                          | none => simp [Expr.eval_add, Expr.eval_neg, Expr.eval_select, hg, hb]
                           | some b =>
                               cases b
-                              · simp only [Expr.eval, hg, hb, hvy, ite_false, Bool.false_eq_true,
+                              · simp only [Expr.eval_add, Expr.eval_neg, Expr.eval_select, hg, hb, hvy, ite_false, Bool.false_eq_true,
                                   Option.bind_eq_bind, Option.bind_some, Option.pure_def]
                                 have hsc0 : sc.eval p s.env = some 0 := by
                                   rw [← hsc_ev]
-                                  simp [Expr.eval, hg, hb, hvy, hk0]
+                                  simp [Expr.eval_select, Expr.eval_const, hg, hb, hvy, hk0]
                                 have hs'0 : s'.eval p s.env = some 0 := by rw [hs_eq, hsc0]
                                 simp only [hs'0, hsc0, Option.bind_some]
                                 cases hx : x.eval p s.env with
@@ -761,23 +762,23 @@ private theorem matchDoublePair_constrain (p : Prims) {D : Defs} {s : RunState} 
                                     simp [hzv1, hzv2]
                               · have hsc_y : sc.eval p s.env = some vy := by
                                   rw [← hsc_ev]
-                                  simp [Expr.eval, hg, hb, hvy, hk0]
+                                  simp [Expr.eval_select, Expr.eval_const, hg, hb, hvy, hk0]
                                 have hs'_y : s'.eval p s.env = some vy := by rw [hs_eq, hsc_y]
-                                simp only [Expr.eval, hg, hb, hvy, hsc_y, hs'_y, ite_true,
+                                simp only [Expr.eval_add, Expr.eval_neg, Expr.eval_select, hg, hb, hvy, hsc_y, hs'_y, ite_true,
                                   Option.bind_eq_bind, Option.bind_some, Option.pure_def]
                     · cases hm
                 | var _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-                | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+                | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
                     cases hm
             | var _ | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _
-            | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+            | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
                 rw [hrs] at hm; cases hm
           · cases hm
       | var _ | const _ | add _ _ | mul _ _ | lt _ _ _ | eq _ _ | select _ _ _
-      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
           rw [hr2] at hm; cases hm
   | var _ | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
       rw [hr1] at hm; cases hm
 
 private theorem rwDoubleGuarded_constrain (p : Prims) {D : Defs} {s : RunState} {f : Bounds.UB}
@@ -795,7 +796,7 @@ private theorem rwDoubleGuarded_constrain (p : Prims) {D : Defs} {s : RunState} 
           dsimp only
           have h1' := matchDoublePair_constrain p hd hf h1
           rw [← hde, hres]
-          simpa [Expr.eval] using h1'
+          simpa using h1'
       | none =>
           dsimp only
           cases h2 : matchDoublePair D f p2 p1 with
@@ -805,13 +806,13 @@ private theorem rwDoubleGuarded_constrain (p : Prims) {D : Defs} {s : RunState} 
               have h2' := matchDoublePair_constrain p hd hf h2
               have hcomm : (Stmt.constrain (.add p2 p1) .zero).exec p s =
                   (Stmt.constrain (.add p1 p2) .zero).exec p s := by
-                simp only [Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.pure_def]
+                simp only [Stmt.exec, Expr.eval_add, Option.bind_eq_bind, Option.pure_def]
                 cases hp1 : p1.eval p s.env <;> cases hp2 : p2.eval p s.env <;>
                   simp [Algebra.fr_add_comm]
               rw [← hde, hres]
-              simpa [Expr.eval] using h2'.trans hcomm
+              simpa using h2'.trans hcomm
   | var _ | const _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ => rfl
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ => rfl
 
 private theorem rwSafe_eval_pre (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB} {imp : Implies}
     (hd : Defs.Valid p D env) (hf : Bounds.Holds env f) (himp : Implies.Valid p env imp)
@@ -1175,11 +1176,11 @@ private theorem impliedZeroAux_eval (p : Prims) {D : Defs} {env : Env} {imp : Im
   | 0, _, _, hi, _ => by simp [impliedZeroAux] at hi
   | fuel + 1, .const k, v, hi, hev => by
       simp only [impliedZeroAux, beq_iff_eq] at hi
-      simp only [Expr.eval, Option.some.injEq] at hev
+      simp only [Expr.eval_const, Option.some.injEq] at hev
       exact hev ▸ hi
   | fuel + 1, .add a b, v, hi, hev => by
       simp only [impliedZeroAux, Bool.or_eq_true] at hi
-      simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def] at hev
+      simp only [Expr.eval_add, Option.bind_eq_bind, Option.pure_def] at hev
       cases ha : a.eval p env with
       | none => simp [ha] at hev
       | some va =>
@@ -1217,7 +1218,7 @@ private theorem impliedZeroAux_eval (p : Prims) {D : Defs} {env : Env} {imp : Im
               · rw [← hev, Algebra.fr_add_comm]; exact checkPair hb ha h2
   | fuel + 1, .mul a b, v, hi, hev => by
       simp only [impliedZeroAux, Bool.or_eq_true] at hi
-      simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def] at hev
+      simp only [Expr.eval_mul, Option.bind_eq_bind, Option.pure_def] at hev
       cases ha : a.eval p env with
       | none => simp [ha] at hev
       | some va =>
@@ -1234,7 +1235,7 @@ private theorem impliedZeroAux_eval (p : Prims) {D : Defs} {env : Env} {imp : Im
       cases hr : D.resolve (.var u) with
       | var _ => rw [hr] at hi; simp at hi
       | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
           rw [hr] at hi hres
           exact impliedZeroAux_eval p hd himp hg1 fuel _ hi (hres.trans hev)
   | _ + 1, .neg _, _, hi, _ | _ + 1, .lt _ _ _, _, hi, _ | _ + 1, .eq _ _, _, hi, _
@@ -1249,11 +1250,11 @@ private theorem impliedZeroNegAux_eval (p : Prims) {D : Defs} {env : Env} {imp :
   | 0, _, _, hi, _ => by simp [impliedZeroNegAux] at hi
   | fuel + 1, .const k, v, hi, hev => by
       simp only [impliedZeroNegAux, beq_iff_eq] at hi
-      simp only [Expr.eval, Option.some.injEq] at hev
+      simp only [Expr.eval_const, Option.some.injEq] at hev
       exact hev ▸ hi
   | fuel + 1, .add a b, v, hi, hev => by
       simp only [impliedZeroNegAux, Bool.or_eq_true] at hi
-      simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def] at hev
+      simp only [Expr.eval_add, Option.bind_eq_bind, Option.pure_def] at hev
       cases ha : a.eval p env with
       | none => simp [ha] at hev
       | some va =>
@@ -1291,7 +1292,7 @@ private theorem impliedZeroNegAux_eval (p : Prims) {D : Defs} {env : Env} {imp :
               · rw [← hev, Algebra.fr_add_comm]; exact checkPair hb ha h2
   | fuel + 1, .mul a b, v, hi, hev => by
       simp only [impliedZeroNegAux, Bool.or_eq_true] at hi
-      simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def] at hev
+      simp only [Expr.eval_mul, Option.bind_eq_bind, Option.pure_def] at hev
       cases ha : a.eval p env with
       | none => simp [ha] at hev
       | some va =>
@@ -1308,7 +1309,7 @@ private theorem impliedZeroNegAux_eval (p : Prims) {D : Defs} {env : Env} {imp :
       cases hr : D.resolve (.var u) with
       | var _ => rw [hr] at hi; simp at hi
       | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
           rw [hr] at hi hres
           exact impliedZeroNegAux_eval p hd himp hg0 fuel _ hi (hres.trans hev)
   | _ + 1, .neg _, _, hi, _ | _ + 1, .lt _ _ _, _, hi, _ | _ + 1, .eq _ _, _, hi, _
@@ -1318,15 +1319,11 @@ private theorem impliedZeroNegAux_eval (p : Prims) {D : Defs} {env : Env} {imp :
 
 private theorem eval_add_neg_self (p : Prims) (env : Env) (t : Expr) {w : Fr}
     (h : t.eval p env = some w) : (Expr.add t (.neg t)).eval p env = some 0 := by
-  change ((t.eval p env).bind fun x =>
-    ((t.eval p env).bind fun z => some (-z)).bind fun y => some (x + y)) = some 0
-  rw [h]; simp [Algebra.fr_add_neg]
+  rw [Expr.eval_add, Expr.eval_neg, h]; simp [Algebra.fr_add_neg]
 
 private theorem eval_neg_add_self (p : Prims) (env : Env) (t : Expr) {w : Fr}
     (h : t.eval p env = some w) : (Expr.add (.neg t) t).eval p env = some 0 := by
-  change (((t.eval p env).bind fun z => some (-z)).bind fun x =>
-    (t.eval p env).bind fun y => some (x + y)) = some 0
-  rw [h]; simp [Algebra.fr_neg_add]
+  rw [Expr.eval_add, Expr.eval_neg, h]; simp [Algebra.fr_neg_add]
 
 private theorem isTautZero_eval (p : Prims) {f : Bounds.UB} {env : Env}
     (hf : Bounds.Holds env f) {e : Expr} (ht : isTautZero f e = true) :
@@ -1344,7 +1341,7 @@ private theorem isTautZero_eval (p : Prims) {f : Bounds.UB} {env : Env}
           obtain ⟨v, hv⟩ := Bounds.totalB_eval p hf a htot
           exact eval_add_neg_self p env a hv
       | var _ | const _ | add _ _ | mul _ _ | lt _ _ _ | eq _ _ | select _ _ _
-      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+      | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
           cases a with
           | neg a' =>
               simp only [isTautZero, Bool.and_eq_true, beq_iff_eq] at ht
@@ -1353,7 +1350,7 @@ private theorem isTautZero_eval (p : Prims) {f : Bounds.UB} {env : Env}
               exact eval_neg_add_self p env _ hv
           | _ => simp [isTautZero] at ht
   | var _ | mul _ _ | neg _ | lt _ _ _ | eq _ _ | select _ _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ =>
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ =>
       simp [isTautZero] at ht
 
 private def optStmtList : Option Stmt → List Stmt
@@ -1379,9 +1376,9 @@ private theorem rwZeroSel_eval (p : Prims) {D : Defs} {f : Bounds.UB} {imp : Imp
           have ha0 := isZeroExpr_eval p hd hza
           obtain ⟨vb, hvb_val⟩ := Bounds.totalB_eval p hf b htotb
           rcases hvb with rfl | rfl
-          · simp [Expr.eval, hvg, ha0, hvb_val, asBool_zero]
+          · simp [Expr.eval_select, hvg, ha0, hvb_val, asBool_zero]
           · have h0 := impliedZeroAux_eval p hd himp hvg 8 b himpb hvb_val
-            simp [Expr.eval, hvg, ha0, hvb_val, h0, asBool_one]
+            simp [Expr.eval_select, hvg, ha0, hvb_val, h0, asBool_one]
         · simp only [hc1, Bool.false_eq_true, ite_false]
           by_cases hc2 : (isZeroExpr D b && Bounds.totalB f a && impliedZeroNeg D imp g a) = true
           · simp only [hc2, ite_true]
@@ -1391,12 +1388,12 @@ private theorem rwZeroSel_eval (p : Prims) {D : Defs} {f : Bounds.UB} {imp : Imp
             obtain ⟨va, hva_val⟩ := Bounds.totalB_eval p hf a htota
             rcases hvb with rfl | rfl
             · have h0 := impliedZeroNegAux_eval p hd himp hvg 8 a himpa hva_val
-              simp [Expr.eval, hvg, hb0, hva_val, h0, asBool_zero]
-            · simp [Expr.eval, hvg, hb0, hva_val, asBool_one]
+              simp [Expr.eval_select, hvg, hb0, hva_val, h0, asBool_zero]
+            · simp [Expr.eval_select, hvg, hb0, hva_val, asBool_one]
           · simp only [hc2, Bool.false_eq_true, ite_false]
       · simp only [hgt, Bool.false_eq_true, ite_false]
   | var _ | const _ | add _ _ | mul _ _ | neg _ | lt _ _ _ | eq _ _
-  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ => rfl
+  | hash _ | phash _ _ _ | divmod _ _ _ | disclose _ | invalid _ | zop _ _ => rfl
 
 theorem stepStmt_exec (p : Prims) {D : Defs} {f : Bounds.UB} {imp : Implies} {s : RunState}
     (hd : Defs.Valid p D s.env) (hf : Bounds.Holds s.env f) (himp : Implies.Valid p s.env imp)
@@ -1485,7 +1482,7 @@ theorem stepStmt_exec (p : Prims) {D : Defs} {f : Bounds.UB} {imp : Implies} {s 
             simp [Stmt.exec, rwExpr_eval p hd hf himp]
           refine ⟨by simp [execAll, heq], fun s' h =>
             ⟨valid_post _ heq h, (Bounds.stmt_exec p hf _).2 s' h, himp_post h⟩⟩
-  | witness g name args outs hint =>
+  | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
       dsimp only [stepStmt, optStmtList, Option.getD_some]
       exact ⟨by simp [execAll], fun s' h =>
         ⟨Defs.valid_after (exec_stepOK p) hd h, (Bounds.stmt_exec p hf _).2 s' h, himp_post h⟩⟩
@@ -1563,7 +1560,8 @@ theorem stepStmt_step {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
               simp only [htx, Option.map_some, Option.some.injEq] at h
               have henv : s'.env = r'.env := by rw [← h]
               simpa [henv] using extractFacts_exec p hd (.constrain e r) htx x hx1
-      | bind _ _ _ | witness _ _ _ _ _ | ledger _ _ _ => simp [extractFacts] at hx1
+      | bind _ _ _ | witness _ _ _ _ _ | ledger _ _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _
+    | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => simp [extractFacts] at hx1
     · exact forgetImplies_valid (fun u hu => Stmt.step_keeps st h u hu) himp x hx2
   have valid_post : ∀ (st' : Stmt) {s'}, Exec.step p O s st' = Exec.step p O s st →
       Exec.step p O s st = some s' → Defs.Valid p (D.after st') s'.env := by
@@ -1672,7 +1670,7 @@ theorem stepStmt_step {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
             rw [show s.toRun.env = s.env from rfl, rwExpr_eval p hd hf himp]
           refine ⟨by simp only [Exec.steps, Option.bind_eq_bind, heq]; cases Exec.step p O s (.constrain e (.below k w)) <;> rfl,
             fun s' h => ⟨valid_post _ heq h, (Bounds.stmt_step p O hf _).2 s' h, himp_post h⟩⟩
-  | witness g name args outs hint =>
+  | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
       dsimp only [stepStmt, optStmtList, Option.getD_some]
       exact ⟨by simp [Exec.steps], fun s' h =>
         ⟨Defs.valid_after (step_stepOK p O) hd h, (Bounds.stmt_step p O hf _).2 s' h, himp_post h⟩⟩
@@ -1817,7 +1815,8 @@ theorem go_ledgerProblem : ∀ (D : Defs) (f : Bounds.UB) (imp : Implies) (l : L
         have hs := h st (List.mem_cons_self ..)
         intro s' hs'
         cases st with
-        | bind _ _ _ | assert _ _ | witness _ _ _ _ _ =>
+        | bind _ _ _ | assert _ _ | witness _ _ _ _ _
+        | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
             simp only [stepStmt, optStmtList, List.mem_singleton] at hs'
             subst hs'; exact hs
         | constrain e r =>
@@ -1852,63 +1851,45 @@ end GuardImply
 theorem Circuit.guardImply_sound : Pass.Sound Circuit.guardImply := by
   refine ⟨fun p c inputs priv pub => ?_, fun p O c inputs private_ ledger => ?_⟩
   · simp only [Circuit.run, Circuit.guardImply, List.toList_toArray, Option.bind_eq_bind]
-    cases bindInputs (fun _ => 0) c.inputs inputs with
+    cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
     | none => rfl
     | some env0 =>
         simp only [Option.bind_some]
-        obtain ⟨hex, hpost⟩ := GuardImply.go_exec p [] [] [] c.body.toList
+        obtain ⟨hex, hpost⟩ := GuardImply.go_exec p [] (Bounds.init c.inputs []) [] c.body.toList
           { env := env0, priv := priv, pub := pub }
-          (fun _ _ hm => by cases hm) (fun _ _ hm => by cases hm) (fun _ hm => by cases hm)
+          (fun _ _ hm => by cases hm) (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)
+          (fun _ hm => by cases hm)
         rw [hex]
         cases hres : execAll p c.body.toList { env := env0, priv := priv, pub := pub } with
         | none => rfl
         | some s' =>
             simp only [Option.bind_some]
             obtain ⟨hd', hf', himp'⟩ := hpost s' (by rw [← hres]; exact hex)
-            have houts : Expr.evalList p s'.env (c.outputs.map (GuardImply.rwExpr
-                (GuardImply.go [] [] [] c.body.toList).2.1
-                (GuardImply.go [] [] [] c.body.toList).2.2.1
-                (GuardImply.go [] [] [] c.body.toList).2.2.2)) =
-                Expr.evalList p s'.env c.outputs := by
-              clear hres hex hpost
-              induction c.outputs with
-              | nil => rfl
-              | cons x xs ih =>
-                  simp only [List.map_cons, Expr.evalList,
-                    GuardImply.rwExpr_eval p hd' hf' himp' x, ih]
-            rw [houts]
+            rw [Circuit.mapNativeOutputs, evalOutputs_mapNativeOutputs p _ _
+              (GuardImply.rwExpr_eval p hd' hf' himp')]
   · simp only [Exec.run, Circuit.guardImply, List.toList_toArray, Option.bind_eq_bind]
-    cases bindInputs (fun _ => 0) c.inputs inputs with
+    cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
     | none => rfl
     | some env0 =>
         simp only [Option.bind_some]
-        obtain ⟨hex, hpost⟩ := GuardImply.go_steps p O [] [] [] c.body.toList
+        obtain ⟨hex, hpost⟩ := GuardImply.go_steps p O [] (Bounds.init c.inputs []) [] c.body.toList
           { env := env0, private_ := private_, ledger := ledger }
-          (fun _ _ hm => by cases hm) (fun _ _ hm => by cases hm) (fun _ hm => by cases hm)
+          (fun _ _ hm => by cases hm) (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)
+          (fun _ hm => by cases hm)
         rw [hex]
         cases hres : Exec.steps p O c.body.toList { env := env0, private_ := private_, ledger := ledger } with
         | none => rfl
         | some s' =>
             simp only [Option.bind_some]
             obtain ⟨hd', hf', himp'⟩ := hpost s' (by rw [← hres]; exact hex)
-            have houts : Expr.evalList p s'.env (c.outputs.map (GuardImply.rwExpr
-                (GuardImply.go [] [] [] c.body.toList).2.1
-                (GuardImply.go [] [] [] c.body.toList).2.2.1
-                (GuardImply.go [] [] [] c.body.toList).2.2.2)) =
-                Expr.evalList p s'.env c.outputs := by
-              clear hres hex hpost
-              induction c.outputs with
-              | nil => rfl
-              | cons x xs ih =>
-                  simp only [List.map_cons, Expr.evalList,
-                    GuardImply.rwExpr_eval p hd' hf' himp' x, ih]
-            rw [houts]
+            rw [Circuit.mapNativeOutputs, evalOutputs_mapNativeOutputs p _ _
+              (GuardImply.rwExpr_eval p hd' hf' himp')]
 
 /-- `Circuit.guardImply` keeps ledger statements well formed. -/
 theorem Circuit.guardImply_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) :
     c.guardImply.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.guardImply, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact GuardImply.go_ledgerProblem [] [] [] _ h
+  exact GuardImply.go_ledgerProblem _ _ _ _ h
 
 end Damp.IR

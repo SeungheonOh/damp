@@ -309,7 +309,7 @@ private theorem op_toR_idx_pair (p : Prims) (env : Env) (c : Bool)
 
 private theorem evalList_const_head_isSome (p : Prims) (env : Env) (k : Int) (xs : List Expr) :
     (Expr.evalList p env (.const k :: xs)).isSome = (Expr.evalList p env xs).isSome := by
-  simp only [Expr.evalList, Expr.eval, Option.bind_eq_bind, Option.bind_some]
+  simp only [Expr.evalList, Expr.eval_const, Option.bind_eq_bind, Option.bind_some]
   cases Expr.evalList p env xs <;> rfl
 
 private theorem evalList_append_isSome (p : Prims) (env : Env) (xs ys : List Expr) :
@@ -927,6 +927,11 @@ private theorem fuseStmt_step {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOr
                             · simp [hlg1, hlg2] at hg'
                             · simp [hlg1, hlg2] at hg'
                             · simp [hlg1, hlg2, SameObs, hpriv, hpub, hprv]
+  | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
+      have hn : s₁.norm = s₂.norm := norm_eq_of_obs (by simp [Exec.State.obs, henv, hprv, hled, hpriv])
+      simp only [fuseStmt]
+      rw [step_norm p _ s₁, step_norm p _ s₂, hn]
+      cases Exec.step p (oracles H w) s₂.norm _ <;> simp [SameObs, hpub]
 
 private theorem fuseStmts_steps {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState) :
     ∀ (l : List Stmt) {s₁ s₂ : Exec.State ω LedgerState},
@@ -951,6 +956,8 @@ private theorem fuseStmt_ledgerProblem :
   | .assert _ _, h => h
   | .constrain _ _, h => h
   | .witness _ _ _ _ _, h => h
+  | .bindVal _ _ _, h | .constrainEq _ _, h | .unpack _ _ _, h | .witnessTyped _ _ _ _ _, h
+  | .ledgerTyped _ _ _, h => h
   | .ledger g rs ops, h => by
       simp only [fuseStmt, Stmt.ledgerProblem, IR.ledgerProblem] at h ⊢
       have hm := fuseOps_meta ops.length 0 ops (Nat.le_refl _)
@@ -989,7 +996,7 @@ end LedgerIdxFuse
 theorem Circuit.ledgerIdxFuse_soundLedger : Pass.SoundLedger Circuit.ledgerIdxFuse := by
   refine ⟨fun {ω} H p w _ c inputs pr σ _ => ?_⟩
   simp only [Exec.run, Circuit.ledgerIdxFuse, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -1009,7 +1016,7 @@ theorem Circuit.ledgerIdxFuse_soundLedger : Pass.SoundLedger Circuit.ledgerIdxFu
               rw [h1, h2] at hs
               obtain ⟨henv, hpriv, hpub, hprv, hled⟩ := hs
               simp only [Option.bind_some, henv]
-              cases ho : Expr.evalList p r2.env c.outputs with
+              cases ho : evalOutputs p r2.env c.outputs with
               | none => simp
               | some outs =>
                   simp [Option.bind_some, Option.pure_def, Option.map_some,

@@ -21,11 +21,11 @@ def prims : Zkir.Prims where
   transientCommit xs r := xs.foldl (· + ·) r
 
 /-- `x = 300`, `y = 2`: `bad` fails, `x` is not 0 or 1. -/
-private def env300 : Env := fun v => if v = 0 then 300 else 2
+private def env300 : Env := fun v => .native (if v = 0 then 300 else 2)
 /-- `x = 1`, `y = 2`. -/
-private def env12 : Env := fun v => if v = 0 then 1 else 2
+private def env12 : Env := fun v => .native (if v = 0 then 1 else 2)
 /-- `x = 2`, `y = 1`. -/
-private def env2 : Env := fun v => if v = 0 then 2 else 1
+private def env2 : Env := fun v => .native (if v = 0 then 2 else 1)
 
 /-! ### Linear normalization -/
 
@@ -114,7 +114,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 def observe (c : Circuit) (inputs priv pub : List Fr) : Option (List Nat × List (List Nat)) :=
   (c.run prims inputs priv pub).map fun o =>
@@ -135,10 +135,10 @@ private def whole := mk 2
 
 #guard (Circuit.algebra whole).body.toList.map (fun
     | .bind _ _ e => [e] | .assert e _ => [e] | .constrain e _ => [e]
-    | .witness _ _ args _ _ => args | .ledger _ _ ops => ops.flatMap (·.encode Expr.const)) ==
+    | .witness _ _ args _ _ => args | .ledger _ _ ops => ops.flatMap (·.encode Expr.const) | _ => []) ==
   [[.add x (.const 7)], [.eq (.var 2) (.const 9)], [.mul (.const 3) y], [x],
    [.const 14, .add x (.const 3), .const 12, .const 1, .const (-2), .var 5]]
-#guard (Circuit.algebra whole).outputs == [.add (.var 5) (.const 2)]
+#guard (Circuit.algebra whole).outputs.map Prod.fst == [.add (.var 5) (.const 2)]
 #guard whole.checkLedger matches .ok ()
 #guard (Circuit.algebra whole).checkLedger matches .ok ()
 #guard agrees whole [2, 5] [] [9]

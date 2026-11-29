@@ -104,6 +104,14 @@ theorem buildPass_soundLedger (level : OptLevel) (h : level ≠ .max) : Pass.Sou
   · exact Pass.SoundLedger.after_sound (f := buildPass .full) (buildPass_sound .full h) ledgerPasses_soundLedger
   · exact absurd rfl h
 
+/-- Every level's pass keeps whether the ZKIR asks for the communications
+    commitment. -/
+theorem buildPass_keepsComm : ∀ (level : OptLevel), Pass.KeepsComm (buildPass level)
+  | .none => Pass.KeepsComm.id
+  | .default => Circuit.optimize_keepsComm
+  | .full => Circuit.optimizeFull_keepsComm
+  | .max => Circuit.optimizeMax_keepsComm
+
 theorem shipped_allCircuits (c : Contract) (level : OptLevel) (ledgerOpt : Bool := false) :
     (c.optimize level ledgerOpt).allCircuits = c.allCircuits.map (buildPassWith level ledgerOpt) := by
   simp [Contract.allCircuits, Contract.optimize, Option.toList]
@@ -296,8 +304,8 @@ structure ShippedOK (sound : Prims → Prop) (circ s : Circuit) (src : Zkir.IrSo
       `groups_noninterference` on `circ`). -/
   noninterference : ∀ (p : Prims), sound p → ∀ (in₁ in₂ priv₁ priv₂ pub : List Fr) (o₁ o₂ : Outcome),
     src.run p in₁ priv₁ pub = some o₁ → src.run p in₂ priv₂ pub = some o₂ →
-    (∀ env₁ env₂, bindInputs (fun _ => 0) circ.inputs in₁ = some env₁ →
-      bindInputs (fun _ => 0) circ.inputs in₂ = some env₂ →
+    (∀ env₁ env₂, bindInputs p (fun _ => .native 0) circ.inputs in₁ = some env₁ →
+      bindInputs p (fun _ => .native 0) circ.inputs in₂ = some env₂ →
       IR.Agree p circ.body.toList { env := env₁, priv := priv₁, pub } { env := env₂, priv := priv₂, pub }) →
     o₁.activeInputs = o₂.activeInputs
   /-- The executor on the shipped circuit does what it does on the original. -/
@@ -423,8 +431,8 @@ theorem shipped_noninterference {p : Prims} {f : Pass} (hf : Pass.SoundFor p f) 
     (hd : circ.checkDisclosure = .ok ()) {src : Zkir.IrSource} (he : Emit.circuit (f circ) = .ok src)
     (in₁ in₂ priv₁ priv₂ pub : List Fr) (o₁ o₂ : Outcome)
     (h₁ : src.run p in₁ priv₁ pub = some o₁) (h₂ : src.run p in₂ priv₂ pub = some o₂)
-    (hagree : ∀ env₁ env₂, bindInputs (fun _ => 0) circ.inputs in₁ = some env₁ →
-      bindInputs (fun _ => 0) circ.inputs in₂ = some env₂ →
+    (hagree : ∀ env₁ env₂, bindInputs p (fun _ => .native 0) circ.inputs in₁ = some env₁ →
+      bindInputs p (fun _ => .native 0) circ.inputs in₂ = some env₂ →
       IR.Agree p circ.body.toList { env := env₁, priv := priv₁, pub } { env := env₂, priv := priv₂, pub }) :
     o₁.activeInputs = o₂.activeInputs := by
   have e₁ := hf.run circ in₁ priv₁ pub
@@ -444,13 +452,13 @@ theorem shipped_noninterference {p : Prims} {f : Pass} (hf : Pass.SoundFor p f) 
   simp only [Zkir.Outcome.activeInputs, hg]
 
 theorem shippedOK_of {f : Pass} {sound : Prims → Prop} (hf : ∀ p, sound p → Pass.SoundFor p f)
-    {circ : Circuit} {src : Zkir.IrSource}
+    (hk : Pass.KeepsComm f) {circ : Circuit} {src : Zkir.IrSource}
     (hd : circ.checkDisclosure = .ok ()) (hl : (f circ).checkLedger = .ok ())
     (he : Emit.circuit (f circ) = .ok src) : ShippedOK sound circ (f circ) src :=
   { shippedBase_of hd hl he with
     complete := fun p hp inputs priv pub => by
       rw [Emit.circuit_exact p _ src he]; exact (hf p hp).run circ inputs priv pub
-    sameAsNoOpt := fun p hp src₀ h₀ pre => shipped_preprocessFor (hf p hp) circ src src₀ he h₀ pre
+    sameAsNoOpt := fun p hp src₀ h₀ pre => shipped_preprocessFor (hf p hp) hk circ src src₀ he h₀ pre
     noninterference := fun p hp in₁ in₂ priv₁ priv₂ pub o₁ o₂ h₁ h₂ hagree =>
       shipped_noninterference (hf p hp) hd he in₁ in₂ priv₁ priv₂ pub o₁ o₂ h₁ h₂ hagree
     exec_same := fun p hp O inputs w l => (hf p hp).exec O circ inputs w l }
@@ -525,7 +533,7 @@ theorem build_correct {c : Contract} {level : OptLevel} {ledgerOpt : Bool} {ship
   simp only at hs; subst hs
   refine ⟨src, hx, ?_⟩
   cases ledgerOpt
-  · exact shippedOK_of (buildPass_soundFor level) (hd circ hcirc)
+  · exact shippedOK_of (buildPass_soundFor level) (buildPass_keepsComm level) (hd circ hcirc)
       (hl _ (List.mem_map_of_mem hcirc)) (he _ hx)
   · exact shippedLedgerOK_of (buildPass_soundLedgerFor level) (hd circ hcirc)
       (hl _ (List.mem_map_of_mem hcirc)) (he _ hx)

@@ -364,7 +364,7 @@ variable {ω σ : Type} (p : Prims)
     private transcript. -/
 structure Patch (ω : Type) where
   W : List Var
-  f : Var → Fr
+  f : Var → Zkir.Value
   pv : ω
   d : List Fr
 
@@ -374,7 +374,7 @@ def Patch.apply (P : Patch ω) (s : Exec.State ω σ) : Exec.State ω σ :=
   { s with env := P.env s.env, private_ := P.pv, priv := s.priv ++ P.d }
 
 theorem patch_cons_eq (env' env₂ : Env) (v : Var) (x : Fr) (rest : List (Var × Option Range))
-    (hv : v ∉ rest.map Prod.fst → env' v = x) :
+    (hv : v ∉ rest.map Prod.fst → env' v = .native x) :
     (fun u => if u ∈ rest.map Prod.fst then env' u else (env₂.set v x) u) =
       (fun u => if u ∈ (v :: rest.map Prod.fst) then env' u else env₂ u) := by
   funext u
@@ -393,7 +393,7 @@ theorem assign_patch : ∀ {env env' : Env} {outs : List (Var × Option Range)} 
       cases xs with
       | nil => simp [Exec.assign] at h
       | cons x xs =>
-        have hv : v ∉ rest.map Prod.fst → ∀ {e : Env}, Exec.assign (e.set v x) rest xs = some env' → env' v = x :=
+        have hv : v ∉ rest.map Prod.fst → ∀ {e : Env}, Exec.assign (e.set v x) rest xs = some env' → env' v = .native x :=
           fun hn e ha => by rw [assign_frame ha v hn]; simp [Env.set]
         cases r with
         | none =>
@@ -403,7 +403,7 @@ theorem assign_patch : ∀ {env env' : Env} {outs : List (Var × Option Range)} 
           simp only [Exec.assign] at h ⊢
           split at h
           · rename_i hr
-            rw [if_pos hr, assign_patch h (env₂.set v x), List.map_cons,
+            rw [ite_eq_left hr, assign_patch h (env₂.set v x), List.map_cons,
               ← patch_cons_eq env' env₂ v x rest (fun hn => hv hn h)]
           · simp at h
 
@@ -419,26 +419,29 @@ theorem assign_none_any : ∀ {env : Env} {outs : List (Var × Option Range)} {x
         | some r =>
           simp only [Exec.assign] at h ⊢
           split at h
-          · rw [if_pos ‹_›]; exact assign_none_any h _
-          · rw [if_neg ‹_›]
+          · rw [ite_eq_left ‹_›]; exact assign_none_any h _
+          · rw [ite_eq_right ‹_›]
 
-theorem patch_nil_apply (t : Exec.State ω σ) (f : Var → Fr) :
+theorem patch_nil_apply (t : Exec.State ω σ) (f : Var → Zkir.Value) :
     ({ W := [], f := f, pv := t.private_, d := [] } : Patch ω).apply t = t := by
   cases t; simp only [Patch.apply, List.append_nil]; congr 1
 
 /-- A statement that is not a ledger statement, and if a witness then an
     isolated one (`Isolated`: it neither sees nor changes the ledger), is a
     patch, the same for every state that agrees on what it reads and on the
-    private state. -/
+    private state. A statement over typed values is ruled out by `hc` (nothing
+    commutes with one). -/
 theorem step_patch (O : Exec.Oracles ω σ) (st : Stmt) (hst : st.isLedger = false)
-    (hiso : ∀ g n a o sh, st = .witness g n a o sh → Isolated O.witness n) (s : Exec.State ω σ) :
+    (hiso : ∀ g n a o sh, st = .witness g n a o sh → Isolated O.witness n) {b : Bool} {l : Stmt}
+    (hc : lcommutes b l st = true) (s : Exec.State ω σ) :
     ∃ o : Option (Patch ω), (∀ P ∈ o, ∀ v ∈ P.W, v ∈ st.mBinds) ∧
       ∀ t : Exec.State ω σ, (∀ v ∈ st.mUses, t.env v = s.env v) → t.private_ = s.private_ →
         Exec.step p O t st = o.map (·.apply t) := by
   cases st with
   | ledger => simp [Stmt.isLedger] at hst
+  | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped => simp [lcommutes] at hc
   | bind v hint e =>
-    refine ⟨(e.eval p s.env).map fun x => ⟨[v], fun _ => x, s.private_, []⟩, ?_, ?_⟩
+    refine ⟨(e.eval p s.env).map fun x => ⟨[v], fun _ => Zkir.Value.native x, s.private_, []⟩, ?_, ?_⟩
     · intro P hP u hu
       cases he : e.eval p s.env <;> simp [he] at hP; subst hP; simpa [Stmt.mBinds] using hu
     · intro t ht hpr
@@ -450,9 +453,9 @@ theorem step_patch (O : Exec.Oracles ω σ) (st : Stmt) (hst : st.isLedger = fal
         simp only [Option.bind_eq_bind, Option.bind_some, Option.map_some, Patch.apply, Patch.env, ← hpr]
         simp only [List.append_nil, List.mem_singleton, Option.pure_def, Option.some.injEq]
         congr 1
-        funext u; simp [Env.set, Patch.env]
+        funext u; simp [Env.set, Env.setVal, Patch.env]
   | assert c msg =>
-    refine ⟨((c.eval p s.env).bind asBool).bind fun b => if b then some ⟨[], fun _ => 0, s.private_, []⟩ else none,
+    refine ⟨((c.eval p s.env).bind asBool).bind fun b => if b then some ⟨[], fun _ => Zkir.Value.native 0, s.private_, []⟩ else none,
       ?_, ?_⟩
     · intro P hP u hu
       simp only [Option.mem_def, Option.bind_eq_some_iff] at hP
@@ -468,7 +471,7 @@ theorem step_patch (O : Exec.Oracles ω σ) (st : Stmt) (hst : st.isLedger = fal
         | some b =>
           rw [← hpr]; cases b <;> simp [hb, patch_nil_apply]
   | constrain e r =>
-    refine ⟨(e.eval p s.env).bind fun x => if r.holds x then some ⟨[], fun _ => 0, s.private_, []⟩ else none,
+    refine ⟨(e.eval p s.env).bind fun x => if r.holds x then some ⟨[], fun _ => Zkir.Value.native 0, s.private_, []⟩ else none,
       ?_, ?_⟩
     · intro P hP u hu
       simp only [Option.mem_def, Option.bind_eq_some_iff] at hP
@@ -487,8 +490,8 @@ theorem step_patch (O : Exec.Oracles ω σ) (st : Stmt) (hst : st.isLedger = fal
       if outs.isEmpty then
         if gv = 1 then
           (Expr.evalList p s.env args).bind fun argVals => (gi argVals s.private_).bind fun r =>
-            if r.1.isEmpty then some ⟨[], fun _ => 0, r.2, []⟩ else none
-        else some ⟨[], fun _ => 0, s.private_, []⟩
+            if r.1.isEmpty then some ⟨[], fun _ => Zkir.Value.native 0, r.2, []⟩ else none
+        else some ⟨[], fun _ => Zkir.Value.native 0, s.private_, []⟩
       else (asBool gv).bind fun b =>
         if b then
           (Expr.evalList p s.env args).bind fun argVals => (gi argVals s.private_).bind fun r =>
@@ -584,8 +587,8 @@ theorem step_patch_keep (O : Exec.Oracles ω σ) (g : Expr) (name : String) (arg
       if outs.isEmpty then
         if gv = 1 then
           (Expr.evalList p s.env args).bind fun argVals => (O.witness name argVals s.private_ s.ledger).bind fun r =>
-            if r.1.isEmpty then some ⟨[], fun _ => 0, r.2.1, []⟩ else none
-        else some ⟨[], fun _ => 0, s.private_, []⟩
+            if r.1.isEmpty then some ⟨[], fun _ => Zkir.Value.native 0, r.2.1, []⟩ else none
+        else some ⟨[], fun _ => Zkir.Value.native 0, s.private_, []⟩
       else (asBool gv).bind fun b =>
         if b then
           (Expr.evalList p s.env args).bind fun argVals => (O.witness name argVals s.private_ s.ledger).bind fun r =>
@@ -679,7 +682,7 @@ theorem assign_patchenv (P : Patch ω) : ∀ (e : Env) (rs : List Var) (xs : Lis
       simp only [List.map_cons, Exec.assign]
       have : (P.env e).set r x = P.env (e.set r x) := by
         funext u
-        simp only [Env.set, Patch.env]
+        simp only [Env.set, Env.setVal, Patch.env]
         by_cases hu : u ∈ P.W
         · have : u ≠ r := fun hur => h r (by simp) (hur ▸ hu)
           simp [hu, this]
@@ -774,9 +777,10 @@ theorem step_commute (O : Exec.Oracles ω σ) (x : Stmt) (hx : x.isLedger = fals
     (s : Exec.State ω σ) :
     (Exec.step p O s x).bind (fun r => Exec.step p O r (.ledger g rs ops)) =
       (Exec.step p O s (.ledger g rs ops)).bind (fun r => Exec.step p O r x) := by
+  have hc0 := hc
   simp only [lcommutes, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, Bool.or_eq_false_iff] at hc
   obtain ⟨⟨-, hc1⟩, hc2⟩ := hc
-  obtain ⟨o, hW, ho⟩ := step_patch p O x hx hiso s
+  obtain ⟨o, hW, ho⟩ := step_patch p O x hx hiso hc0 s
   rw [ho s (fun _ _ => rfl) rfl]
   -- after the ledger statement, `x` sees what it saw before
   have hafter : ∀ r, Exec.step p O s (.ledger g rs ops) = some r → Exec.step p O r x = o.map (·.apply r) := by
@@ -905,7 +909,15 @@ theorem step_wf (hW : WitnessesOK w) {s r : Exec.State ω LedgerState} {st : Stm
   | witness g name args outs sh =>
     exact step_witness_rel p (oracles H w) (fun l l' => l.WF → l'.WF) (fun _ h => h)
       (hW.wf name) h hwf
-  | _ => rw [step_ledger_same p _ h (by simp) (by intros; simp_all)]; exact hwf
+  | ledgerTyped g rs ops =>
+    rcases step_ledgerTyped_cases p _ h with ⟨_, rfl⟩ | ⟨gv, _, h⟩
+    · exact hwf
+    · rcases h with ⟨_, hl, _⟩ | ⟨_, req, xs, _, ho, _⟩
+      · rw [hl]; exact hwf
+      · exact ledgerOracle_wf ho
+  | witnessTyped g name args outs sh =>
+    exact step_asks_rel p (oracles H w) (fun l l' => l.WF → l'.WF) (fun _ h => h) (hW.wf name) rfl h hwf
+  | _ => rw [step_ledger_same p _ h (by simp) (by intros; simp_all) (by simp) (by intros; simp_all)]; exact hwf
 
 /-- Every isolated witness of a `WitnessesOK` oracle is `Isolated`; the gap of a merge has only those. -/
 theorem gap_iso (hW : WitnessesOK w) {g : Expr} {rs : List Var} {ops : List (Op Expr)} {x : Stmt}
@@ -970,7 +982,7 @@ end Go
 theorem Circuit.ledgerMerge_soundLedger : Pass.SoundLedger Circuit.ledgerMerge := by
   refine ⟨fun {ω} H p w hW c inputs pr σ hσ => ?_⟩
   simp only [Exec.run, Circuit.ledgerMerge, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env =>
     simp only [Option.bind_some]

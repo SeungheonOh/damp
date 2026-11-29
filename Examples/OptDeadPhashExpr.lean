@@ -18,7 +18,7 @@ private def c : Circuit where
     .bind 4 "out" (.add (.var 2) (.const 1))
   ]
   result := .tuple []
-  outputs := [.var 4]
+  outputs := [(.var 4, .native)]
 
 #guard match c.deadPhashExpr.body.toList with
   | [.constrain (.var 0) (.bits 254),

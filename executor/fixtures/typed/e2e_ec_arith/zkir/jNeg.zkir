@@ -1,0 +1,20 @@
+{
+  "version": { "major": 3, "minor": 1 },
+  "do_communications_commitment": true,
+  "inputs": [
+    { "name": "%a.0", "type": "Point<Jubjub>" }
+  ],
+  "outputs": [
+    "Point<Jubjub>"
+  ],
+  "instructions": [
+    { "op": "into_coordinates", "outputs": ["%x.1", "%y.2"], "point": "%a.0" },
+    { "op": "neg", "output": "%neg.3", "a": "%x.1" },
+    { "op": "from_coordinates", "output": "%r.4", "inputs": ["%neg.3", "%y.2"] },
+    { "op": "encode", "outputs": ["%pt.5", "%pt.6"], "input": "%r.4" },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x10", "0x01", "0x01", "0x01", "0x00"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x11", "0x01", "0x02", "-0x02", "-0x02", "%pt.5", "%pt.6"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x91"] },
+    { "op": "output", "vals": ["%r.4"] }
+  ]
+}

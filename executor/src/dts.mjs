@@ -31,7 +31,7 @@ function collectStructs(spec) {
   for (const c of circuits) {
     c.args.forEach((a) => visit(a.shape));
     visit(c.result);
-    for (const s of c.body) if (s.kind === 'witness') visit(s.shape);
+    for (const s of c.body) if (s.kind === 'witness' || s.kind === 'witnessTyped') visit(s.shape);
   }
   for (const f of spec.ledger) {
     for (const k of ['shape', 'key', 'value', 'elem']) if (f.type[k]) visit(f.type[k]);
@@ -39,8 +39,22 @@ function collectStructs(spec) {
   return { byName, names };
 }
 
+/**
+ * The JS type of a typed (ZKIR) leaf, as compactc writes it for the Compact
+ * type with the same JS form: points are the runtime's point types, scalars,
+ * base field elements and Byte bigints, Bool a boolean, Bytes<N> a Uint8Array.
+ */
+function zkirTypeOf(type) {
+  if (type === 'Bool') return 'boolean';
+  if (/^Bytes<\d+>$/.test(type)) return 'Uint8Array';
+  const m = /^Point<(\w+)>$/.exec(type);
+  if (m) return `rt.${m[1]}Point`;
+  return 'bigint';
+}
+
 function typeOf(shape, names) {
   switch (shape.kind) {
+    case 'zkir': return zkirTypeOf(shape.type);
     case 'field': case 'uint': return 'bigint';
     case 'bool': return 'boolean';
     case 'bytes': return 'Uint8Array';
@@ -58,6 +72,7 @@ const describe = (shape) => {
     case 'bytes': return ` /* ${shape.length} bytes */`;
     case 'enum': return ` /* variant 0..${shape.max} */`;
     case 'vector': return ` /* length ${shape.length} */`;
+    case 'zkir': return /^Bytes<\d+>$/.test(shape.type) ? ` /* ${shape.type.slice(6, -1)} bytes */` : '';
     default: return '';
   }
 };
@@ -72,7 +87,7 @@ function witnessesOf(spec) {
   for (const c of circuits) {
     for (const s of c.body) {
       // Built-ins and cross-contract calls (`call:I.c`) are answered by the executor.
-      if (s.kind === 'witness' && !seen.has(s.name) && !BUILTIN_WITNESSES.has(s.name) && !s.name.startsWith('call:')) {
+      if ((s.kind === 'witness' || s.kind === 'witnessTyped') && !seen.has(s.name) && !BUILTIN_WITNESSES.has(s.name) && !s.name.startsWith('call:')) {
         seen.set(s.name, s);
       }
     }
@@ -95,7 +110,9 @@ export function generateDts(spec) {
   out.push('/** Private inputs the caller supplies. Each returns the next private state and the value. */');
   out.push('export type Witnesses<PS> = {');
   for (const w of witnessesOf(spec)) {
-    const args = w.args.map((_, i) => `, arg${i}: bigint`).join('');
+    // A typed witness gets its arguments encoded, as field elements (`encodeArgList`): their number
+    // depends on the arguments' types, which contract.json does not record.
+    const args = w.kind === 'witnessTyped' ? ', ...args: bigint[]' : w.args.map((_, i) => `, arg${i}: bigint`).join('');
     out.push(`  ${ident(w.name)}(context: rt.WitnessContext<unknown, PS>${args}): [PS, ${typeOf(w.shape, names)}];`);
   }
   out.push('};', '');

@@ -44,7 +44,7 @@ theorem mkAdd_vars (a b : Expr) : ∀ w ∈ (mkAdd a b).vars, w ∈ a.vars ∨ w
   unfold mkAdd at hw
   split at hw <;> simp_all [Expr.vars, canon]
 
-theorem mkMul_vars (a b : Expr) : ∀ w ∈ (mkMul a b).vars, w ∈ a.vars ∨ w ∈ b.vars := by
+theorem mkMul_vars {nn : List Var} (a b : Expr) : ∀ w ∈ (mkMul nn a b).vars, w ∈ a.vars ∨ w ∈ b.vars := by
   intro w hw
   unfold mkMul at hw
   split at hw <;> (try split at hw) <;> simp_all [Expr.vars, canon]
@@ -59,13 +59,13 @@ theorem mkLt_vars (bits : Nat) (a b : Expr) : ∀ w ∈ (mkLt bits a b).vars, w 
   unfold mkLt at hw
   split at hw <;> (try split at hw) <;> simp_all [Expr.vars, canon]
 
-theorem mkEq_vars (a b : Expr) : ∀ w ∈ (mkEq a b).vars, w ∈ a.vars ∨ w ∈ b.vars := by
+theorem mkEq_vars {nn : List Var} (a b : Expr) : ∀ w ∈ (mkEq nn a b).vars, w ∈ a.vars ∨ w ∈ b.vars := by
   intro w hw
   unfold mkEq at hw
   split at hw <;> (try split at hw) <;> simp_all [Expr.vars, canon]
 
-theorem mkSelectDistinct_vars (c a b : Expr) :
-    ∀ w ∈ (mkSelectDistinct c a b).vars, w ∈ c.vars ∨ w ∈ a.vars ∨ w ∈ b.vars := by
+theorem mkSelectDistinct_vars {nn : List Var} (c a b : Expr) :
+    ∀ w ∈ (mkSelectDistinct nn c a b).vars, w ∈ c.vars ∨ w ∈ a.vars ∨ w ∈ b.vars := by
   intro w hw
   unfold mkSelectDistinct at hw
   split at hw
@@ -85,8 +85,8 @@ theorem mkSelectDistinct_vars (c a b : Expr) :
     · exact Or.inr (Or.inl h)
     · exact Or.inr (Or.inr h)
 
-theorem mkSelect_vars (c a b : Expr) :
-    ∀ w ∈ (mkSelect c a b).vars, w ∈ c.vars ∨ w ∈ a.vars ∨ w ∈ b.vars := by
+theorem mkSelect_vars {nn : List Var} (c a b : Expr) :
+    ∀ w ∈ (mkSelect nn c a b).vars, w ∈ c.vars ∨ w ∈ a.vars ∨ w ∈ b.vars := by
   intro w hw
   unfold mkSelect at hw
   split at hw
@@ -95,7 +95,7 @@ theorem mkSelect_vars (c a b : Expr) :
 
 mutual
 /-- Simplifying an expression introduces no variable. -/
-theorem Expr.simp_vars : ∀ e : Expr, ∀ w ∈ e.simp.vars, w ∈ e.vars
+theorem Expr.simp_vars {nn : List Var} : ∀ e : Expr, ∀ w ∈ (e.simp nn).vars, w ∈ e.vars
   | .add a b => by
       intro w hw
       simp only [Expr.simp] at hw
@@ -156,7 +156,9 @@ theorem Expr.simp_vars : ∀ e : Expr, ∀ w ∈ e.simp.vars, w ∈ e.vars
       intro w hw
       simp only [Expr.simp, Expr.vars] at hw ⊢
       exact Expr.simp_vars e w hw
-theorem Expr.simpList_vars : ∀ xs : List Expr, ∀ w ∈ Expr.varsList (Expr.simpList xs), w ∈ Expr.varsList xs
+  | .zop _ _ => fun w hw => hw
+theorem Expr.simpList_vars {nn : List Var} :
+    ∀ xs : List Expr, ∀ w ∈ Expr.varsList (Expr.simpList nn xs), w ∈ Expr.varsList xs
   | [] => fun w hw => hw
   | x :: xs => by
       intro w hw
@@ -168,12 +170,13 @@ end
 
 mutual
 /-- The boolean rewrites introduce no variable. -/
-theorem Expr.boolSimp_vars (bools : List Var) : ∀ e : Expr, ∀ w ∈ (e.boolSimp bools).vars, w ∈ e.vars
+theorem Expr.boolSimp_vars (bools : List Var) {nn : List Var} :
+    ∀ e : Expr, ∀ w ∈ (e.boolSimp bools nn).vars, w ∈ e.vars
   | .select c a b => by
       intro w hw
-      have hc := Expr.boolSimp_vars bools c w
-      have ha := Expr.boolSimp_vars bools a w
-      have hb := Expr.boolSimp_vars bools b w
+      have hc := Expr.boolSimp_vars bools (nn := nn) c w
+      have ha := Expr.boolSimp_vars bools (nn := nn) a w
+      have hb := Expr.boolSimp_vars bools (nn := nn) b w
       simp only [Expr.boolSimp] at hw
       simp only [Expr.vars, List.mem_append]
       split at hw
@@ -205,9 +208,9 @@ theorem Expr.boolSimp_vars (bools : List Var) : ∀ e : Expr, ∀ w ∈ (e.boolS
       intro w hw
       simp only [Expr.boolSimp, Expr.vars] at hw ⊢
       exact Expr.boolSimpList_vars bools xs w hw
-  | .var _ | .const _ | .invalid _ => fun w hw => hw
-theorem Expr.boolSimpList_vars (bools : List Var) :
-    ∀ xs : List Expr, ∀ w ∈ Expr.varsList (Expr.boolSimpList bools xs), w ∈ Expr.varsList xs
+  | .var _ | .const _ | .invalid _ | .zop _ _ => fun w hw => hw
+theorem Expr.boolSimpList_vars (bools : List Var) {nn : List Var} :
+    ∀ xs : List Expr, ∀ w ∈ Expr.varsList (Expr.boolSimpList bools nn xs), w ∈ Expr.varsList xs
   | [] => fun w hw => hw
   | x :: xs => by
       intro w hw
@@ -256,7 +259,7 @@ theorem Expr.subst_vars (σ : List (Var × Expr)) :
       · rcases Expr.subst_vars σ b w h with h | h
         · exact Or.inl (Or.inr h)
         · exact Or.inr h
-  | .hash xs | .phash _ _ xs => by
+  | .hash xs | .phash _ _ xs | .zop _ xs => by
       intro w hw
       simp only [Expr.subst, Expr.vars] at hw ⊢
       exact Expr.substList_vars σ xs w hw
@@ -338,21 +341,27 @@ theorem varsList_flatMap (ops : List (Op Expr)) :
   | nil => rfl
   | cons op ops ih => simp only [List.flatMap_cons, varsList_append, ih]
 
-/-- `ledgerProblem`, spelled out. -/
-theorem ledgerProblem_none_iff (reads : List Var) (ops : List (Op Expr)) :
-    ledgerProblem reads ops = none ↔
-      allResults ops = reads.map Expr.var ∧ reads.Nodup ∧
-        ∀ w ∈ Expr.varsList (ops.flatMap fun op => op.blank.encode Expr.const), w ∉ reads := by
-  unfold ledgerProblem
+/-- The checks `ledgerProblem` and `ledgerTypedProblem` share, spelled out: the
+    `popeq` results are exactly `rs`, the bound variables `bs` are distinct, and
+    no other operand mentions one of them. -/
+theorem problemCore_none_iff (rs bs : List Var) (ops : List (Op Expr)) (a b : String)
+    (c : Var → String) :
+    (if !(allResults ops == rs.map Expr.var) then some a
+     else if !decide bs.Nodup then some b
+     else match (ops.flatMap fun op => Expr.varsList (op.blank.encode Expr.const)).find? bs.contains with
+       | some v => some (c v)
+       | none => none) = none ↔
+      allResults ops = rs.map Expr.var ∧ bs.Nodup ∧
+        ∀ w ∈ Expr.varsList (ops.flatMap fun op => op.blank.encode Expr.const), w ∉ bs := by
   rw [← varsList_flatMap]
-  by_cases h1 : allResults ops = reads.map Expr.var
-  · by_cases h2 : reads.Nodup
+  by_cases h1 : allResults ops = rs.map Expr.var
+  · by_cases h2 : bs.Nodup
     · simp only [h1, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ite_false, h2,
         decide_true, true_and]
       constructor
       · intro h w hw hr
         have : ((ops.flatMap fun op => Expr.varsList (op.blank.encode Expr.const)).find?
-            reads.contains).isSome := by
+            bs.contains).isSome := by
           rw [List.find?_isSome]; exact ⟨w, hw, by simp [hr]⟩
         split at h
         · cases h
@@ -365,8 +374,43 @@ theorem ledgerProblem_none_iff (reads : List Var) (ops : List (Op Expr)) :
           exact absurd (by simpa using hc) (h v hm)
         · rfl
     · simp [h1, h2]
-  · have : (allResults ops == reads.map Expr.var) = false := by simpa using h1
+  · have : (allResults ops == rs.map Expr.var) = false := by simpa using h1
     simp [this, h1]
+
+/-- `ledgerProblem`, spelled out. -/
+theorem ledgerProblem_none_iff (reads : List Var) (ops : List (Op Expr)) :
+    ledgerProblem reads ops = none ↔
+      allResults ops = reads.map Expr.var ∧ reads.Nodup ∧
+        ∀ w ∈ Expr.varsList (ops.flatMap fun op => op.blank.encode Expr.const), w ∉ reads := by
+  unfold ledgerProblem
+  exact problemCore_none_iff reads reads ops _ _ _
+
+/-- `ledgerTypedProblem`, spelled out. -/
+theorem ledgerTypedProblem_none_iff (reads : List (Var × Zkir.IrType × List Var)) (ops : List (Op Expr)) :
+    ledgerTypedProblem reads ops = none ↔
+      (reads.all fun (_, ty, evs) => evs.length == ty.encodedWidth) = true ∧
+      allResults ops = (ledgerTypedEncVars reads).map Expr.var ∧ (ledgerTypedBoundVars reads).Nodup ∧
+        ∀ w ∈ Expr.varsList (ops.flatMap fun op => op.blank.encode Expr.const),
+          w ∉ ledgerTypedBoundVars reads := by
+  unfold ledgerTypedProblem
+  by_cases h0 : (reads.all fun (_, ty, evs) => evs.length == ty.encodedWidth) = true
+  · dsimp only
+    simp only [h0, Bool.not_true, Bool.false_eq_true, ite_false, true_and]
+    exact problemCore_none_iff _ _ ops _ _ _
+  · simp [h0]
+
+/-- Every encoded read variable of a typed ledger read list is bound by it. -/
+theorem ledgerTypedEncVars_bound (reads : List (Var × Zkir.IrType × List Var)) :
+    ∀ v ∈ ledgerTypedEncVars reads, v ∈ ledgerTypedBoundVars reads := by
+  intro v hv
+  simp only [ledgerTypedEncVars, ledgerTypedBoundVars, List.mem_flatMap] at hv ⊢
+  obtain ⟨⟨u, ty, evs⟩, hm, hv⟩ := hv
+  refine ⟨(u, ty, evs), hm, ?_⟩
+  split
+  · rename_i hc
+    have h2 : (evs == [u]) = true := (Bool.and_eq_true _ _ ▸ hc).2
+    rw [beq_iff_eq.mp h2] at hv; exact hv
+  · exact List.mem_cons_of_mem _ hv
 
 /-! ## The statement step -/
 
@@ -404,40 +448,29 @@ theorem ledger_rw_wellFormed (f : Facts) (reads : List Var) (ops : List (Op Expr
     · exact h3 w h
     · exact forget_known_vars hc q hq w hw
 
+/-- The typed ledger statement `simplify` emits is well formed when the original is. -/
+theorem ledgerTyped_rw_wellFormed (f : Facts) (reads : List (Var × Zkir.IrType × List Var))
+    (ops : List (Op Expr)) (hc : f.clash (ledgerTypedBoundVars reads) = false)
+    (h : ledgerTypedProblem reads ops = none) :
+    ledgerTypedProblem reads (ops.map (·.map (f.forget (ledgerTypedBoundVars reads)).rw)) = none := by
+  rw [ledgerTypedProblem_none_iff] at h ⊢
+  obtain ⟨h0, h1, h2, h3⟩ := h
+  refine ⟨h0, ?_, h2, ?_⟩
+  · rw [allResults_map, h1, List.map_map]
+    apply List.map_congr_left
+    intro v hv
+    exact forget_rw_var f (ledgerTypedEncVars_bound reads v hv)
+  · rw [blankOperands_map]
+    intro w hw
+    rcases varsList_map_rw _ _ w hw with h | ⟨q, hq, hw⟩
+    · exact h3 w h
+    · exact forget_known_vars hc q hq w hw
+
 theorem Stmt.optimize_ledgerProblem {f f' : Facts} {s : Stmt} {out : List Stmt}
     (h : s.optimize f = some (out, f')) (hs : s.ledgerProblem = none) :
     ∀ t ∈ out, t.ledgerProblem = none := by
   intro t ht
   cases s with
-  | bind v hint e =>
-      simp only [Stmt.optimize] at h
-      split at h
-      · simp at h; obtain ⟨rfl, _⟩ := h; cases ht
-      · simp at h; obtain ⟨rfl, _⟩ := h; cases ht
-      · split at h
-        · cases h
-        · simp at h; obtain ⟨rfl, _⟩ := h
-          simp at ht; subst ht; rfl
-  | assert c msg =>
-      simp only [Stmt.optimize] at h
-      split at h
-      · simp at h; obtain ⟨rfl, _⟩ := h; cases ht
-      · simp at h; obtain ⟨rfl, _⟩ := h
-        simp at ht; subst ht; rfl
-  | constrain e r =>
-      simp only [Stmt.optimize] at h
-      split at h
-      · simp at h; obtain ⟨rfl, _⟩ := h; cases ht
-      · simp at h; obtain ⟨rfl, _⟩ := h
-        simp at ht; subst ht; rfl
-  | witness g name args outs shape =>
-      simp only [Stmt.optimize] at h
-      split at h
-      · simp at h; obtain ⟨rfl, _⟩ := h; cases ht
-      · split at h
-        · cases h
-        · simp at h; obtain ⟨rfl, _⟩ := h
-          simp at ht; subst ht; rfl
   | ledger g reads ops =>
       simp only [Stmt.optimize] at h
       split at h
@@ -451,6 +484,24 @@ theorem Stmt.optimize_ledgerProblem {f f' : Facts} {s : Stmt} {out : List Stmt}
             simp at ht; subst ht
             simp only [Stmt.ledgerProblem] at hs ⊢
             exact ledger_rw_wellFormed f reads ops (by simpa using hc) hs
+  | ledgerTyped g reads ops =>
+      simp only [Stmt.optimize] at h
+      split at h
+      · cases h
+      · rename_i hc
+        simp at h; obtain ⟨rfl, _⟩ := h
+        simp at ht; subst ht
+        simp only [Stmt.ledgerProblem] at hs ⊢
+        exact ledgerTyped_rw_wellFormed f reads ops (by simp_all) hs
+  | _ =>
+      simp only [Stmt.optimize] at h
+      repeat' split at h
+      all_goals first
+        | cases h
+        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, _⟩ := h)
+      all_goals
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+        try (subst ht; rfl)
 
 theorem Stmt.optimizeAll_ledgerProblem : ∀ {f f' : Facts} {stmts out : List Stmt},
     Stmt.optimizeAll f stmts = some (out, f') → (∀ s ∈ stmts, s.ledgerProblem = none) →
@@ -647,21 +698,21 @@ theorem Circuit.guardSelect_checkLedger : Pass.KeepsLedger Circuit.guardSelect :
   simp only [Circuit.checkLedger, Circuit.guardSelect, GuardSelect.mergeGuardedEq,
     GuardSelect.guardSimp, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact GuardSelect.mergeGo_ledgerProblem _ [] [] _ (GuardSelect.simpStmts_ledgerProblem [] [] [] _ h)
+  exact GuardSelect.mergeGo_ledgerProblem _ [] _ _ (GuardSelect.simpStmts_ledgerProblem [] _ [] _ h)
 
 /-- `Circuit.simpGuardedEq` keeps ledger statements well formed (`Pass.KeepsLedger`). -/
 theorem Circuit.simpGuardedEq_checkLedger : Pass.KeepsLedger Circuit.simpGuardedEq := fun c h => by
   simp only [Circuit.checkLedger, Circuit.simpGuardedEq, GuardSelect.simpGuardedEq,
     List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact GuardSelect.simpGuardedGo_ledgerProblem false _ [] [] _ h
+  exact GuardSelect.simpGuardedGo_ledgerProblem false _ [] _ _ h
 
 /-- `Circuit.simpGuardedEqNoHash` keeps ledger statements well formed (`Pass.KeepsLedger`). -/
 theorem Circuit.simpGuardedEqNoHash_checkLedger : Pass.KeepsLedger Circuit.simpGuardedEqNoHash := fun c h => by
   simp only [Circuit.checkLedger, Circuit.simpGuardedEqNoHash, GuardSelect.simpGuardedEq,
     List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact GuardSelect.simpGuardedGo_ledgerProblem true _ [] [] _ h
+  exact GuardSelect.simpGuardedGo_ledgerProblem true _ [] _ _ h
 
 /-- `Circuit.shareDivmodFwdOpt` keeps a circuit's ledger statements well formed. -/
 theorem Circuit.shareDivmodFwdOpt_checkLedger : Pass.KeepsLedger Circuit.shareDivmodFwdOpt :=

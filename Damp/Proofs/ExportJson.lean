@@ -44,6 +44,7 @@ def IR.Expr.erase : Expr → Expr
   | .divmod q n a => .divmod q n a.erase
   | .hash xs => .hash (Expr.eraseList xs)
   | .phash h al xs => .phash h al (Expr.eraseList xs)
+  | .zop o args => .zop o (Expr.eraseList args)
 def IR.Expr.eraseList : List Expr → List Expr
   | [] => []
   | e :: es => e.erase :: Expr.eraseList es
@@ -81,12 +82,19 @@ def IR.Stmt.erase : Stmt → Stmt
   | .constrain e r => .constrain e.erase r
   | .witness g name args outs sh => .witness g.erase name (args.map Expr.erase) outs sh
   | .ledger g reads ops => .ledger g.erase reads (ops.map Impact.Op.erase)
+  | .bindVal v h e => .bindVal v h e.erase
+  | .constrainEq a b => .constrainEq a.erase b.erase
+  | .unpack o i outs => .unpack o i.erase outs
+  | .witnessTyped g name args outs sh => .witnessTyped g.erase name (args.map Expr.erase) outs sh
+  | .ledgerTyped g reads ops => .ledgerTyped g.erase reads (ops.map Impact.Op.erase)
 
 /-- What `contract.json` carries of a circuit: inputs without names or
     ranges, no `disclose` wrappers, no errors. -/
 def IR.Circuit.exported (c : Circuit) : Circuit :=
-  { name := c.name, args := c.args, inputs := c.inputs.map fun i => { name := "", var := i.var, range := none },
-    body := c.body.map Stmt.erase, result := c.result, outputs := c.outputs.map Expr.erase }
+  { name := c.name, args := c.args,
+    inputs := c.inputs.map fun i => { name := "", var := i.var, range := none, ty := i.ty },
+    body := c.body.map Stmt.erase, result := c.result, outputs := c.outputs.map fun (e, t) => (e.erase, t),
+    commCommitment := c.commCommitment }
 
 /-- What `contract.json` carries of a contract. -/
 def Contract.exported (c : Contract) : Contract :=
@@ -131,13 +139,90 @@ theorem toNat?_toString (n : Nat) : (toString n).toNat? = some n := by
 
 theorem toInt?_toString (i : Int) : (toString i).toInt? = some i := Int.toInt?_repr i
 
+/-! ### ZKIR type names -/
+
+/-- What `Zkir.IrType.toJson` prints, as a string. -/
+def tyStr : Zkir.IrType → String
+  | .wire w => w.zkirName
+  | .bytes n => s!"Bytes<{n}>"
+
+theorem irType_eq (t : Zkir.IrType) : Export.irType t = .str (tyStr t) := by cases t <;> rfl
+
+theorem parseWireType_zkirName (w : Zkir.WireTy) : Zkir.parseWireType w.zkirName = some w := by
+  cases w with
+  | native => rfl
+  | bool => rfl
+  | byte => rfl
+  | jubjubScalar => rfl
+  | point c => cases c with
+    | jubjub => rfl
+    | foreign fc => cases fc <;> rfl
+  | foreignField fc k => cases fc <;> cases k <;> rfl
+
+theorem parseBytesType_bytes (n : Nat) : Zkir.parseBytesType (tyStr (.bytes n)) = some n := by
+  have hstr : (tyStr (.bytes n)).toList =
+      ['B', 'y', 't', 'e', 's', '<'] ++ (Nat.toDigits 10 n ++ ['>']) := by
+    change ("Bytes<" ++ toString n ++ ">").toList = _
+    have h1 : ("Bytes<" : String).toList = ['B', 'y', 't', 'e', 's', '<'] := by decide
+    have h2 : (">" : String).toList = ['>'] := by decide
+    simp [String.toList_append, h1, h2, Nat.toString_eq_repr, Nat.toList_repr]
+  have htake : (['B', 'y', 't', 'e', 's', '<'] ++ (Nat.toDigits 10 n ++ ['>'])).take 6 =
+      ['B', 'y', 't', 'e', 's', '<'] := by simp
+  have hdrop : (['B', 'y', 't', 'e', 's', '<'] ++ (Nat.toDigits 10 n ++ ['>'])).drop 6 =
+      Nat.toDigits 10 n ++ ['>'] := by simp
+  have hne : (Nat.toDigits 10 n ++ ['>']).isEmpty = false := by simp
+  have hlast : (['B', 'y', 't', 'e', 's', '<'] ++ (Nat.toDigits 10 n ++ ['>'])).getLast? = some '>' := by
+    rw [List.getLast?_append]
+    simp
+  have hdl : (Nat.toDigits 10 n ++ ['>']).dropLast = Nat.toDigits 10 n := by simp
+  have htonat : (String.ofList (Nat.toDigits 10 n)).toNat? = some n := by
+    rw [← Nat.repr_eq_ofList_toDigits]
+    exact Nat.toNat?_repr n
+  have hds : toString n = String.ofList (Nat.toDigits 10 n) := by
+    rw [← Nat.repr_eq_ofList_toDigits]; rfl
+  unfold Zkir.parseBytesType
+  dsimp only
+  rw [hstr, htake, hdrop, hne, hlast, hdl]
+  simp [htonat, hds]
+
+theorem parseWireType_eq_some {s : String} {w : Zkir.WireTy} (h : Zkir.parseWireType s = some w) :
+    s = w.zkirName := by
+  unfold Zkir.parseWireType at h
+  split at h <;> cases h <;> rfl
+
+theorem parseWireType_bytes_none (n : Nat) : Zkir.parseWireType (tyStr (.bytes n)) = none := by
+  have h1 : (tyStr (.bytes n)).toList.take 6 = ['B', 'y', 't', 'e', 's', '<'] := by
+    change ("Bytes<" ++ toString n ++ ">").toList.take 6 = _
+    have hb : ("Bytes<" : String).toList = ['B', 'y', 't', 'e', 's', '<'] := by decide
+    simp [String.toList_append, hb]
+  cases hw : Zkir.parseWireType (tyStr (.bytes n)) with
+  | none => rfl
+  | some w =>
+      have h2 := parseWireType_eq_some hw
+      rw [h2] at h1
+      cases w with
+      | native => exact absurd h1 (by decide)
+      | bool => exact absurd h1 (by decide)
+      | byte => exact absurd h1 (by decide)
+      | jubjubScalar => exact absurd h1 (by decide)
+      | point c => cases c with
+        | jubjub => exact absurd h1 (by decide)
+        | foreign fc => cases fc <;> exact absurd h1 (by decide)
+      | foreignField fc k => cases fc <;> cases k <;> exact absurd h1 (by decide)
+
+theorem parseType_tyStr (t : Zkir.IrType) : Zkir.parseType (tyStr t) = .ok t := by
+  cases t with
+  | wire w => simp [Zkir.parseType, tyStr, parseWireType_zkirName, pure, Except.pure]
+  | bytes n => simp [Zkir.parseType, parseWireType_bytes_none, parseBytesType_bytes, pure, Except.pure]
+
 /-- The rewrites that read back one level of a printed value. -/
 macro "rt_simp" : tactic =>
   `(tactic| simp (disch := simp) only [Export.tag_eq, Export.int_eq, Export.nat_eq, Export.Read.kind,
       Export.Read.str, Export.Read.num, Export.Read.bool, Export.Read.natStr, Export.Read.intStr, Export.Read.arr,
       Export.Read.asStr, Export.Read.asNum, field_mkObj, List.lookup, Zkir.Text.reorder_str, Zkir.Text.reorder_num,
       Zkir.Text.reorder_bool, Zkir.Text.reorder_null, reorder_arr_list, List.toList_toArray, ok_bind, pure_ok,
-      ok_map, getNat?_nat, toNat?_toString, toInt?_toString, beq_self_eq_true, String.reduceBEq,
+      ok_map, getNat?_nat, toNat?_toString, toInt?_toString, irType_eq, Export.Read.irType, parseType_tyStr,
+      beq_self_eq_true, String.reduceBEq,
       String.reduceEq, ↓reduceIte, List.map_map])
 
 theorem exprs_eq : ∀ xs : List Expr, Export.exprs xs = xs.map Export.expr
@@ -170,6 +255,21 @@ theorem atoms_rt (al : List Zkir.AlignAtom) :
   rw [List.mapM_map]
   have := mapM_ok (Export.Read.atom ∘ (reorder ∘ Export.atom)) id al (fun a _ => atom_rt a)
   simpa using this
+
+theorem asInt_rt (i : Int) : Export.Read.asInt (reorder (.str (toString i))) = .ok i := by
+  simp only [Export.Read.asInt]; rt_simp
+
+set_option maxHeartbeats 4000000 in
+theorem zop_rt (o : ZOp) : Export.Read.zop (reorder (Export.zop o)) = .ok o := by
+  cases o
+  case loadConstant t enc =>
+    simp only [Export.zop, Export.Read.zop]; rt_simp
+    rw [List.mapM_map, mapM_ok (Export.Read.asInt ∘ (reorder ∘ Export.int)) id enc (fun i _ => asInt_rt i),
+      List.map_id]; rfl
+  case byteHash k al =>
+    cases k <;> simp only [Export.zop, Export.Read.zop, Export.Read.atoms, Export.byteHash] <;> rt_simp <;>
+      simp only [Export.Read.byteHash] <;> rt_simp <;> rw [atoms_rt] <;> rfl
+  all_goals (simp only [Export.zop, Export.Read.zop]; rt_simp)
 
 theorem expr_rt : ∀ (e : Expr) (n : Nat), depth (reorder (Export.expr e)) < n →
     Export.Read.expr n (reorder (Export.expr e)) = .ok e.erase
@@ -226,8 +326,24 @@ theorem expr_rt : ∀ (e : Expr) (n : Nat), depth (reorder (Export.expr e)) < n 
         rw [List.mapM_map]
         exact mapM_ok _ _ xs (fun x hx => expr_rt x n (hd _ (List.mem_map_of_mem hx)))
       simp only [Export.Read.expr, Expr.erase, eraseList_eq, Export.Read.atoms]; rt_simp; rw [atoms_rt, hl]; rfl
+  | .zop o xs, n + 1, h => by
+      simp only [Export.expr, Export.tag_eq, exprs_eq] at h ⊢
+      have hd := depth_arr_field _ (by simp) "args" _ rfl h
+      have hl : (xs.map (reorder ∘ Export.expr)).mapM (Export.Read.expr n) = .ok (xs.map Expr.erase) := by
+        rw [List.mapM_map]
+        exact mapM_ok _ _ xs (fun x hx => expr_rt x n (hd _ (List.mem_map_of_mem hx)))
+      simp only [Export.Read.expr, Expr.erase, eraseList_eq]; rt_simp; rw [zop_rt, hl]; rfl
 termination_by e => e
 decreasing_by all_goals first | (simp_wf; done) | (simp_wf; omega) | (simp_wf; have := List.sizeOf_lt_of_mem ‹_ ∈ xs›; omega)
+
+/-- No expression is written with an `expr` field, which is how a typed output
+    is told apart from a native one. -/
+theorem expr_no_expr : ∀ e : Expr, ∃ m, Export.Read.field (reorder (Export.expr e)) "expr" = .error m
+  | .disclose e => by simp only [Export.expr]; exact expr_no_expr e
+  | .var _ | .const _ | .invalid _ | .add _ _ | .mul _ _ | .neg _ | .lt _ _ _ | .eq _ _ | .select _ _ _
+  | .divmod _ _ _ | .hash _ | .phash _ _ _ | .zop _ _ => by
+      simp (disch := simp) only [Export.expr, Export.tag_eq, field_mkObj, List.lookup, String.reduceBEq,
+        ]; exact ⟨_, rfl⟩
 
 theorem ty_rt (t : Ty) : Export.Read.ty (reorder (Export.ty t)) = .ok t := by
   cases t <;> simp only [Export.ty, Export.Read.ty] <;> rt_simp
@@ -366,6 +482,21 @@ theorem op_rt (o : Impact.Op Expr) (n : Nat) (h : depth (reorder (Export.op o)) 
 theorem reorder_mkObj_ne_null (l : List (String × Json)) : reorder (Json.mkObj l) ≠ .null := by
   rw [Json.mkObj, Zkir.Text.reorder_obj, Json.mkObj]; intro h; cases h
 
+theorem reorder_mkObj_ne_num (l : List (String × Json)) (k : JsonNumber) : reorder (Json.mkObj l) ≠ .num k := by
+  rw [Json.mkObj, Zkir.Text.reorder_obj, Json.mkObj]; intro h; cases h
+
+theorem optRange_rt (r : Option Range) : Export.Read.optRange (reorder (Export.optRange r)) = .ok r := by
+  cases r with
+  | none => rfl
+  | some r =>
+      have hn : reorder (Export.range r) ≠ .null := by
+        cases r <;> simp only [Export.range, Export.tag_eq] <;> exact reorder_mkObj_ne_null _
+      simp only [Export.optRange, Export.Read.optRange]
+      (try split) <;> first | exact absurd ‹_› hn | (rw [range_rt]; rfl)
+
+theorem unpackOp_rt (o : UnpackOp) : Export.Read.unpackOp (Export.unpackOp o) = .ok o := by
+  cases o <;> rfl
+
 theorem stmt_rt (st : Stmt) (n : Nat) (h : depth (reorder (Export.stmt st)) < n + 1) :
     Export.Read.stmt n (reorder (Export.stmt st)) = .ok st.erase := by
   cases st
@@ -388,13 +519,13 @@ theorem stmt_rt (st : Stmt) (n : Nat) (h : depth (reorder (Export.stmt st)) < n 
     have ha := exprs_rt args n (fun x hx => depth_arr_field _ (by simp) "args" _ rfl h _ (List.mem_map_of_mem hx))
     simp only [Export.Read.stmt, Export.Read.exprs, Stmt.erase]; rt_simp
     rw [hg, ha, hs]
-    simp only [ok_bind, pure_ok]
+    simp only [ok_bind]
     rw [mapM_rt Export.Read.witnessOut _ id outs ?_, List.map_id]
     · rfl
     · intro o _
       obtain ⟨v, r⟩ := o
       cases r with
-      | none => simp only [Function.comp, id, Export.Read.witnessOut]; rt_simp
+      | none => simp only [id, Export.Read.witnessOut]; rt_simp
       | some r =>
           have hr := range_rt r
           have hn : reorder (Export.range r) ≠ .null := by
@@ -412,6 +543,82 @@ theorem stmt_rt (st : Stmt) (n : Nat) (h : depth (reorder (Export.stmt st)) < n 
     rw [List.map_id] at hr
     simp only [Export.Read.stmt, Stmt.erase]; rt_simp
     rw [hg, hr, ho]; rfl
+  case bindVal v hint e =>
+    simp only [Export.stmt, Export.tag_eq] at h ⊢
+    have := expr_rt e n (field_lt _ (by simp) "expr" _ rfl h)
+    simp only [Export.Read.stmt, Stmt.erase]; rt_simp; rw [this]; rfl
+  case constrainEq a b =>
+    simp only [Export.stmt, Export.tag_eq] at h ⊢
+    have ha := expr_rt a n (field_lt _ (by simp) "a" _ rfl h)
+    have hb := expr_rt b n (field_lt _ (by simp) "b" _ rfl h)
+    simp only [Export.Read.stmt, Stmt.erase]; rt_simp; rw [ha, hb]; rfl
+  case unpack o input outs =>
+    simp only [Export.stmt, Export.tag_eq] at h ⊢
+    have hi := expr_rt input n (field_lt _ (by simp) "input" _ rfl h)
+    have hr := mapM_rt Export.Read.asNum (fun (v : Nat) => (v : Json)) id outs (fun v _ => rfl)
+    rw [List.map_id] at hr
+    simp only [Export.Read.stmt, Stmt.erase]; rt_simp
+    rw [unpackOp_rt, hi, hr]; rfl
+  case witnessTyped g name args outs sh =>
+    simp only [Export.stmt, Export.tag_eq] at h ⊢
+    have hg := expr_rt g n (field_lt _ (by simp) "guard" _ rfl h)
+    have hs := shape_rt sh n (field_lt _ (by simp) "shape" _ rfl h)
+    have ha := exprs_rt args n (fun x hx => depth_arr_field _ (by simp) "args" _ rfl h _ (List.mem_map_of_mem hx))
+    simp only [Export.Read.stmt, Export.Read.exprs, Stmt.erase]; rt_simp
+    rw [hg, ha, hs]
+    simp only [ok_bind]
+    rw [mapM_rt Export.Read.witnessTypedOut _ id outs ?_, List.map_id]
+    · rfl
+    · intro ⟨v, t, r⟩ _
+      simp only [id, Export.Read.witnessTypedOut]; rt_simp; rw [optRange_rt]; rfl
+  case ledgerTyped g reads ops =>
+    simp only [Export.stmt, Export.tag_eq] at h ⊢
+    have hg := expr_rt g n (field_lt _ (by simp) "guard" _ rfl h)
+    have ho := mapM_rt (Export.Read.op n) Export.op Impact.Op.erase ops
+      (fun o ho => op_rt o n (Nat.lt_succ_of_lt (depth_arr_field _ (by simp) "ops" _ rfl h _ (List.mem_map_of_mem ho))))
+    simp only [Export.Read.stmt, Stmt.erase]; rt_simp
+    rw [hg, ho]
+    rw [mapM_rt Export.Read.ledgerTypedRead _ id reads ?_, List.map_id]
+    · rfl
+    · intro ⟨v, t, enc⟩ _
+      have he := mapM_rt Export.Read.asNum (fun (v : Nat) => (v : Json)) id enc (fun v _ => rfl)
+      rw [List.map_id] at he
+      simp only [id, Export.Read.ledgerTypedRead]; rt_simp; rw [he]; rfl
+
+theorem input_rt (i : Input) :
+    Export.Read.input (reorder (Export.input i)) = .ok { name := "", var := i.var, range := none, ty := i.ty } := by
+  obtain ⟨name, var, range, ty⟩ := i
+  have hobj : ∀ t : Zkir.IrType,
+      Export.Read.input (reorder (Json.mkObj [("var", (var : Json)), ("type", Export.irType t)])) =
+        .ok { name := "", var := var, range := none, ty := t } := by
+    intro t
+    unfold Export.Read.input
+    split
+    · rename_i h; exact absurd h (reorder_mkObj_ne_num _ _)
+    · rt_simp
+  cases ty with
+  | wire w => cases w <;> first | rfl | exact hobj _
+  | bytes k => exact hobj _
+
+theorem output_rt (e : Expr) (t : Zkir.IrType) (n : Nat) (h : depth (reorder (Export.output (e, t))) < n) :
+    Export.Read.output n (reorder (Export.output (e, t))) = .ok (e.erase, t) := by
+  have hobj : ∀ t : Zkir.IrType,
+      depth (reorder (Json.mkObj [("expr", Export.expr e), ("type", Export.irType t)])) < n →
+      Export.Read.output n (reorder (Json.mkObj [("expr", Export.expr e), ("type", Export.irType t)])) =
+        .ok (e.erase, t) := by
+    intro t h
+    have he := expr_rt e n (Nat.lt_trans (depth_field _ (by simp) "expr" _ rfl) h)
+    unfold Export.Read.output
+    rt_simp; rw [he]; rfl
+  have hnat : depth (reorder (Export.expr e)) < n →
+      Export.Read.output n (reorder (Export.expr e)) = .ok (e.erase, .wire .native) := by
+    intro h
+    obtain ⟨m, hm⟩ := expr_no_expr e
+    unfold Export.Read.output
+    rw [hm]; simp only [expr_rt e n h, ok_bind, pure_ok]
+  cases t with
+  | wire w => cases w <;> first | exact hnat h | exact hobj _ h
+  | bytes k => exact hobj _ h
 
 theorem args_rt (args : List (String × Shape)) (n : Nat) (G : String × Shape → Json)
     (hG : ∀ a, G a = Json.mkObj [("name", Json.str a.1), ("shape", Export.shape a.2)])
@@ -427,27 +634,33 @@ theorem args_rt (args : List (String × Shape)) (n : Nat) (G : String × Shape �
 set_option maxHeartbeats 1000000 in
 theorem circuit_rt (c : Circuit) (n : Nat) (h : depth (reorder (Export.circuit c)) < n + 1) :
     Export.Read.circuit n (reorder (Export.circuit c)) = .ok c.exported := by
-  simp only [Export.circuit] at h ⊢
-  have hargs := args_rt c.args n _ (fun a => rfl) (depth_arr_field _ (by simp) "args" _ rfl h)
-  have hres := shape_rt c.result n (field_lt _ (by simp) "result" _ rfl h)
-  have hout := exprs_rt c.outputs n
-    (fun x hx => depth_arr_field _ (by simp) "outputs" _ rfl h _ (List.mem_map_of_mem hx))
-  have hin := mapM_rt Export.Read.input (fun (i : Input) => (i.var : Json))
-    (fun i => ({ name := "", var := i.var, range := none } : Input)) c.inputs (fun _ _ => rfl)
-  have hbd : depth (reorder (.arr (c.body.map Export.stmt))) < n := field_lt _ (by simp) "body" _ rfl h
-  rw [Zkir.Text.reorder_arr] at hbd
-  have hbody := mapM_rt (Export.Read.stmt n) Export.stmt Stmt.erase c.body.toList (fun st hs => stmt_rt st n (by
-    have := Zkir.Text.depth_lt_arr _ (reorder (Export.stmt st))
-      (by rw [Array.toList_map, Array.toList_map]; exact List.mem_map_of_mem (List.mem_map_of_mem hs))
-    omega))
-  simp only [Export.Read.circuit, Export.Read.exprs]; rt_simp
-  simp only [Zkir.Text.reorder_arr, Array.toList_map, List.map_map, Export.Read.arr, Export.Read.field] at *
-  rt_simp
-  rw [hargs, hin, hbody, hres, hout]
-  simp only [Circuit.exported, ok_bind, pure_ok, Except.ok.injEq]
-  congr 1
-  apply Array.ext'
-  simp
+  have hin := mapM_rt Export.Read.input Export.input
+    (fun (i : Input) => ({ name := "", var := i.var, range := none, ty := i.ty } : Input)) c.inputs
+    (fun i _ => input_rt i)
+  cases hc : c.commCommitment <;>
+    simp only [Export.circuit, hc, Bool.false_eq_true, ↓reduceIte, List.append_nil, List.cons_append,
+      List.nil_append] at h ⊢
+  all_goals
+    have hargs := args_rt c.args n _ (fun a => rfl) (depth_arr_field _ (by simp) "args" _ rfl h)
+    have hres := shape_rt c.result n (field_lt _ (by simp) "result" _ rfl h)
+    have hout := mapM_rt (Export.Read.output n) Export.output (fun (e, t) => (e.erase, t)) c.outputs
+      (fun ⟨e, t⟩ ho => output_rt e t n (depth_arr_field _ (by simp) "outputs" _ rfl h _ (List.mem_map_of_mem ho)))
+    have hbd : depth (reorder (.arr (c.body.map Export.stmt))) < n := field_lt _ (by simp) "body" _ rfl h
+    rw [Zkir.Text.reorder_arr] at hbd
+    have hbody := mapM_rt (Export.Read.stmt n) Export.stmt Stmt.erase c.body.toList (fun st hs => stmt_rt st n (by
+      have := Zkir.Text.depth_lt_arr _ (reorder (Export.stmt st))
+        (by rw [Array.toList_map, Array.toList_map]; exact List.mem_map_of_mem (List.mem_map_of_mem hs))
+      omega))
+    simp only [Export.Read.circuit, Export.Read.commCommitment]; rt_simp
+    simp (disch := simp) only [Zkir.Text.getObjVal?_reorder_mkObj, List.lookup, String.reduceBEq,
+      Zkir.Text.reorder_bool]
+    simp only [Zkir.Text.reorder_arr, Array.toList_map, List.map_map] at *
+    rt_simp
+    rw [hargs, hin, hbody, hres, hout]
+    simp only [Circuit.exported, ok_bind, hc, Except.ok.injEq]
+    congr 1
+    apply Array.ext'
+    simp
 
 theorem ledgerKind_rt : ∀ (k : LedgerKind) (n : Nat), depth (reorder (Export.ledgerKind k)) < n →
     Export.Read.ledgerKind n (reorder (Export.ledgerKind k)) = .ok k
@@ -539,7 +752,7 @@ theorem contract_rt (c : Contract) (n : Nat) (h : depth (reorder (Export.contrac
     have hc' := hc (depth_arr_field _ (by simp) "circuits" _ rfl h)
     simp only [Export.Read.contract, Export.Read.interfaces]; rt_simp
     simp (disch := simp) only [Zkir.Text.getObjVal?_reorder_mkObj, List.lookup, String.reduceBEq,
-      Bool.false_eq_true, ↓reduceIte, reorder_arr_list, List.toList_toArray, List.map_map]
+      reorder_arr_list, List.map_map]
     rw [hl', hc']
   · rfl
   · rw [hi (depth_arr_field _ (by simp) "interfaces" _ rfl h)]; rfl
@@ -579,12 +792,16 @@ theorem frag_mkObj_eq (l : List (String × Json)) (hd : (l.map Prod.fst).Nodup) 
 
 macro "frag_simp" : tactic =>
   `(tactic| simp (disch := simp) only [frag_mkObj_eq, Zkir.Text.frag_arr, Zkir.Text.frag_str, Zkir.Text.frag_bool,
-      Zkir.Text.frag_null, Zkir.Text.frag_nat, Export.tag_eq, Export.int_eq, Export.nat_eq, List.all_cons,
+      Zkir.Text.frag_null, Zkir.Text.frag_nat, ExportRT.irType_eq, Export.tag_eq, Export.int_eq, Export.nat_eq, List.all_cons,
       List.all_nil, List.all_map, List.toList_toArray, Bool.and_true, Bool.true_and, Function.comp,
       List.all_eq_true, Array.toList_map])
 
 theorem frag_atom (a : Zkir.AlignAtom) : frag (Export.atom a) = true := by
   cases a <;> simp only [Export.atom] <;> frag_simp
+
+theorem frag_zop (o : ZOp) : frag (Export.zop o) = true := by
+  cases o <;> simp only [Export.zop] <;> frag_simp
+  all_goals first | (intro a _; exact frag_atom a) | simp
 
 theorem frag_expr : ∀ e : Expr, frag (Export.expr e) = true
   | .disclose e => by simp only [Export.expr]; exact frag_expr e
@@ -600,6 +817,10 @@ theorem frag_expr : ∀ e : Expr, frag (Export.expr e) = true
       simp only [Export.expr, ExportRT.exprs_eq]; frag_simp
       simp only [Bool.and_eq_true, List.all_eq_true, Function.comp]
       exact ⟨fun a _ => frag_atom a, fun x _ => frag_expr x⟩
+  | .zop o xs => by
+      simp only [Export.expr, ExportRT.exprs_eq]; frag_simp
+      simp only [Bool.and_eq_true, List.all_eq_true, Function.comp]
+      exact ⟨frag_zop o, fun x _ => frag_expr x⟩
 termination_by e => e
 decreasing_by all_goals first | (simp_wf; done) | (simp_wf; omega) |
   (simp_wf; have := List.sizeOf_lt_of_mem ‹_ ∈ xs›; omega)
@@ -656,17 +877,43 @@ theorem frag_stmt (st : Stmt) : frag (Export.stmt st) = true := by
       refine ⟨frag_expr g, fun x _ => frag_expr x, frag_shape sh, ?_⟩
       intro ⟨v, r⟩ _
       cases r <;> frag_simp <;> simp [frag_range]
+  | witnessTyped g name args outs sh =>
+      simp only [Export.stmt]; frag_simp
+      simp only [Bool.and_eq_true, List.all_eq_true, Function.comp]
+      refine ⟨frag_expr g, fun x _ => frag_expr x, frag_shape sh, ?_⟩
+      intro ⟨v, t, r⟩ _
+      cases r <;> simp only [Export.optRange] <;> frag_simp <;> simp [frag_range]
+  | ledgerTyped g reads ops =>
+      simp only [Export.stmt]; frag_simp
+      simp only [Bool.and_eq_true, List.all_eq_true, Function.comp]
+      refine ⟨frag_expr g, ?_, fun o _ => frag_op o⟩
+      intro ⟨v, t, enc⟩ _
+      frag_simp; simp
   | _ => simp only [Export.stmt]; frag_simp; frag_close <;> simp [frag_op]
+
+theorem frag_input (i : Input) : frag (Export.input i) = true := by
+  obtain ⟨name, var, range, ty⟩ := i
+  cases ty with
+  | wire w => cases w <;> simp only [Export.input] <;> frag_simp
+  | bytes k => simp only [Export.input]; frag_simp
+
+theorem frag_output (o : Expr × Zkir.IrType) : frag (Export.output o) = true := by
+  obtain ⟨e, t⟩ := o
+  cases t with
+  | wire w => cases w <;> simp only [Export.output] <;> (try frag_simp) <;> exact frag_expr e
+  | bytes k => simp only [Export.output]; frag_simp; exact frag_expr e
 
 theorem frag_arg (a : String × Shape) :
     frag (Json.mkObj [("name", Json.str a.1), ("shape", Export.shape a.2)]) = true := by
   frag_simp; exact frag_shape a.2
 
 theorem frag_circuit (c : Circuit) : frag (Export.circuit c) = true := by
-  simp only [Export.circuit]; frag_simp
-  simp only [Bool.and_eq_true, List.all_eq_true, Function.comp]
-  refine ⟨fun a _ => frag_arg a, frag_shape _, fun _ _ => Zkir.Text.frag_nat _, fun st _ => frag_stmt st,
-    fun x _ => frag_expr x⟩
+  cases hc : c.commCommitment <;>
+    simp only [Export.circuit, hc, Bool.false_eq_true, ↓reduceIte, List.append_nil, List.cons_append,
+      List.nil_append] <;> frag_simp <;>
+    (try simp only [Bool.and_eq_true, List.all_eq_true, Function.comp]) <;>
+    exact ⟨fun a _ => frag_arg a, frag_shape _, fun i _ => frag_input i, fun st _ => frag_stmt st,
+      fun o _ => frag_output o⟩
 
 theorem frag_ledgerKind : ∀ k : LedgerKind, frag (Export.ledgerKind k) = true
   | .mapOf a b => by simp only [Export.ledgerKind]; frag_simp; simp [frag_shape, frag_ledgerKind b]

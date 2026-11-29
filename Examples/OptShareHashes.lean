@@ -27,7 +27,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 def observe (p : Zkir.Prims) (c : Circuit) (inputs : List Fr) : Option (List Nat) :=
   (c.run p inputs [] []).map fun o => o.outputs.map (·.val)
@@ -39,7 +39,7 @@ private partial def hashes : Expr → Nat
   | .add a b | .mul a b | .eq a b | .lt _ a b => hashes a + hashes b
   | .neg a | .disclose a | .divmod _ _ a => hashes a
   | _ => 0
-private def outHashes (c : Circuit) : Nat := (c.outputs.map hashes).foldl (· + ·) 0
+private def outHashes (c : Circuit) : Nat := (c.outputs.map (hashes ·.1)).foldl (· + ·) 0
 
 private def b32 : List Zkir.AlignAtom := [.bytes 32]
 private def two : List Zkir.AlignAtom := [.bytes 32, .bytes 32]

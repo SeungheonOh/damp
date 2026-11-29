@@ -9,7 +9,7 @@ private def keyExpr (i : Nat) : Aligned Expr :=
   { align := [.bytes 1], vals := [.const i] }
 
 private def mkC (name : String) (stmts : List Stmt) (outs : List Expr) : Circuit :=
-  { name, args := [], inputs := [], body := stmts.toArray, result := .tuple [], outputs := outs }
+  { name, args := [], inputs := [], body := stmts.toArray, result := .tuple [], outputs := outs.map (·, .native) }
 
 /-- Two consecutive simple cell reads collapse into one read plus a copy bind. -/
 private def dupCellCircuit : Circuit :=

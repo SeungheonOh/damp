@@ -211,7 +211,7 @@ theorem query_wf {H : Hooks} {rops : List ROp} {q q' : LedgerState} {reads : Lis
         | none => rw [hd] at h; simp at h
         | some eff =>
           rw [hd] at h
-          simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq] at h
+          simp only [Option.bind_some] at h
           obtain ⟨_, rfl⟩ := h
           exact decodeEffects_idem hd
       · simp at h

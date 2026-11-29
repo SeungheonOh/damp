@@ -192,7 +192,7 @@ theorem phash_pair_is {align : List Zkir.AlignAtom} {es : List Expr} {xs hs : Li
     · rename_i lo hi heq
       simp only [Option.some.injEq] at hh
       subst hh
-      simp [Expr.evalList, hf, Expr.eval, hx, hd, heq]
+      simp [Expr.evalList, hf, Expr.eval_phash, hx, hd, heq]
     · simp at hh
 
 /-- `persistentHash x` means `phashFs` of what `x` means. -/
@@ -317,7 +317,7 @@ theorem derivedNonce_is {nonce : Bytes 32} {nonceFs : List Fr} (domain : String)
     show Expr.evalList p env [.const 0, .divmod false 248 (.hash ([Expr.const _] ++
       ([(nonce.limbs.getD 1 (.const 0))] ++ [])))] = _
     rw [h]
-    simp [Expr.evalList, Expr.eval, hy, derivedNonceFs, fieldConst]
+    simp [Expr.evalList, Expr.eval_const, Expr.eval_divmod, Expr.eval_hash, hy, derivedNonceFs, fieldConst]
 
 end Damp
 

@@ -20,7 +20,7 @@ def chain (depth : Nat) : Circuit where
     let prev : Expr := .var (k + 1)
     Stmt.bind (k + 2) "d" (.hash [.select (.var 0) prev (.const 7), .select (.var 0) (.const 7) prev])).toArray
   result := .prim .field
-  outputs := [.var (depth + 1)]
+  outputs := [(.var (depth + 1), .native)]
 
 /-- The largest cost of a bound expression. -/
 def maxCost (c : Circuit) : Nat :=

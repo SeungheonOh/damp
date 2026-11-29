@@ -118,15 +118,31 @@ theorem emitted_ledgerRead (α : Type) [Value α] (mk : List Expr → List (Op E
     rfl
   simp [emitted, e, readVars]
 
-/-- Evaluating plain variables never fails. -/
+/-- Evaluating plain variables that hold native values never fails. -/
 theorem mapM_eval_vars (p : Zkir.Prims) (env : Env) : ∀ vs : List Var,
-    (vs.map Expr.var).mapM (Expr.eval p env) = some (vs.map env)
-  | [] => rfl
-  | v :: vs => by simp [List.mapM_cons, Expr.eval, mapM_eval_vars p env vs]
+    (∀ v ∈ vs, ∃ x, env v = .native x) → ∃ xs, (vs.map Expr.var).mapM (Expr.eval p env) = some xs
+  | [], _ => ⟨[], rfl⟩
+  | v :: vs, h => by
+      obtain ⟨x, hx⟩ := h v (by simp)
+      obtain ⟨xs, hxs⟩ := mapM_eval_vars p env vs fun w hw => h w (by simp [hw])
+      exact ⟨x :: xs, by simp [List.mapM_cons, hx, hxs]⟩
 
-theorem mapM_eval_readVars (α : Type) [Value α] (p : Zkir.Prims) (env : Env) :
-    (readVars α).mapM (Expr.eval p env) = some ((List.range (Value.width α)).map env) :=
-  mapM_eval_vars p env _
+/-- The variables a reading operation reads into (`readVars α`) hold native
+    values. The executor evaluates every operand of a request, what the
+    `popeq`s read included, before it blanks those, so a reading operation's
+    request exists only in such an environment. -/
+def ReadsNative (α : Type) [Value α] (env : Env) : Prop :=
+  ∀ v, v < Value.width α → ∃ x, env v = .native x
+
+/-- Where every variable outside `typed` is native, so are the read variables
+    if none is in `typed`. -/
+theorem ReadsNative.of_nativesExcept {α : Type} [Value α] {env : Env} {typed : List Var}
+    (h : Env.NativesExcept env typed) (hr : ∀ v, v < Value.width α → v ∉ typed) : ReadsNative α env :=
+  fun v hv => h v (hr v hv)
+
+theorem mapM_eval_readVars {α : Type} [Value α] (p : Zkir.Prims) {env : Env} (hn : ReadsNative α env) :
+    ∃ xs, (readVars α).mapM (Expr.eval p env) = some xs :=
+  mapM_eval_vars p env _ fun v hv => hn v (List.mem_range.1 hv)
 
 /-! ## Running the VM model in proofs
 

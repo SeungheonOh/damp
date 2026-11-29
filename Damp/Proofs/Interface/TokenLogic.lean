@@ -63,7 +63,7 @@ theorem XRuns.askWitness0 {α : Type} [Value α] (hw0 : Value.width α = 0) (nam
     cases O.witness name argVals st.private_ st.ledger with
     | none => rfl
     | some r => obtain ⟨vals, w', l'⟩ := r; rfl
-  refine ⟨by rw [h2]; exact Nat.le_refl _, h3, _, h4, ?_, ?_⟩
+  refine ⟨by rw [h2]; exact Nat.le_refl _, h3, _, h4, fun hnat => ⟨?_, ?_⟩⟩
   · rw [hstep]
     cases hw : O.witness name argVals st.private_ st.ledger with
     | none => simp
@@ -84,7 +84,7 @@ theorem XRuns.askWitness0 {α : Type} [Value α] (hw0 : Value.width α = 0) (nam
       | nil =>
         simp only [Option.bind_some, List.isEmpty_nil, ↓reduceIte, Option.some.injEq] at h'
         subst h'
-        exact ⟨Agree.refl _ _, Stable.const rfl⟩
+        exact ⟨Agree.refl _ _, hnat, Stable.const rfl⟩
 
 /-- A witness call with nothing to read, under a guard that is off: nothing is
     asked and nothing changes. -/
@@ -97,10 +97,10 @@ theorem XRuns.askWitness0_off {α : Type} [Value α] (hw0 : Value.width α = 0) 
     simp only [Exec.step, guard_eval hg, List.isEmpty_nil, ↓reduceIte, Option.bind_eq_bind, Option.bind_some,
       show Fr.ofBool false = 0 from rfl, Fr.zero_ne_one, ite_false]
     rfl
-  refine ⟨by rw [h2]; exact Nat.le_refl _, h3, _, h4, by rw [hstep]; simp, fun st' h' => ?_⟩
+  refine ⟨by rw [h2]; exact Nat.le_refl _, h3, _, h4, fun hnat => ⟨by rw [hstep]; simp, fun st' h' => ?_⟩⟩
   rw [hstep, Option.some.injEq] at h'
   subst h'
-  exact ⟨Agree.refl _ _, Stable.const ⟨rfl, rfl⟩⟩
+  exact ⟨Agree.refl _ _, hnat, Stable.const ⟨rfl, rfl⟩⟩
 
 /-- Both cases in one: under a guard meaning `gb`, the oracle is asked exactly
     when `gb`. -/
@@ -198,7 +198,7 @@ theorem XRuns.ledgerOpG {ops : List (Impact.Op Expr)} {s : Build} {st : Exec.Sta
 theorem XRuns.ledgerReadG {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk : List Expr → List (Impact.Op Expr)}
     (hmk : ReadOps mk) {s : Build} {st : Exec.State ω σ} {gb : Bool} {res : Option (List Fr × σ)}
     (hw : 0 < Value.width α) (hg : GuardIs p s st.runState gb)
-    (hreq : ∀ e, Agree s.next st.env e →
+    (hreq : ∀ e, Agree s.next st.env e → Ledger.ReadsNative α e →
       ∃ req, Exec.request p e (mk (Ledger.readVars α)) = some req ∧ O.ledger req st.ledger = res) :
     XRuns p O (Damp.ledgerRead α mk) s st (gb = true → ∃ ys l, res = some (ys, l) ∧ ys.length = Value.width α)
       (fun r e w l => w = st.private_ ∧
@@ -207,7 +207,7 @@ theorem XRuns.ledgerReadG {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk 
   cases gb with
   | true => exact (XRuns.ledgerRead hrt hmk hw hg hreq).conseq (by simp) fun _ _ _ _ h => ⟨h.1, by simpa using h.2⟩
   | false =>
-    exact (XRuns.ledgerRead_off hrt hmk hw hg (fun e he => (hreq e he).imp fun _ h => h.1)).conseq (by simp)
+    exact (XRuns.ledgerRead_off hrt hmk hw hg (fun e he hn => (hreq e he hn).imp fun _ h => h.1)).conseq (by simp)
       fun _ _ _ _ h => ⟨h.1, by simpa using h.2⟩
 
 /-- **`if% c then op`, `op` a ledger operation that reads nothing**, under a
@@ -397,8 +397,9 @@ theorem askWitness_shaped (name : String) (α : Type) [Value α] (args : List Ex
 theorem XRuns.addResult {α : Type} {m : CircuitM α} {s : Build} {st : Exec.State ω σ} {ok : Prop}
     {Q : α → Env → ω → σ → Prop} (h : XRuns p O m s st ok Q) {P : α → Prop} (hP : P (m.run s).1) :
     XRuns p O m s st ok (fun a e w l => Q a e w l ∧ P a) := by
-  obtain ⟨hn, hg, T, hT, hs, hst⟩ := h
-  exact ⟨hn, hg, T, hT, hs, fun st' h' => (hst st' h').imp_right fun hQ => hQ.imp fun e hq => ⟨hq, hP⟩⟩
+  obtain ⟨hn, hg, T, hT, hx⟩ := h
+  exact ⟨hn, hg, T, hT, fun hnat => (hx hnat).imp_right fun hst st' h' =>
+    (hst st' h').imp_right fun h => h.imp_right fun hQ => hQ.imp fun e hq => ⟨hq, hP⟩⟩
 
 /-- A guard meaning `gb` keeps meaning it in a later state. -/
 theorem GuardIs.later {g : Bool} {s s₁ : Build} {st st₁ : Exec.State ω σ}

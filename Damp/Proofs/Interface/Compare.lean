@@ -132,7 +132,7 @@ theorem cmpNe_nat_means (ha : Uint.Means p env a x) (hn : n ≤ Uint.maxBound) :
 theorem cmpLt_uint_nat_past_cap (a : Uint m) (hn : ¬ n ≤ Uint.maxBound) :
     (cmpLt a n).expr.eval p env = none := by
   show (Expr.lt _ a.expr (Uint.lit n).expr).eval p env = none
-  simp only [Expr.eval, Uint.lit_too_large hn]
+  simp only [IR.Expr.eval_lt, Uint.lit_too_large hn]
   cases a.expr.eval p env <;> rfl
 
 end Cmp
@@ -171,7 +171,7 @@ theorem Boolean.or_true_left (ha : Boolean.Is p env a Bool.true) (hb : Boolean.I
     excludes. -/
 theorem Boolean.not_fails {a : Boolean} {x : Fr} (ha : a.expr.eval p env = some x) (hx : x ≠ 0) (hx1 : x ≠ 1) :
     a.not.expr.eval p env = none := by
-  simp [Boolean.not, Expr.eval, ha, asBool, hx, hx1]
+  simp [Boolean.not, ha, asBool, hx, hx1]
 
 end Bool
 

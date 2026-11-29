@@ -26,13 +26,14 @@ variable (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState)
     as 32 bytes (two limbs); the ledger is unchanged. -/
 theorem Kernel.self_spec (cfs : List SV) (w : AV) (ys : List Fr)
     (hctx : σ.context = .array cfs) (hc : cfs[0]? = some (.cell w)) (hwf : σ.WF)
-    (hys : fieldsOf [.bytes 32] w.atoms = some ys) :
+    (hys : fieldsOf [.bytes 32] w.atoms = some ys) (hrn : ReadsNative ContractAddress env) :
     ∃ req, (emitted Kernel.self).bind (Exec.request p env) = some req ∧ ledgerOracle H req σ = some (ys, σ) := by
   have he : Kernel.self = ledgerRead ContractAddress (fun es =>
       [.dup 2, .idx true false [fieldKey 0], .popeq true [.bytes 32] es]) := rfl
   rw [he, emitted_ledgerRead]
   refine ⟨[.dup 2, .idx true false [⟨[.bytes 1], [Fr.ofInt 0]⟩], .popeq true [.bytes 32] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs]
   · have hk : AV.ofFields [.bytes 1] [Fr.ofInt 0] = some ⟨[.bytes 1], [0]⟩ :=
       ofAligned_byteKey (i := 0) (by decide)
     rw [LedgerState.WF] at hwf
@@ -47,7 +48,7 @@ theorem Kernel.self_spec (cfs : List SV) (w : AV) (ys : List Fr)
     `blockTimeLt`. -/
 theorem blockTimeLt_spec (t : Uint64) (tv : Fr) (cfs : List SV) (a : List Zkir.AlignAtom) (τ : Nat)
     (hctx : σ.context = .array cfs) (hc : cfs[2]? = some (.cell ⟨a, [τ]⟩)) (hτ : τ < 2 ^ 64) (hwf : σ.WF)
-    (ht : Expr.eval p env t.expr = some tv) :
+    (ht : Expr.eval p env t.expr = some tv) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (blockTimeLt t)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = if tv.val < 2 ^ 64 then some ([Fr.ofBool (decide (τ < tv.val))], σ) else none := by
   have he : blockTimeLt t = ledgerRead Boolean (fun es =>
@@ -55,7 +56,8 @@ theorem blockTimeLt_spec (t : Uint64) (tv : Fr) (cfs : List SV) (a : List Zkir.A
   rw [he, emitted_ledgerRead]
   refine ⟨[.dup 2, .idx true false [⟨[.bytes 1], [Fr.ofInt 2]⟩], .push false ⟨[.bytes 8], [tv]⟩, .lt,
     .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, ht]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, ht]
   · have hk : AV.ofFields [.bytes 1] [Fr.ofInt 2] = some ⟨[.bytes 1], [2]⟩ :=
       ofAligned_byteKey (i := 2) (by decide)
     rw [LedgerState.WF] at hwf
@@ -77,7 +79,7 @@ theorem blockTimeLt_spec (t : Uint64) (tv : Fr) (cfs : List SV) (a : List Zkir.A
 /-- `blockTimeGt t`: whether `t` is below the block time `τ`. -/
 theorem blockTimeGt_spec (t : Uint64) (tv : Fr) (cfs : List SV) (a : List Zkir.AlignAtom) (τ : Nat)
     (hctx : σ.context = .array cfs) (hc : cfs[2]? = some (.cell ⟨a, [τ]⟩)) (hτ : τ < 2 ^ 64) (hwf : σ.WF)
-    (ht : Expr.eval p env t.expr = some tv) :
+    (ht : Expr.eval p env t.expr = some tv) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (blockTimeGt t)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = if tv.val < 2 ^ 64 then some ([Fr.ofBool (decide (tv.val < τ))], σ) else none := by
   have he : blockTimeGt t = ledgerRead Boolean (fun es =>
@@ -85,7 +87,8 @@ theorem blockTimeGt_spec (t : Uint64) (tv : Fr) (cfs : List SV) (a : List Zkir.A
   rw [he, emitted_ledgerRead]
   refine ⟨[.push false ⟨[.bytes 8], [tv]⟩, .dup 3, .idx true false [⟨[.bytes 1], [Fr.ofInt 2]⟩], .lt,
     .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, ht]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, ht]
   · have hk : AV.ofFields [.bytes 1] [Fr.ofInt 2] = some ⟨[.bytes 1], [2]⟩ :=
       ofAligned_byteKey (i := 2) (by decide)
     rw [LedgerState.WF] at hwf

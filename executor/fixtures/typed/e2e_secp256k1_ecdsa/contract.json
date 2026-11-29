@@ -1,0 +1,451 @@
+{
+ "name": "e2e_secp256k1_ecdsa",
+ "format": "damp-contract/5",
+ "constructor": null,
+ "ledger": [
+  {
+   "name": "pk",
+   "index": 0,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "zkir",
+     "type": "Point<Secp256k1>"
+    }
+   }
+  },
+  {
+   "name": "ok",
+   "index": 1,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "bool"
+    }
+   }
+  },
+  {
+   "name": "addr",
+   "index": 2,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "bytes",
+     "length": 20
+    }
+   }
+  }
+ ],
+ "circuits": [
+  {
+   "name": "setKey",
+   "proof": true,
+   "args": [
+    {
+     "name": "key",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256k1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256k1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 1
+         },
+         {
+          "kind": "var",
+          "var": 2
+         },
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "tuple",
+    "elems": []
+   },
+   "outputs": []
+  },
+  {
+   "name": "ethAddress",
+   "proof": true,
+   "args": [
+    {
+     "name": "key",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256k1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256k1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 1,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "testEq"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "zop",
+        "op": {
+         "kind": "ecMulGen"
+        },
+        "args": [
+         {
+          "kind": "zop",
+          "op": {
+           "kind": "fromBytes",
+           "type": "Scalar<Secp256k1>"
+          },
+          "args": [
+           {
+            "kind": "zop",
+            "op": {
+             "kind": "toBytes"
+            },
+            "args": [
+             {
+              "kind": "const",
+              "value": "0"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "kind": "assert",
+     "cond": {
+      "kind": "zop",
+      "op": {
+       "kind": "not"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     },
+     "msg": "the identity has no address"
+    },
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      2,
+      3
+     ]
+    },
+    {
+     "kind": "bindVal",
+     "var": 4,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "concat"
+      },
+      "args": [
+       {
+        "kind": "zop",
+        "op": {
+         "kind": "reverse"
+        },
+        "args": [
+         {
+          "kind": "zop",
+          "op": {
+           "kind": "toBytes"
+          },
+          "args": [
+           {
+            "kind": "var",
+            "var": 2
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "kind": "zop",
+        "op": {
+         "kind": "reverse"
+        },
+        "args": [
+         {
+          "kind": "zop",
+          "op": {
+           "kind": "toBytes"
+          },
+          "args": [
+           {
+            "kind": "var",
+            "var": 3
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "bytesIntoNatives",
+     "input": {
+      "kind": "var",
+      "var": 4
+     },
+     "outs": [
+      5,
+      6,
+      7
+     ]
+    },
+    {
+     "kind": "bindVal",
+     "var": 8,
+     "hint": "bytes",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "byteHash",
+       "hash": "keccak256",
+       "align": [
+        {
+         "kind": "bytes",
+         "length": 64
+        }
+       ]
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 7
+       },
+       {
+        "kind": "var",
+        "var": 6
+       },
+       {
+        "kind": "var",
+        "var": 5
+       }
+      ]
+     }
+    },
+    {
+     "kind": "bindVal",
+     "var": 9,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "slice",
+       "start": 12,
+       "length": 20
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 8
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "bytesIntoNatives",
+     "input": {
+      "kind": "var",
+      "var": 9
+     },
+     "outs": [
+      10
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "2"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 20
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 10
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "bytes",
+    "length": 20
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 9
+     },
+     "type": "Bytes<20>"
+    }
+   ]
+  }
+ ]
+}

@@ -62,6 +62,16 @@ before and after the reads are bound, and the `popeq` results must stay plain
 read variables), so `checkLedger` is preserved trivially; only a ledger
 statement's guard is rewritten. Run `Circuit.simplify` afterwards to fold what
 the rewrite exposes.
+
+"Has a value" means a native field value throughout. A variable may hold a
+typed value instead (`Circuit.typedVars`), so a variable is known to have a
+value only when it is not one of those or occurs in an expression that has
+one. The arguments of a `zop` are evaluated as typed values: they are left as
+they are (but for their `disclose` markers) and nothing is known about them; a
+`zop` known to have a value is replaced as a whole like any other expression.
+The typed statements are kept as they are, except for the guards of typed
+witness and ledger statements, which are rewritten like the others; every
+fact that mentions a variable they bind is dropped.
 -/
 import Damp.Optimize.Simplify
 
@@ -86,6 +96,7 @@ def strip : Expr → Expr
   | .var v => .var v
   | .const c => .const c
   | .invalid m => .invalid m
+  | .zop op args => .zop op (stripList args)
 /-- `strip` on each element. -/
 def stripList : List Expr → List Expr
   | [] => []
@@ -93,7 +104,9 @@ def stripList : List Expr → List Expr
 end
 
 mutual
-/-- Whether `s` is a subexpression of an expression (or the expression itself). -/
+/-- Whether `s` is a subexpression of an expression (or the expression itself).
+    The arguments of a `zop` are typed values, not subexpressions with a field
+    value, and are not looked into. -/
 def hasSub : Expr → Expr → Bool
   | .var v, s => Expr.var v == s
   | .const c, s => Expr.const c == s
@@ -108,6 +121,7 @@ def hasSub : Expr → Expr → Bool
   | .divmod q n a, s => Expr.divmod q n a == s || hasSub a s
   | .hash xs, s => Expr.hash xs == s || hasSubList xs s
   | .phash h al xs, s => Expr.phash h al xs == s || hasSubList xs s
+  | .zop op args, s => Expr.zop op args == s
 /-- `hasSub` for some element of a list. -/
 def hasSubList : List Expr → Expr → Bool
   | [], _ => false
@@ -124,6 +138,8 @@ structure Known where
   evald : List Expr := []
   /-- Expressions known to have a value that passes the range check. -/
   ranged : List (Expr × Range) := []
+  /-- Variables anywhere in the circuit that may hold non-native values. -/
+  nonNatives : List Var := []
 
 namespace Known
 
@@ -143,7 +159,8 @@ def fits (K : Known) (n : Nat) : Expr → Bool
 /-- Whether `e` is known to have a value: it occurs in an expression that has
     one, or it is built from such expressions by operations that cannot fail. -/
 def evals (K : Known) : Expr → Bool
-  | .var _ | .const _ => true
+  | .var v => !K.nonNatives.contains v || K.seen (.var v)
+  | .const _ => true
   | .add a b => K.seen (.add a b) || (K.evals a && K.evals b)
   | .mul a b => K.seen (.mul a b) || (K.evals a && K.evals b)
   | .eq a b => K.seen (.eq a b) || (K.evals a && K.evals b)
@@ -151,7 +168,7 @@ def evals (K : Known) : Expr → Bool
   | .disclose a => K.seen (.disclose a) || K.evals a
   | .divmod q n a => K.seen (.divmod q n a) || (decide (n ≤ 248) && K.evals a)
   | .select c a b => K.seen (.select c a b) || (c.isBool [] && K.evals c && K.evals a && K.evals b)
-  | .hash xs => K.seen (.hash xs) || Expr.totalList [] xs
+  | .hash xs => K.seen (.hash xs) || Expr.totalList [] K.nonNatives xs
   | .lt n a b => K.seen (.lt n a b) || (K.evals a && K.evals b && K.fits n a && K.fits n b)
   | e => K.seen e
 
@@ -212,6 +229,7 @@ def rwS (K : Known) (e : Expr) : Expr :=
     | .var v => .var v
     | .const c => .const c
     | .invalid m => .invalid m
+    | .zop op args => .zop op args
 /-- `rwS` on each element. -/
 def rwSList (K : Known) : List Expr → List Expr
   | [] => []
@@ -257,6 +275,7 @@ def forget (K : Known) (vs : List Var) : Known where
   eqs := K.eqs.filter fun q => (q.1.vars ++ q.2.vars).all (!vs.contains ·)
   evald := K.evald.filter fun e => e.vars.all (!vs.contains ·)
   ranged := K.ranged.filter fun q => q.1.vars.all (!vs.contains ·)
+  nonNatives := K.nonNatives
 
 /-- After a statement that evaluated `es` and then bound `vs`. -/
 def after (K : Known) (es : List Expr) (vs : List Var) : Known :=
@@ -283,6 +302,15 @@ def stmt (K : Known) : Stmt → List Stmt × Known
   | .ledger g reads ops =>
       let g' := K.rw g
       ([.ledger g' reads ops], K.after [strip g, g'] reads)
+  | .bindVal v hint e => ([.bindVal v hint e], K.after [] [v])
+  | .constrainEq a b => ([.constrainEq a b], K)
+  | .unpack op inp outs => ([.unpack op inp outs], K.after [] outs)
+  | .witnessTyped g name args outs shape =>
+      let g' := K.rw g
+      ([.witnessTyped g' name args outs shape], K.after [strip g, g'] (outs.map (·.1)))
+  | .ledgerTyped g reads ops =>
+      let g' := K.rw g
+      ([.ledgerTyped g' reads ops], K.after [strip g, g'] (ledgerTypedBoundVars reads))
 
 /-- Rewrite a list of statements in order. -/
 def stmts (K : Known) : List Stmt → List Stmt × Known
@@ -297,7 +325,7 @@ end Asserts
 
 /-- Learn from asserts and from what has been evaluated (see the header). -/
 def Circuit.asserts (c : Circuit) : Circuit :=
-  let r := Asserts.Known.stmts {} c.body.toList
-  { c with body := r.1.toArray, outputs := c.outputs.map r.2.rw }
+  let r := Asserts.Known.stmts { nonNatives := c.typedVars } c.body.toList
+  { c with body := r.1.toArray, outputs := c.mapNativeOutputs r.2.rw }
 
 end Damp.IR

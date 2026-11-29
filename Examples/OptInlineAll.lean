@@ -15,7 +15,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 /-! ### Pruning is already a fixpoint
 

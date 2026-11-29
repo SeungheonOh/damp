@@ -2266,7 +2266,8 @@ private theorem runR_split_endSkip (H : Hooks) :
 
 private theorem request_dupBlock_eq (p : Prims) (env : Env)
     (pre body : List (Op Expr)) (c₁ c₂ : Bool) (al : List AlignAtom)
-    (vs₁ vs₂ : List Var) (after₂ : List (Op Expr)) :
+    (vs₁ vs₂ : List Var) (after₂ : List (Op Expr))
+    (hnat : ∀ v ∈ vs₁ ++ vs₂, ∃ x, env v = .native x) :
     let blk₁ := .dup 0 :: body ++ [.popeq c₁ al (vs₁.map Expr.var)]
     let blk₂ := .dup 0 :: body ++ [.popeq c₂ al (vs₂.map Expr.var)]
     (Exec.request p env (pre ++ blk₁ ++ blk₂ ++ after₂) = none ↔
@@ -2281,15 +2282,21 @@ private theorem request_dupBlock_eq (p : Prims) (env : Env)
         Exec.request p env (pre ++ blk₁ ++ after₂) =
           some (reqPre ++ (.dup 0 :: reqBody ++ [.popeq c₁ al []]) ++ reqAfter)) := by
   intro blk₁ blk₂
-  have hevVars : ∀ (vs : List Var), (vs.map Expr.var).mapM (Expr.eval p env) = some (vs.map env) := by
-    intro vs
+  have hevVars : ∀ (vs : List Var), (∀ v ∈ vs, ∃ x, env v = .native x) →
+      ∃ xs, (vs.map Expr.var).mapM (Expr.eval p env) = some xs := by
+    intro vs hvs
     induction vs with
-    | nil => rfl
-    | cons v vs ih => simp [Expr.eval, ih]
-  have hpe1 : (Op.popeq c₁ al (vs₁.map Expr.var)).mapM (Expr.eval p env) = some (Op.popeq c₁ al (vs₁.map env)) := by
-    simp [Op.mapM, hevVars]
-  have hpe2 : (Op.popeq c₂ al (vs₂.map Expr.var)).mapM (Expr.eval p env) = some (Op.popeq c₂ al (vs₂.map env)) := by
-    simp [Op.mapM, hevVars]
+    | nil => exact ⟨[], rfl⟩
+    | cons v vs ih =>
+        obtain ⟨x, hx⟩ := hvs v (by simp)
+        obtain ⟨xs, hxs⟩ := ih fun u hu => hvs u (by simp [hu])
+        exact ⟨x :: xs, by simp [hx, hxs]⟩
+  obtain ⟨xs₁, hx₁⟩ := hevVars vs₁ fun v hv => hnat v (by simp [hv])
+  obtain ⟨xs₂, hx₂⟩ := hevVars vs₂ fun v hv => hnat v (by simp [hv])
+  have hpe1 : (Op.popeq c₁ al (vs₁.map Expr.var)).mapM (Expr.eval p env) = some (Op.popeq c₁ al xs₁) := by
+    simp [Op.mapM, hx₁]
+  have hpe2 : (Op.popeq c₂ al (vs₂.map Expr.var)).mapM (Expr.eval p env) = some (Op.popeq c₂ al xs₂) := by
+    simp [Op.mapM, hx₂]
   have hb1 : Exec.request p env blk₁ = (Exec.request p env body).map fun rb => .dup 0 :: rb ++ [.popeq c₁ al []] := by
     simp only [blk₁, List.cons_append, Exec.request, Op.mapM, Option.pure_def, Option.bind_eq_bind, Option.bind_some]
     rw [lm_request_append]
@@ -2418,6 +2425,7 @@ private theorem execLedger_collapse {H : Hooks} {p : Prims} {env : Env}
     (_hl2 : vs₂.length = alignWidth al)
     (hwok : popeqWidthsOk (pre ++ (.dup 0 :: body ++ [.popeq c₁ al (vs₁.map Expr.var)]) ++
       (.dup 0 :: body ++ [.popeq c₂ al (vs₂.map Expr.var)]) ++ after₂) = true)
+    (hnat : ∀ v ∈ vs₁ ++ vs₂, ∃ x, env v = .native x)
     (σ : LedgerState) :
     let blk₁ := .dup 0 :: body ++ [.popeq c₁ al (vs₁.map Expr.var)]
     let blk₂ := .dup 0 :: body ++ [.popeq c₂ al (vs₂.map Expr.var)]
@@ -2438,7 +2446,7 @@ private theorem execLedger_collapse {H : Hooks} {p : Prims} {env : Env}
         xs = fPre ++ fBlk ++ fBlk ++ fAfter ∧
         xs' = fPre ++ fBlk ++ fAfter) := by
   intro blk₁ blk₂ ops ops'
-  have hreqs := request_dupBlock_eq p env pre body c₁ c₂ al vs₁ vs₂ after₂
+  have hreqs := request_dupBlock_eq p env pre body c₁ c₂ al vs₁ vs₂ after₂ hnat
   have hwok_parts := hwok
   simp only [popeqWidthsOk_append, Bool.and_eq_true] at hwok_parts
   have hwPre : popeqWidthsOk pre = true := hwok_parts.1.1.1
@@ -2750,11 +2758,11 @@ private theorem execLedger_collapse {H : Hooks} {p : Prims} {env : Env}
 private def bindStmts (copies : List (Var × Var)) : List Stmt :=
   copies.map fun (v₁, v₂) => .bind v₂ "" (.var v₁)
 
-private def lookupVar : List (Var × Fr) → Var → Option Fr
+private def lookupVar {α : Type} : List (Var × α) → Var → Option α
   | [], _ => none
   | (k, v) :: rest, w => if w == k then some v else lookupVar rest w
 
-private theorem lookupVar_append (a b : List (Var × Fr)) (w : Var) :
+private theorem lookupVar_append {α : Type} (a b : List (Var × α)) (w : Var) :
     lookupVar (a ++ b) w = (lookupVar a w).or (lookupVar b w) := by
   induction a with
   | nil => rfl
@@ -2765,7 +2773,7 @@ private theorem lookupVar_append (a b : List (Var × Fr)) (w : Var) :
       · rfl
       · exact ih
 
-private theorem lookupVar_none_of_not_mem : ∀ (l : List (Var × Fr)) (w : Var),
+private theorem lookupVar_none_of_not_mem {α : Type} : ∀ (l : List (Var × α)) (w : Var),
     w ∉ l.map Prod.fst → lookupVar l w = none
   | [], _, _ => rfl
   | (k, v) :: l, w, hw => by
@@ -2773,7 +2781,7 @@ private theorem lookupVar_none_of_not_mem : ∀ (l : List (Var × Fr)) (w : Var)
       simp only [lookupVar, beq_iff_eq, hw.1, ite_false]
       exact lookupVar_none_of_not_mem l w hw.2
 
-private theorem lookupVar_zip_eq_fst : ∀ {l : List (Var × Fr)} {w : Var},
+private theorem lookupVar_zip_eq_fst {α : Type} : ∀ {l : List (Var × α)} {w : Var},
     (lookupVar l w).isSome ↔ w ∈ l.map Prod.fst
   | [], _ => by simp [lookupVar]
   | (k, v) :: l, w => by
@@ -2786,7 +2794,7 @@ private theorem assign_lookup (env : Env) :
     ∀ {rs : List Var} {xs : List Fr} {env' : Env},
       rs.Nodup →
       Exec.assign env (rs.map fun v => (v, none)) xs = some env' →
-      ∀ w, env' w = (lookupVar (rs.zip xs) w).getD (env w)
+      ∀ w, env' w = ((lookupVar (rs.zip xs) w).map Zkir.Value.native).getD (env w)
   | [], [], env', _, h, w => by simp [Exec.assign] at h; subst h; rfl
   | [], _ :: _, _, _, h, _ => by simp [Exec.assign] at h
   | _ :: _, [], _, _, h, _ => by simp [Exec.assign] at h
@@ -2804,8 +2812,49 @@ private theorem assign_lookup (env : Env) :
           obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hm
           exact (List.of_mem_zip hab).1)
         rw [hnone]
-        simp [Env.set]
-      · simp [hwr, Env.set]
+        simp [Env.set, Env.setVal]
+      · simp [hwr, Env.set, Env.setVal]
+
+private theorem lookupVar_zip_map {α β : Type} (f : α → β) :
+    ∀ (a : List Var) (b : List α) (w : Var), lookupVar (a.zip (b.map f)) w = (lookupVar (a.zip b) w).map f
+  | [], _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | k :: a, x :: b, w => by
+      simp only [List.map_cons, List.zip_cons_cons, lookupVar]
+      split
+      · rfl
+      · exact lookupVar_zip_map f a b w
+
+/-- After a successful plain `assign`, every assigned variable holds a native value. -/
+private theorem assign_native_of_mem : ∀ {env env' : Env} {rs : List Var} {xs : List Fr},
+    Exec.assign env (rs.map fun v => (v, none)) xs = some env' →
+    ∀ v, (v ∈ rs ∨ ∃ x, env v = .native x) → ∃ x, env' v = .native x
+  | env, env', [], xs, h, v, hv => by
+      cases xs <;> simp [Exec.assign] at h
+      subst h
+      rcases hv with hv | hv
+      · cases hv
+      · exact hv
+  | _, _, _ :: _, [], h, _, _ => by simp [Exec.assign] at h
+  | env, env', r :: rs, x :: xs, h, v, hv => by
+      simp only [List.map_cons, Exec.assign] at h
+      refine assign_native_of_mem h v ?_
+      by_cases hvr : v = r
+      · subst hvr; exact Or.inr ⟨x, by simp [Env.set, Env.setVal]⟩
+      · rcases hv with hv | ⟨y, hy⟩
+        · exact Or.inl ((List.mem_cons.mp hv).resolve_left hvr)
+        · exact Or.inr ⟨y, by simp [Env.set, Env.setVal, hvr, hy]⟩
+
+/-- A successful `.ledger` step leaves every read variable native. -/
+private theorem step_ledger_natives {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {s r : Exec.State ω σ}
+    {g : Expr} {rs : List Var} {ops : List (Op Expr)} (h : Exec.step p O s (.ledger g rs ops) = some r) :
+    ∀ v ∈ rs, ∃ x, r.env v = .native x := by
+  intro v hv
+  rcases step_ledger_cases p O h with ⟨he, -⟩ | ⟨gv, -, ⟨-, -, ha, -⟩ | ⟨-, req, xs, -, -, ha, -⟩⟩
+  · simp only [Bool.and_eq_true, List.isEmpty_iff] at he
+    simp [he.1] at hv
+  · exact assign_native_of_mem ha v (Or.inl hv)
+  · exact assign_native_of_mem ha v (Or.inl hv)
 
 private abbrev VarsDisjoint (a b : List Var) : Prop := ∀ x, x ∈ a → x ∉ b
 
@@ -2818,27 +2867,36 @@ private theorem steps_bindStmts {ω σ : Type} (p : Prims) (O : Exec.Oracles ω 
     ∀ (cps : List (Var × Var)) (s : Exec.State ω σ),
       VarsDisjoint (cps.map Prod.fst) (cps.map Prod.snd) →
       (cps.map Prod.snd).Nodup →
+      (∀ v ∈ cps.map Prod.fst, ∃ x, s.env v = .native x) →
       ∃ s', Exec.steps p O (bindStmts cps) s = some s' ∧
         s'.priv = s.priv ∧ s'.pub = s.pub ∧ s'.groups = s.groups ∧
         s'.private_ = s.private_ ∧ s'.ledger = s.ledger ∧
         (∀ w, s'.env w = (lookupVar ((cps.map Prod.snd).zip ((cps.map Prod.fst).map s.env)) w).getD (s.env w))
-  | [], s, _, _ => ⟨s, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
-  | (v₁, v₂) :: cps, s, hdis, hnd => by
+  | [], s, _, _, _ => ⟨s, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+  | (v₁, v₂) :: cps, s, hdis, hnd, hnat => by
       have hnd' := List.nodup_cons.mp hnd
       have hdisRest : VarsDisjoint (cps.map Prod.fst) (cps.map Prod.snd) := by
         intro x hx1 hx2; exact hdis x (by simp [hx1]) (by simp [hx2])
       have hv2_notin_fst : v₂ ∉ cps.map Prod.fst := fun hm => hdis v₂ (by simp [hm]) (by simp)
-      simp only [bindStmts, List.map_cons, Exec.steps, Exec.step, Expr.eval, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+      obtain ⟨x₁, hx₁⟩ := hnat v₁ (by simp)
+      have hset : s.env.set v₂ x₁ = s.env.setVal v₂ (s.env v₁) := by rw [hx₁]; rfl
+      simp only [bindStmts, List.map_cons, Exec.steps, Exec.step, Expr.eval_var, hx₁,
+        Value.asNative_native, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+      rw [hset]
+      have hnatRest : ∀ v ∈ cps.map Prod.fst, ∃ x, (s.env.setVal v₂ (s.env v₁)) v = .native x := by
+        intro v hv
+        have hne : v ≠ v₂ := fun heq => hv2_notin_fst (heq ▸ hv)
+        simpa [Env.setVal, hne] using hnat v (by simp [hv])
       obtain ⟨s', hs', hpr, hpu, hgr, hprv, hled, henv⟩ :=
-        steps_bindStmts p O cps { s with env := s.env.set v₂ (s.env v₁) } hdisRest hnd'.2
+        steps_bindStmts p O cps { s with env := s.env.setVal v₂ (s.env v₁) } hdisRest hnd'.2 hnatRest
       refine ⟨s', hs', hpr, hpu, hgr, hprv, hled, fun w => ?_⟩
       rw [henv w]
-      have hmap : List.map (s.env.set v₂ (s.env v₁)) (cps.map Prod.fst) = List.map s.env (cps.map Prod.fst) := by
+      have hmap : List.map (s.env.setVal v₂ (s.env v₁)) (cps.map Prod.fst) = List.map s.env (cps.map Prod.fst) := by
         simp only [List.map_map]
         apply List.map_congr_left
         intro cp hcp
         have hne : cp.1 ≠ v₂ := fun heq => hv2_notin_fst (by rw [← heq]; exact List.mem_map_of_mem hcp)
-        simp [Function.comp, Env.set, hne]
+        simp [Function.comp, Env.setVal, hne]
       dsimp only
       rw [hmap]
       simp only [List.zip_cons_cons, lookupVar, beq_iff_eq]
@@ -2852,18 +2910,8 @@ private theorem steps_bindStmts {ω σ : Type} (p : Prims) (O : Exec.Oracles ω 
             obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hm
             exact (List.of_mem_zip hab).1)
         rw [hnone]
-        simp [Env.set]
-      · simp [hw, Env.set]
-
-private theorem bindStmts_exec_any {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
-    ∀ (cps : List (Var × Var)) (s : Exec.State ω σ),
-      ∃ s', Exec.steps p O (bindStmts cps) s = some s' ∧
-        s'.priv = s.priv ∧ s'.pub = s.pub ∧ s'.groups = s.groups ∧
-        s'.private_ = s.private_ ∧ s'.ledger = s.ledger
-  | [], s => ⟨s, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | (v₁, v₂) :: cps, s => by
-      simp only [bindStmts, List.map_cons, Exec.steps, Exec.step, Expr.eval, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
-      exact bindStmts_exec_any p O cps { s with env := s.env.set v₂ (s.env v₁) }
+        simp [Env.setVal, hx₁]
+      · simp [hw, Env.setVal]
 
 private theorem zip_map_fst_snd {α β : Type} (a : List α) (b : List β) (h : a.length = b.length) :
     (a.zip b).map Prod.fst = a ∧ (a.zip b).map Prod.snd = b := by
@@ -2902,22 +2950,24 @@ private theorem var_map_inj : ∀ {a b : List Var}, a.map Expr.var = b.map Expr.
   | _ :: _, [], h => by simp at h
 
 private theorem ledgerGroups_eval_popeq_vars (p : Prims) (env : Env) (active c : Bool)
-    (al : List AlignAtom) (vs : List Var) :
+    (al : List AlignAtom) (vs : List Var) (hvs : ∀ v ∈ vs, ∃ x, env v = .native x) :
     (ledgerGroups p env active [.popeq c al (vs.map Expr.var)]).isSome = true := by
-  have hev : ∀ es : List Var, ∃ xs : List Fr, Expr.evalList p env (es.map Expr.var) = some xs := by
-    intro es; induction es with
+  have hev : ∀ es : List Var, (∀ v ∈ es, ∃ x, env v = .native x) →
+      ∃ xs : List Fr, Expr.evalList p env (es.map Expr.var) = some xs := by
+    intro es hes; induction es with
     | nil => exact ⟨[], rfl⟩
     | cons v es ih =>
-        obtain ⟨xs, hxs⟩ := ih
-        exact ⟨env v :: xs, by simp [Expr.evalList, Expr.eval, hxs]⟩
-  obtain ⟨xs, hxs⟩ := hev vs
+        obtain ⟨xs, hxs⟩ := ih fun u hu => hes u (by simp [hu])
+        obtain ⟨x, hx⟩ := hes v (by simp)
+        exact ⟨x :: xs, by simp [Expr.evalList, hx, hxs]⟩
+  obtain ⟨xs, hxs⟩ := hev vs hvs
   simp only [ledgerGroups, Op.encode]
   have hlist : ∃ vals, Expr.evalList p env (Op.encode Expr.const (Op.popeq c al (vs.map Expr.var))) = some vals := by
     simp only [Op.encode]
     have hc : ∀ ks : List Int, ∃ ys, Expr.evalList p env (ks.map Expr.const) = some ys := by
       intro ks; induction ks with
       | nil => exact ⟨[], rfl⟩
-      | cons k ks ihk => obtain ⟨ys, hys⟩ := ihk; exact ⟨Fr.ofInt k :: ys, by simp [Expr.evalList, Expr.eval, hys]⟩
+      | cons k ks ihk => obtain ⟨ys, hys⟩ := ihk; exact ⟨Fr.ofInt k :: ys, by simp [Expr.evalList, hys]⟩
     have happ : ∀ a b : List Expr, (∃ x, Expr.evalList p env a = some x) → (∃ y, Expr.evalList p env b = some y) →
         ∃ z, Expr.evalList p env (a ++ b) = some z := by
       intro a b ⟨x, hx⟩ ⟨y, hy⟩
@@ -2930,7 +2980,7 @@ private theorem ledgerGroups_eval_popeq_vars (p : Prims) (env : Env) (active c :
           obtain ⟨z, hz⟩ := iha xr hxr
           exact ⟨v :: z, v, hv, z, hz, rfl⟩
     have h1 : ∃ z1, Expr.evalList p env [Expr.const (if c then 13 else 12), Expr.const al.length] = some z1 :=
-      ⟨[Fr.ofInt (if c then 13 else 12), Fr.ofInt al.length], by simp [Expr.evalList, Expr.eval]⟩
+      ⟨[Fr.ofInt (if c then 13 else 12), Fr.ofInt al.length], by simp [Expr.evalList]⟩
     have h2 : ∃ z2, Expr.evalList p env (List.map (fun a => Expr.const (atomCode a)) al) = some z2 := by
       obtain ⟨ys, hys⟩ := hc (al.map atomCode)
       rw [List.map_map] at hys
@@ -2946,7 +2996,7 @@ private theorem ledgerGroups_eval_popeq_vars (p : Prims) (env : Env) (active c :
 
 private theorem ledgerGroups_dup0_isSome (p : Prims) (env : Env) (active : Bool) :
     (ledgerGroups p env active [.dup 0]).isSome = true := by
-  simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+  simp [ledgerGroups, Op.encode, Expr.evalList]
 
 private theorem opsVars_append (a b : List (Op Expr)) :
     opsVars (a ++ b) = opsVars a ++ opsVars b := by
@@ -2990,7 +3040,8 @@ private theorem step_collapse_one {ω : Type} (H : Hooks) (p : Prims) (w : Exec.
     (hno : ∀ op ∈ body, ∀ c' al' es', op ≠ .popeq c' al' es')
     (hl1 : vs₁.length = alignWidth al)
     (hl2 : vs₂.length = alignWidth al)
-    (s : Exec.State ω LedgerState) :
+    (s : Exec.State ω LedgerState)
+    (hnat : ∀ v ∈ vs₁ ++ vs₂, ∃ x, s.env v = .native x) :
     let blk₁ := .dup 0 :: body ++ [.popeq c₁ al (vs₁.map Expr.var)]
     let blk₂ := .dup 0 :: body ++ [.popeq c₂ al (vs₂.map Expr.var)]
     let ops := pre ++ blk₁ ++ blk₂ ++ after₂
@@ -3104,13 +3155,13 @@ private theorem step_collapse_one {ω : Type} (H : Hooks) (p : Prims) (w : Exec.
         have hz2 : (rsPre ++ vs₁ ++ rsTail).zip (fPre ++ fBlk ++ fAfter) =
             (rsPre.zip fPre ++ vs₁.zip fBlk) ++ rsTail.zip fAfter := by
           simp [List.zip_append, hlPre, hlBlk, List.append_assoc]
-        have hreads2 : vs₁.map env2 = fBlk := by
+        have hreads2 : vs₁.map env2 = fBlk.map Zkir.Value.native := by
           have hm := assign_reads hnd2 ha2
           have := congrArg (List.drop rsPre.length) hm
           rw [List.map_append, List.map_append] at this
           have ht := congrArg (List.take vs₁.length) this
           simpa [hlPre, hlBlk] using ht
-        rw [hreads2, hz1, hz2, lookupVar_append, lookupVar_append, lookupVar_append]
+        rw [hreads2, lookupVar_zip_map, hz1, hz2, lookupVar_append, lookupVar_append, lookupVar_append]
         rw [lookupVar_append (rsPre.zip fPre ++ vs₁.zip fBlk) (rsTail.zip fAfter) u,
             lookupVar_append (rsPre.zip fPre) (vs₁.zip fBlk) u]
         by_cases hu2 : u ∈ vs₂
@@ -3159,7 +3210,9 @@ private theorem step_collapse_one {ω : Type} (H : Hooks) (p : Prims) (w : Exec.
           ledgerGroups_congr' p active ops' fun v hv => heq_on_env v (hNoV2_ops' v hv)
         rw [← hcongr_ops']
         have hpq1 := ledgerGroups_eval_popeq_vars p env1 active c₁ al vs₁
+          fun v hv => assign_native_of_mem ha1 v (Or.inl (by simp [hv]))
         have hpq2 := ledgerGroups_eval_popeq_vars p env1 active c₂ al vs₂
+          fun v hv => assign_native_of_mem ha1 v (Or.inl (by simp [hv]))
         simp only [ops, ops', blk₁, blk₂]
         simp only [ledgerGroups_isSome_append, hpq1, hpq2, Bool.and_true]
         cases (ledgerGroups p env1 active pre).isSome <;>
@@ -3198,6 +3251,7 @@ private theorem step_collapse_one {ω : Type} (H : Hooks) (p : Prims) (w : Exec.
                 simp only [Option.map_some, Option.bind_some]
                 obtain ⟨sf, hsf, hpr, _, _, hprv, hled, henvf⟩ :=
                   steps_bindStmts p (oracles H w) (vs₁.zip vs₂) { s with env := env2, groups := s.groups ++ gs₂ } hdisBinds hndBinds
+                    fun v hv => assign_native_of_mem ha2 v (Or.inl (by rw [hzipEq.1] at hv; simp [hv]))
                 rw [hsf]
                 simp only [Option.map_some, Option.some.injEq, Exec.State.obs, Prod.mk.injEq]
                 refine ⟨?_, hpr.symm, hprv.symm, hled.symm⟩
@@ -3207,7 +3261,7 @@ private theorem step_collapse_one {ω : Type} (H : Hooks) (p : Prims) (w : Exec.
                 rw [henvf u, hzipEq.1, hzipEq.2]
       · -- b = true
         simp only [ite_true]
-        have hcol := execLedger_collapse (H := H) (p := p) (env := s.env) hend hval hno hl1 hl2 hwok s.ledger
+        have hcol := execLedger_collapse (H := H) (p := p) (env := s.env) hend hval hno hl1 hl2 hwok hnat s.ledger
         cases hq1 : Exec.request p s.env ops with
         | none =>
             have hq2 : (Exec.request p s.env ops').bind (fun req => (oracles H w).ledger req s.ledger) = none := by
@@ -3222,7 +3276,7 @@ private theorem step_collapse_one {ω : Type} (H : Hooks) (p : Prims) (w : Exec.
                 have hl2n : (oracles H w).ledger req' s.ledger = none := hq2
                 simp [Option.bind_some, hl2n]
         | some req =>
-            have hreqs := request_dupBlock_eq p s.env pre body c₁ c₂ al vs₁ vs₂ after₂
+            have hreqs := request_dupBlock_eq p s.env pre body c₁ c₂ al vs₁ vs₂ after₂ hnat
             have hreq'ne : Exec.request p s.env ops' ≠ none := by
               obtain ⟨_, _, _, _, _, _, _, hq'⟩ := hreqs.2 req hq1
               intro hn; dsimp only [ops', blk₁] at hn; rw [hn] at hq'; cases hq'
@@ -3293,6 +3347,7 @@ private theorem step_collapse_one {ω : Type} (H : Hooks) (p : Prims) (w : Exec.
                                 steps_bindStmts p (oracles H w) (vs₁.zip vs₂)
                                   { s with env := env2, ledger := r2.2, pub := s.pub ++ r2.1, groups := s.groups ++ gs₂ }
                                   hdisBinds hndBinds
+                                  fun v hv => assign_native_of_mem ha2 v (Or.inl (by rw [hzipEq.1] at hv; simp [hv]))
                               rw [hsf]
                               simp only [Option.map_some, Option.some.injEq, Exec.State.obs, Prod.mk.injEq]
                               refine ⟨?_, hpr.symm, hprv.symm, hStEq.trans hled.symm⟩
@@ -3540,7 +3595,8 @@ private theorem steps_binds_comm {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
     (hd1 : VarsDisjoint (c₁.map Prod.fst) (c₁.map Prod.snd))
     (hd2 : VarsDisjoint (c₂.map Prod.fst) (c₂.map Prod.snd))
     (hn1 : (c₁.map Prod.snd).Nodup)
-    (hn2 : (c₂.map Prod.snd).Nodup) :
+    (hn2 : (c₂.map Prod.snd).Nodup)
+    (hf : ∀ v ∈ c₁.map Prod.fst ++ c₂.map Prod.fst, ∃ x, s.env v = .native x) :
     Exec.steps p O (bindStmts c₂ ++ bindStmts c₁) s =
       Exec.steps p O (bindStmts c₁ ++ bindStmts c₂) s := by
   have happ : ∀ a b (s0 : Exec.State ω σ),
@@ -3552,10 +3608,22 @@ private theorem steps_binds_comm {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
         simp only [List.cons_append, Exec.steps, Option.bind_eq_bind]
         cases Exec.step p O s0 x <;> simp [ih]
   rw [happ, happ]
-  obtain ⟨s2, hs2, hpr2, hpu2, hgr2, hprv2, hled2, henv2⟩ := steps_bindStmts p O c₂ s hd2 hn2
-  obtain ⟨s21, hs21, hpr21, hpu21, hgr21, hprv21, hled21, henv21⟩ := steps_bindStmts p O c₁ s2 hd1 hn1
-  obtain ⟨s1, hs1, hpr1, hpu1, hgr1, hprv1, hled1, henv1⟩ := steps_bindStmts p O c₁ s hd1 hn1
-  obtain ⟨s12, hs12, hpr12, hpu12, hgr12, hprv12, hled12, henv12⟩ := steps_bindStmts p O c₂ s1 hd2 hn2
+  have hkeep : ∀ (cps : List (Var × Var)) (t : Exec.State ω σ),
+      (∀ w, t.env w = (lookupVar ((cps.map Prod.snd).zip ((cps.map Prod.fst).map s.env)) w).getD (s.env w)) →
+      ∀ v, v ∉ cps.map Prod.snd → t.env v = s.env v := by
+    intro cps t henv v hv
+    rw [henv v, lookupVar_none_of_not_mem _ _ (by rw [(zip_map_fst_snd _ _ (by simp)).1]; exact hv)]
+    rfl
+  obtain ⟨s2, hs2, hpr2, hpu2, hgr2, hprv2, hled2, henv2⟩ :=
+    steps_bindStmts p O c₂ s hd2 hn2 fun v hv => hf v (by simp [hv])
+  obtain ⟨s21, hs21, hpr21, hpu21, hgr21, hprv21, hled21, henv21⟩ :=
+    steps_bindStmts p O c₁ s2 hd1 hn1 fun v hv => by
+      rw [hkeep c₂ s2 henv2 v (fun h => h21_dis v h hv)]; exact hf v (by simp [hv])
+  obtain ⟨s1, hs1, hpr1, hpu1, hgr1, hprv1, hled1, henv1⟩ :=
+    steps_bindStmts p O c₁ s hd1 hn1 fun v hv => hf v (by simp [hv])
+  obtain ⟨s12, hs12, hpr12, hpu12, hgr12, hprv12, hled12, henv12⟩ :=
+    steps_bindStmts p O c₂ s1 hd2 hn2 fun v hv => by
+      rw [hkeep c₁ s1 henv1 v (fun h => h12_dis v h hv)]; exact hf v (by simp [hv])
   rw [hs2, Option.bind_some, hs21, hs1, Option.bind_some, hs12]
   have hs21_env : s21.env = s12.env := by
     funext u
@@ -3615,22 +3683,24 @@ private theorem dedupOps_sound {ω : Type} (H : Hooks) (p : Prims) (w : Exec.Wit
       popeqWidthsOk (pre ++ ops) = true →
       endSkip 0 pre = rem →
       dedupOps rem fuel ops = (ops', dropped, copies) →
+      (∀ v ∈ dropped, ∃ x, s.env v = .native x) →
+      (∀ v ∈ copies.map Prod.fst, ∃ x, s.env v = .native x) →
       ((Exec.steps p (oracles H w) [.ledger g rs (pre ++ ops)] s).map Exec.State.obs =
         (Exec.steps p (oracles H w) (.ledger g (rs.filter fun v => !dropped.contains v) (pre ++ ops') :: bindStmts copies) s).map Exec.State.obs) ∧
       IR.ledgerProblem (rs.filter fun v => !dropped.contains v) (pre ++ ops') = none ∧
       (copies.map Prod.snd).Nodup ∧
       VarsDisjoint (copies.map Prod.fst) (copies.map Prod.snd)
-  | 0, _, pre, ops, g, rs, ops', dropped, copies, s, hprob, _, _, h => by
+  | 0, _, pre, ops, g, rs, ops', dropped, copies, s, hprob, _, _, h, _, _ => by
       simp only [dedupOps, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl, rfl⟩ := h
       simp only [bindStmts, List.map_nil, List.contains_nil, Bool.not_false, filter_const_true]
       exact ⟨trivial, hprob, List.nodup_nil, fun _ hm => by cases hm⟩
-  | fuel + 1, _, pre, [], g, rs, ops', dropped, copies, s, hprob, _, _, h => by
+  | fuel + 1, _, pre, [], g, rs, ops', dropped, copies, s, hprob, _, _, h, _, _ => by
       simp only [dedupOps, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl, rfl⟩ := h
       simp only [bindStmts, List.map_nil, List.contains_nil, Bool.not_false, filter_const_true]
       exact ⟨trivial, hprob, List.nodup_nil, fun _ hm => by cases hm⟩
-  | fuel + 1, rem, pre, op :: opsRest, g, rs, ops', dropped, copies, s, hprob, hwok, hend, h => by
+  | fuel + 1, rem, pre, op :: opsRest, g, rs, ops', dropped, copies, s, hprob, hwok, hend, h, hD, hC => by
       cases rem with
       | zero =>
           simp only [dedupOps] at h
@@ -3658,14 +3728,19 @@ private theorem dedupOps_sound {ω : Type} (H : Hooks) (p : Prims) (w : Exec.Wit
                       (after₂ := after₂)
                       (by simpa [heqOps, List.append_assoc] using hwok)
                   have ih := dedupOps_sound H p w fuel 0 pre opsNext g (rs.filter fun v => !drp1.contains v)
-                    opsFinal drpMore cpsMore s hprob1 hwok1 hend hd
+                    opsFinal drpMore cpsMore s hprob1 hwok1 hend hd (fun v hv => hD v (by simp [hv]))
+                    (fun v hv => hC v (by simp [hv]))
                   obtain ⟨ihObs, ihProb, ihNod2, ihDis2⟩ := ih
                   have hstep1 := step_collapse_one H p w
                     (g := g) (rs := rs) (pre := pre) (body := body) (c₁ := c₁) (c₂ := c₂) (al := al)
                     (vs₁ := vs₁) (vs₂ := drp1) (after₂ := after₂) (ds := ds)
                     (by simpa [heqOps, List.append_assoc] using hprob)
                     (by simpa [heqOps, List.append_assoc] using hwok)
-                    hend hval hno hl1 hl2 s
+                    hend hval hno hl1 hl2 s fun v hv => (List.mem_append.mp hv).elim
+                      (fun h1 => hC v (by
+                        rw [List.map_append, (zip_map_fst_snd vs₁ drp1 (by omega)).1]
+                        exact List.mem_append_left _ h1))
+                      (fun h2 => hD v (List.mem_append_left _ h2))
                   have hfilter : ((rs.filter fun v => !drp1.contains v).filter fun v => !drpMore.contains v) =
                       rs.filter fun v => !(drp1 ++ drpMore).contains v := by
                     rw [List.filter_filter]
@@ -3795,9 +3870,37 @@ private theorem dedupOps_sound {ω : Type} (H : Hooks) (p : Prims) (w : Exec.Wit
                     rw [heqMidObs, hfilter]
                     congr 1
                     simp only [Exec.steps, Option.bind_eq_bind, bindStmts, List.map_append]
-                    cases Exec.step p (oracles H w) s (.ledger g (rsAll.filter fun v => !(drp1 ++ drpMore).contains v) (pre ++ opsFinal)) with
+                    cases hr : Exec.step p (oracles H w) s (.ledger g (rsAll.filter fun v => !(drp1 ++ drpMore).contains v) (pre ++ opsFinal)) with
                     | none => rfl
-                    | some r => exact steps_binds_comm p (oracles H w) (vs₁.zip drp1) cpsMore r h12_dis h12_nod h21_dis hd1 ihDis2 hn1 ihNod2
+                    | some r =>
+                        have hfst_mem : ∀ v ∈ cpsMore.map Prod.fst, v ∈ rsAll.filter fun v => !drp1.contains v := by
+                          intro v hv
+                          obtain ⟨cp, hcp, rfl⟩ := List.mem_map.mp hv
+                          have hc' : Expr.var cp.1 ∈ allResults (pre ++ opsNext) := by
+                            rw [allResults_append]; exact List.mem_append.mpr (Or.inr (hmemMore.2.1 cp hcp).1)
+                          rw [hprob1'.1, List.mem_map] at hc'
+                          obtain ⟨u, hu, heq⟩ := hc'
+                          cases heq; exact hu
+                        have hnat : ∀ v ∈ (vs₁.zip drp1).map Prod.fst ++ cpsMore.map Prod.fst, ∃ x, r.env v = .native x := by
+                          intro v hv
+                          refine step_ledger_natives p (oracles H w) hr v (List.mem_filter.mpr ⟨?_, ?_⟩)
+                          · rcases List.mem_append.mp hv with h1 | h2
+                            · rw [hzipEq.1] at h1; simp [rsAll, h1]
+                            · exact (List.mem_filter.mp (hfst_mem v h2)).1
+                          · have hnot : v ∉ drp1 ++ drpMore := by
+                              rcases List.mem_append.mp hv with h1 | h2
+                              · rw [hzipEq.1] at h1
+                                intro hm
+                                rcases List.mem_append.mp hm with hm | hm
+                                · exact hdis12 v h1 hm
+                                · exact (List.nodup_append.mp hNodup).2.2 v
+                                    (List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inr h1)))) v (hSubTail v hm) rfl
+                              · intro hm
+                                rcases List.mem_append.mp hm with hm | hm
+                                · exact hSubNext_fst v h2 hm
+                                · exact ihDis2 v h2 (by rw [hmemMore.2.2]; exact hm)
+                            simpa using hnot
+                        exact steps_binds_comm p (oracles H w) (vs₁.zip drp1) cpsMore r h12_dis h12_nod h21_dis hd1 ihDis2 hn1 ihNod2 hnat
                   refine ⟨?_, ?_, ?_, ?_⟩
                   · have hstep1' :
                         (Exec.steps p (oracles H w) [.ledger g rsAll (pre ++ op :: opsRest)] s).map Exec.State.obs =
@@ -3827,7 +3930,7 @@ private theorem dedupOps_sound {ω : Type} (H : Hooks) (p : Prims) (w : Exec.Wit
               have ih := dedupOps_sound H p w fuel (opSkip op) (pre ++ [op]) opsRest g rs _ _ _ s
                 (by simpa [List.append_assoc] using hprob)
                 (by simpa [List.append_assoc] using hwok)
-                hendNext rfl
+                hendNext rfl hD hC
               simpa [List.append_assoc] using ih
       | succ r0 =>
           simp only [dedupOps, Prod.mk.injEq] at h
@@ -3837,7 +3940,7 @@ private theorem dedupOps_sound {ω : Type} (H : Hooks) (p : Prims) (w : Exec.Wit
           have ih := dedupOps_sound H p w fuel (max r0 (opSkip op)) (pre ++ [op]) opsRest g rs _ _ _ s
             (by simpa [List.append_assoc] using hprob)
             (by simpa [List.append_assoc] using hwok)
-            hendNext rfl
+            hendNext rfl hD hC
           simpa [List.append_assoc] using ih
 
 private theorem dedupOps_ledgerProblem :
@@ -3895,8 +3998,8 @@ private theorem dedupOps_ledgerProblem :
               (by simpa [List.append_assoc] using hprob) rfl
 
 private theorem dedupStmt_sound {ω : Type} (H : Hooks) (p : Prims) (w : Exec.WitnessOracle ω LedgerState)
-    (st : Stmt) (s : Exec.State ω LedgerState) :
-    (Exec.steps p (oracles H w) (dedupStmt st) s).map Exec.State.obs =
+    (typed : List Var) (st : Stmt) (s : Exec.State ω LedgerState) (hn : Env.NativesExcept s.env typed) :
+    (Exec.steps p (oracles H w) (dedupStmt typed st) s).map Exec.State.obs =
       (Exec.steps p (oracles H w) [st] s).map Exec.State.obs := by
   cases st with
   | ledger g rs ops =>
@@ -3908,18 +4011,28 @@ private theorem dedupStmt_sound {ω : Type} (H : Hooks) (p : Prims) (w : Exec.Wi
         cases hd : dedupOps 0 ops.length ops with
         | mk ops' pair =>
             obtain ⟨dropped, copies⟩ := pair
-            by_cases hemp : dropped.isEmpty = true
+            by_cases hemp : (dropped.isEmpty || !bindable typed dropped (copies.map fun (v₁, _) => Expr.var v₁)) = true
             · simp [hemp]
             · simp only [hemp, Bool.false_eq_true, ite_false]
+              simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false, bindable,
+                Bool.and_eq_true] at hemp
+              obtain ⟨-, hnt, hall⟩ := hemp
+              have hD : ∀ v ∈ dropped, ∃ x, s.env v = .native x := fun v hv =>
+                hn v fun ht => by simp [List.any_eq_false] at hnt; exact hnt v hv ht
+              have hC : ∀ v ∈ copies.map Prod.fst, ∃ x, s.env v = .native x := fun v hv =>
+                hn v fun ht => by
+                  obtain ⟨cp, hcp, rfl⟩ := List.mem_map.mp hv
+                  have := List.all_eq_true.mp hall _ (List.mem_map_of_mem (f := fun (x : Var × Var) => Expr.var x.1) hcp)
+                  simp [Emit.isNative, ht] at this
               have hres := dedupOps_sound H p w ops.length 0 [] ops g rs ops' dropped copies s
-                hprob hwok rfl hd
+                hprob hwok rfl hd hD hC
               exact hres.1.symm
       · simp [hcond]
   | _ => simp [dedupStmt]
 
-private theorem dedupStmt_ledgerProblem :
+private theorem dedupStmt_ledgerProblem (typed : List Var) :
     ∀ {st : Stmt}, st.ledgerProblem = none →
-      ∀ s' ∈ dedupStmt st, s'.ledgerProblem = none
+      ∀ s' ∈ dedupStmt typed st, s'.ledgerProblem = none
   | .ledger g rs ops, hprob, s', hs' => by
       simp only [dedupStmt] at hs'
       by_cases hcond : ((IR.ledgerProblem rs ops).isNone && popeqWidthsOk ops) = true
@@ -3929,7 +4042,7 @@ private theorem dedupStmt_ledgerProblem :
         | mk ops' pair =>
             obtain ⟨dropped, copies⟩ := pair
             rw [hd] at hs'
-            by_cases hemp : dropped.isEmpty = true
+            by_cases hemp : (dropped.isEmpty || !bindable typed dropped (copies.map fun (v₁, _) => Expr.var v₁)) = true
             · simp only [hemp, ite_true, List.mem_singleton] at hs'
               subst hs'; exact hprob
             · simp only [hemp, Bool.false_eq_true, ite_false, List.mem_cons] at hs'
@@ -3939,12 +4052,15 @@ private theorem dedupStmt_ledgerProblem :
                 rfl
       · simp only [hcond, Bool.false_eq_true, ite_false, List.mem_singleton] at hs'
         subst hs'; exact hprob
-  | .bind _ _ _, h, s', hs' | .assert _ _, h, s', hs' | .constrain _ _, h, s', hs' | .witness _ _ _ _ _, h, s', hs' => by
+  | .bind _ _ _, h, s', hs' | .assert _ _, h, s', hs' | .constrain _ _, h, s', hs' | .witness _ _ _ _ _, h, s', hs'
+  | .bindVal _ _ _, h, s', hs' | .constrainEq _ _, h, s', hs' | .unpack _ _ _, h, s', hs'
+  | .witnessTyped _ _ _ _ _, h, s', hs' | .ledgerTyped _ _ _, h, s', hs' => by
       simp only [dedupStmt, List.mem_singleton] at hs'; subst hs'; exact h
 
 private theorem dedupStmts_steps {ω : Type} (H : Hooks) (p : Prims) (w : Exec.WitnessOracle ω LedgerState)
-    (stmts : List Stmt) (s : Exec.State ω LedgerState) :
-    (Exec.steps p (oracles H w) (stmts.flatMap dedupStmt) s).map Exec.State.obs =
+    (typed : List Var) (stmts : List Stmt) (hsub : ∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ typed)
+    (s : Exec.State ω LedgerState) (hn : Env.NativesExcept s.env typed) :
+    (Exec.steps p (oracles H w) (stmts.flatMap (dedupStmt typed)) s).map Exec.State.obs =
       (Exec.steps p (oracles H w) stmts s).map Exec.State.obs := by
   induction stmts generalizing s with
   | nil => rfl
@@ -3960,9 +4076,9 @@ private theorem dedupStmts_steps {ω : Type} (H : Hooks) (p : Prims) (w : Exec.W
             cases Exec.step p (oracles H w) st0 x <;> simp [iha]
       simp only [List.flatMap_cons]
       rw [happ]
-      have hd := dedupStmt_sound H p w st s
+      have hd := dedupStmt_sound H p w typed st s hn
       simp only [Exec.steps, Option.bind_eq_bind]
-      cases h1 : Exec.steps p (oracles H w) (dedupStmt st) s with
+      cases h1 : Exec.steps p (oracles H w) (dedupStmt typed st) s with
       | none =>
           have h2 : Exec.step p (oracles H w) s st = none := by
             rw [h1] at hd
@@ -3978,7 +4094,12 @@ private theorem dedupStmts_steps {ω : Type} (H : Hooks) (p : Prims) (w : Exec.W
           | some s2 =>
               simp only [Exec.steps, h2, Option.bind_eq_bind, Option.bind_some,
                 h1, Option.map_some, Option.some.injEq] at hd ⊢
-              rw [ih s1]
+              have hn2 : Env.NativesExcept s2.env typed :=
+                Exec.step_nativesExcept hn (hsub st (by simp)) h2
+              have hn1 : Env.NativesExcept s1.env typed := by
+                have he : s1.env = s2.env := congrArg (·.1) hd
+                rw [he]; exact hn2
+              rw [ih (fun st' hm => hsub st' (by simp [hm])) s1 hn1]
               exact steps_obs p (oracles H w) stmts hd
 
 end LedgerDupRead
@@ -3987,12 +4108,13 @@ end LedgerDupRead
 theorem Circuit.ledgerDupRead_soundLedger : Pass.SoundLedger Circuit.ledgerDupRead := by
   refine ⟨fun {ω} H p w _ c inputs pr σ _ => ?_⟩
   simp only [Exec.run, Circuit.ledgerDupRead, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
-      have hs := LedgerDupRead.dedupStmts_steps H p w c.body.toList ⟨env0, [], [], [], pr, σ⟩
-      cases h1 : Exec.steps p (oracles H w) (c.body.toList.flatMap LedgerDupRead.dedupStmt)
+      have hs := LedgerDupRead.dedupStmts_steps H p w c.typedVars c.body.toList c.typedDefs_typedVars
+        ⟨env0, [], [], [], pr, σ⟩ (c.bindInputs_typedVars hb)
+      cases h1 : Exec.steps p (oracles H w) (c.body.toList.flatMap (LedgerDupRead.dedupStmt c.typedVars))
           ⟨env0, [], [], [], pr, σ⟩ with
       | none =>
           cases h2 : Exec.steps p (oracles H w) c.body.toList ⟨env0, [], [], [], pr, σ⟩ with
@@ -4006,7 +4128,7 @@ theorem Circuit.ledgerDupRead_soundLedger : Pass.SoundLedger Circuit.ledgerDupRe
               simp only [Option.map_some, Option.some.injEq, Exec.State.obs, Prod.mk.injEq] at hs
               obtain ⟨henv, hpriv, hprv, hled⟩ := hs
               simp only [Option.bind_some, henv]
-              cases ho : Expr.evalList p r2.env c.outputs with
+              cases ho : evalOutputs p r2.env c.outputs with
               | none => simp
               | some outs =>
                   simp [Option.bind_some, Option.pure_def, Option.map_some,
@@ -4018,7 +4140,7 @@ theorem Circuit.ledgerDupRead_checkLedger : Pass.KeepsLedger Circuit.ledgerDupRe
   intro s' hs
   simp only [Circuit.ledgerDupRead, List.toList_toArray, List.mem_flatMap] at hs
   obtain ⟨s0, hs0, hmem⟩ := hs
-  exact LedgerDupRead.dedupStmt_ledgerProblem (h s0 hs0) s' hmem
+  exact LedgerDupRead.dedupStmt_ledgerProblem c.typedVars (h s0 hs0) s' hmem
 
 end Damp.IR
 

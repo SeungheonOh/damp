@@ -1,0 +1,18 @@
+{
+  "version": { "major": 3, "minor": 1 },
+  "do_communications_commitment": true,
+  "inputs": [
+    { "name": "%s.0", "type": "Scalar<Jubjub>" }
+  ],
+  "outputs": [
+    "Point<Jubjub>"
+  ],
+  "instructions": [
+    { "op": "ec_mul_generator", "output": "%r.1", "scalar": "%s.0" },
+    { "op": "encode", "outputs": ["%pt.2", "%pt.3"], "input": "%r.1" },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x10", "0x01", "0x01", "0x01", "0x00"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x11", "0x01", "0x02", "-0x02", "-0x02", "%pt.2", "%pt.3"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x91"] },
+    { "op": "output", "vals": ["%r.1"] }
+  ]
+}

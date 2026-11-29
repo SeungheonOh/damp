@@ -14,13 +14,11 @@ included, for `Circuit.run` and for the executor (`hashRangesGo_execAll`,
 -/
 import Damp.Optimize.HashRanges
 import Damp.Proofs.Optimize.SoundFor
-import Damp.Proofs.Prune
 import Damp.Crypto.Prims
 
 namespace Damp.IR
 open Damp.Zkir (Prims AlignAtom fitsBits)
 open Damp.Exec
-open Damp.Emit (Agree eval_congr)
 
 /-! ## Alignments -/
 
@@ -172,16 +170,16 @@ theorem alignSlots_eval {p : Prims} {env : Env} :
       simp only [alignSlots] at hy ⊢
       rw [hl]
       by_cases hlen : xs.length < n / 31 + (if n % 31 ≠ 0 then 1 else 0)
-      · rw [if_pos hlen] at hy; simp at hy
-      rw [if_neg hlen] at hy ⊢
+      · simp only [hlen, ↓reduceIte] at hy; simp at hy
+      simp only [hlen, ↓reduceIte] at hy ⊢
       by_cases hz : n % 31 = 0
-      · rw [if_pos hz] at hy ⊢
+      · simp only [hz, ↓reduceIte] at hy ⊢
         rcases List.mem_append.mp hy with hy | hy
         · obtain ⟨v, hv, hm⟩ := hr_evalList_take_slots (n / 31) h y (by simpa using hy)
           exact ⟨v, hv, List.mem_append_left _ hm⟩
         · obtain ⟨v, hv, hm⟩ := alignSlots_eval al _ _ (hr_evalList_drop (n / 31) h) y hy
           exact ⟨v, hv, List.mem_append_right _ hm⟩
-      · rw [if_neg hz] at hy ⊢
+      · simp only [hz, ↓reduceIte] at hy ⊢
         cases xs with
         | nil => simp at hy
         | cons x r =>
@@ -203,46 +201,48 @@ theorem alignSlots_eval {p : Prims} {env : Env} :
 def SlotBad (p : Prims) (env : Env) (y : Expr × Nat) : Prop := ∀ v, y.1.eval p env = some v → ¬ v.val < 2 ^ y.2
 
 theorem SlotBad.congr {p : Prims} {env env' : Env} {y : Expr × Nat} (h : SlotBad p env y)
-    (ha : Agree y.1.vars env env') : SlotBad p env' y := by
-  intro v hv; rw [← eval_congr p y.1 ha] at hv; exact h v hv
+    (ha : ∀ w ∈ y.1.vars, env w = env' w) : SlotBad p env' y := by
+  intro v hv; rw [← Expr.eval_congr_vars p y.1 ha] at hv; exact h v hv
 
 section Slots
 variable {p : Prims} (hp : AlignChecked p) {env : Env}
 
+set_option linter.unusedSectionVars false in
 include hp in
 mutual
 /-- An expression fails when something a hash in it reads as bytes is bad. -/
 theorem Expr.eval_none_of_slot : ∀ (x : Expr) (y : Expr × Nat), y ∈ x.hashSlots → SlotBad p env y →
     x.eval p env = none
-  | .var _, _, h, _ | .const _, _, h, _ | .invalid _, _, h, _ => by simp [Expr.hashSlots] at h
+  | .var _, _, h, _ | .const _, _, h, _ | .invalid _, _, h, _ | .zop .., _, h, _ => by
+      simp [Expr.hashSlots] at h
   | .add a b, y, h, hb | .mul a b, y, h, hb | .eq a b, y, h, hb => by
       simp only [Expr.hashSlots, List.mem_append] at h
       rcases h with h | h
-      · simp [Expr.eval, Expr.eval_none_of_slot a y h hb]
-      · cases a.eval p env <;> simp [Expr.eval, Expr.eval_none_of_slot b y h hb]
+      · simp [Expr.eval_none_of_slot a y h hb]
+      · cases a.eval p env <;> simp [Expr.eval_none_of_slot b y h hb]
   | .lt _ a b, y, h, hb => by
       simp only [Expr.hashSlots, List.mem_append] at h
       rcases h with h | h
-      · simp [Expr.eval, Expr.eval_none_of_slot a y h hb]
-      · cases a.eval p env <;> simp [Expr.eval, Expr.eval_none_of_slot b y h hb]
+      · simp [Expr.eval_none_of_slot a y h hb]
+      · cases a.eval p env <;> simp [Expr.eval_none_of_slot b y h hb]
   | .neg a, y, h, hb => by
-      simp only [Expr.hashSlots] at h; simp [Expr.eval, Expr.eval_none_of_slot a y h hb]
+      simp only [Expr.hashSlots] at h; simp [Expr.eval_none_of_slot a y h hb]
   | .disclose a, y, h, hb => by
-      simp only [Expr.hashSlots] at h; simp [Expr.eval, Expr.eval_none_of_slot a y h hb]
+      simp only [Expr.hashSlots] at h; simp [Expr.eval_none_of_slot a y h hb]
   | .divmod _ _ a, y, h, hb => by
-      simp only [Expr.hashSlots] at h; simp [Expr.eval, Expr.eval_none_of_slot a y h hb]
+      simp only [Expr.hashSlots] at h; simp [Expr.eval_none_of_slot a y h hb]
   | .select c a b, y, h, hb => by
       simp only [Expr.hashSlots, List.mem_append] at h
       rcases h with (h | h) | h
-      · simp [Expr.eval, Expr.eval_none_of_slot c y h hb]
-      · cases c.eval p env <;> simp [Expr.eval, Expr.eval_none_of_slot a y h hb]
-      · cases c.eval p env <;> cases a.eval p env <;> simp [Expr.eval, Expr.eval_none_of_slot b y h hb]
+      · simp [Expr.eval_none_of_slot c y h hb]
+      · cases c.eval p env <;> simp [Expr.eval_none_of_slot a y h hb]
+      · cases c.eval p env <;> cases a.eval p env <;> simp [Expr.eval_none_of_slot b y h hb]
   | .hash xs, y, h, hb => by
-      simp only [Expr.hashSlots] at h; simp [Expr.eval, Expr.evalList_none_of_slot xs y h hb]
+      simp only [Expr.hashSlots] at h; simp [Expr.evalList_none_of_slot xs y h hb]
   | .phash high al xs, y, h, hb => by
       simp only [Expr.hashSlots, List.mem_append] at h
       rcases h with h | h
-      · simp only [Expr.eval]
+      · simp only [Expr.eval_phash, Option.bind_eq_bind]
         cases hxs : Expr.evalList p env xs with
         | none => rfl
         | some vals =>
@@ -250,7 +250,7 @@ theorem Expr.eval_none_of_slot : ∀ (x : Expr) (y : Expr × Nat), y ∈ x.hashS
             cases hd : p.persistentHash al vals with
             | none => simp [hd]
             | some d => exact absurd (hp al vals d hd _ hm) (hb v hv)
-      · simp [Expr.eval, Expr.evalList_none_of_slot xs y h hb]
+      · simp [Expr.evalList_none_of_slot xs y h hb]
 theorem Expr.evalList_none_of_slot : ∀ (xs : List Expr) (y : Expr × Nat), y ∈ Expr.hashSlotsList xs →
     SlotBad p env y → Expr.evalList p env xs = none
   | [], _, h, _ => by simp [Expr.hashSlotsList] at h
@@ -298,12 +298,16 @@ theorem hr_assign_keeps : ∀ (outs : List (Var × Option Range)) (vals : List F
       rw [hr_assign_keeps rest xs _ _ h' u hu.2]; simp [Env.set, hu.1]
 
 theorem hr_agree_of_keeps {env env' : Env} {L B : List Var} (hk : ∀ u, u ∉ B → env' u = env u)
-    (hd : L.all (fun v => !B.contains v) = true) : Agree L env env' := by
+    (hd : L.all (fun v => !B.contains v) = true) : ∀ w ∈ L, env w = env' w := by
   intro u hu
   have : u ∉ B := by
     have := List.all_eq_true.mp hd u hu
     simpa using this
   exact (hk u this).symm
+
+theorem hr_unpack_keeps (outs : List Var) (vs : List Zkir.Value) (env : Env) (hlen : outs.length = vs.length) :
+    ∀ u, u ∉ outs → (outs.zip vs).foldl (fun e (w, x) => e.setVal w x) env u = env u := fun u hu =>
+  ((foldl_setVal_pair (outs.zip vs) env env).2 u (by rwa [List.map_fst_zip (by omega)])).1
 
 section Stmts
 variable {p : Prims} (hp : AlignChecked p)
@@ -345,6 +349,43 @@ theorem Stmt.exec_keeps {st st' : RunState} : ∀ s : Stmt, s.exec p st = some s
         simp only [Option.pure_def, Option.some.injEq] at h
         subst h
         exact hr_readAll_keeps _ _ _ _ _ hr u (by simpa [Stmt.binds, List.map_map, Function.comp_def] using hu)
+  | .bindVal v _ e, h, u, hu => by
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+        Option.some.injEq] at h
+      obtain ⟨x, _, rfl⟩ := h
+      simp only [Stmt.binds, List.mem_singleton] at hu
+      simp [Env.setVal, hu]
+  | .constrainEq a b, h, u, _ => by
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, _, _, h⟩ := h
+      split at h <;> simp_all
+  | .unpack op inp outs, h, u, hu => by
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, vs, _, h⟩ := h
+      split at h
+      · simp only [Option.pure_def, Option.some.injEq] at h; subst h
+        exact hr_unpack_keeps outs vs _ ‹_› u hu
+      · simp at h
+  | .witnessTyped g _ _ outs _, h, u, hu => by
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, h⟩ := h
+      split at h
+      · simp at h; rw [h]
+      · simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨_, _, ⟨env, priv⟩, hr, h⟩ := h
+        simp only [Option.pure_def, Option.some.injEq] at h
+        subst h
+        exact readAllTyped_unchanged hr u hu
+  | .ledgerTyped g reads ops, h, u, hu => by
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, h⟩ := h
+      split at h
+      · simp at h; rw [h]
+      · simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨_, _, ⟨env, pub⟩, hr, _, _, h⟩ := h
+        simp only [Option.pure_def, Option.some.injEq] at h
+        subst h
+        exact readLedgerTyped_unchanged hr u hu
 
 /-- A step of the executor changes only the variables the statement binds. -/
 theorem Stmt.step_keeps {ω σ : Type} {O : Oracles ω σ} {st st' : Exec.State ω σ} : ∀ s : Stmt,
@@ -407,6 +448,65 @@ theorem Stmt.step_keeps {ω σ : Type} {O : Oracles ω σ} {st st' : Exec.State 
           simp only [Option.pure_def, Option.some.injEq] at h
           subst h
           exact hr_assign_keeps _ _ _ _ he u hu'
+  | .bindVal v _ e, h, u, hu => by
+      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+        Option.some.injEq] at h
+      obtain ⟨x, _, rfl⟩ := h
+      simp only [Stmt.binds, List.mem_singleton] at hu
+      simp [Env.setVal, hu]
+  | .constrainEq a b, h, u, _ => by
+      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, _, _, h⟩ := h
+      split at h <;> simp_all
+  | .unpack op inp outs, h, u, hu => by
+      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, vs, _, h⟩ := h
+      split at h
+      · simp only [Option.pure_def, Option.some.injEq] at h; subst h
+        exact hr_unpack_keeps outs vs _ ‹_› u hu
+      · simp at h
+  | .witnessTyped g _ args outs _, h, u, hu => by
+      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, h⟩ := h
+      split at h
+      · split at h
+        · simp only [Option.bind_eq_some_iff] at h
+          obtain ⟨_, _, ⟨vals, w⟩, _, h⟩ := h
+          split at h
+          · simp only [Option.pure_def, Option.some.injEq] at h; rw [← h]
+          · simp at h
+        · simp at h; rw [h]
+      · simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨act, _, h⟩ := h
+        split at h
+        · simp only [Option.bind_eq_some_iff] at h
+          obtain ⟨_, _, ⟨vals, w⟩, _, env, he, h⟩ := h
+          simp only [Option.pure_def, Option.some.injEq] at h
+          subst h
+          exact assignTyped_unchanged p he u hu
+        · simp only [Option.bind_eq_some_iff] at h
+          obtain ⟨⟨env, _⟩, he, h⟩ := h
+          simp only [Option.pure_def, Option.some.injEq] at h
+          subst h
+          exact readAllTyped_unchanged he u hu
+  | .ledgerTyped g reads ops, h, u, hu => by
+      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨_, _, h⟩ := h
+      split at h
+      · simp at h; rw [h]
+      · simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨act, _, h⟩ := h
+        split at h
+        · simp only [Option.bind_eq_some_iff] at h
+          obtain ⟨_, _, ⟨vals, l⟩, _, env, he, _, _, h⟩ := h
+          simp only [Option.pure_def, Option.some.injEq] at h
+          subst h
+          exact assignLedgerTyped_unchanged p he u hu
+        · simp only [Option.bind_eq_some_iff] at h
+          obtain ⟨⟨env, _⟩, he, _, _, h⟩ := h
+          simp only [Option.pure_def, Option.some.injEq] at h
+          subst h
+          exact readLedgerTyped_unchanged he u hu
 
 include hp in
 theorem ledgerGroups_none_of_slot {env : Env} (active : Bool) : ∀ (ops : List (Impact.Op Expr)) (y : Expr × Nat),
@@ -444,7 +544,8 @@ theorem Stmt.exec_none_of_slot {st : RunState} : ∀ (s : Stmt) (y : Expr × Nat
         | none => rfl
         | some gv =>
             simp only [Option.bind_some]
-            rw [if_neg (by cases ops <;> simp_all)]
+            split
+            · exfalso; cases ops <;> simp_all
             cases asBool gv with
             | none => rfl
             | some act =>
@@ -456,6 +557,30 @@ theorem Stmt.exec_none_of_slot {st : RunState} : ∀ (s : Stmt) (y : Expr × Nat
                     have hk := hr_readAll_keeps _ _ _ _ _ hr
                     have hb' := hb.congr (hr_agree_of_keeps (fun u hu => hk u (by
                       simpa [List.map_map, Function.comp_def] using hu)) hd)
+                    simp [ledgerGroups_none_of_slot hp act ops y h hb']
+  | .witnessTyped g .., y, h, hb => by
+      simp [Stmt.exec, Expr.eval_none_of_slot hp g y h hb]
+  | .ledgerTyped g reads ops, y, h, hb => by
+      simp only [Stmt.hashSlots, List.mem_append, List.mem_filter] at h
+      rcases h with h | ⟨h, hd⟩
+      · simp [Stmt.exec, Expr.eval_none_of_slot hp g y h hb]
+      · have hne : ops ≠ [] := by rintro rfl; simp at h
+        simp only [Stmt.exec, Option.bind_eq_bind]
+        cases g.eval p st.env with
+        | none => rfl
+        | some gv =>
+            simp only [Option.bind_some]
+            split
+            · exfalso; cases ops <;> simp_all
+            cases asBool gv with
+            | none => rfl
+            | some act =>
+                simp only [Option.bind_some]
+                cases hr : readLedgerTyped p act st.env reads st.pub with
+                | none => rfl
+                | some r =>
+                    obtain ⟨env, pub⟩ := r
+                    have hb' := hb.congr (hr_agree_of_keeps (readLedgerTyped_unchanged hr) hd)
                     simp [ledgerGroups_none_of_slot hp act ops y h hb']
 
 include hp in
@@ -483,7 +608,8 @@ theorem Stmt.step_none_of_slot {ω σ : Type} {O : Oracles ω σ} {st : Exec.Sta
         | none => rfl
         | some gv =>
             simp only [Option.bind_some]
-            rw [if_neg (by cases ops <;> simp_all)]
+            split
+            · exfalso; cases ops <;> simp_all
             cases asBool gv with
             | none => rfl
             | some act =>
@@ -508,6 +634,49 @@ theorem Stmt.step_none_of_slot {ω σ : Type} {O : Oracles ω σ} {st : Exec.Sta
                     rcases hu (reads.map fun _ => 0) with ha | ⟨env', ha, hb'⟩
                     · simp [ha]
                     · simp [ha, ledgerGroups_none_of_slot hp false ops y h hb']
+  | .witnessTyped g .., y, h, hb => by
+      simp [Exec.step, Expr.eval_none_of_slot hp g y h hb]
+  | .ledgerTyped g reads ops, y, h, hb => by
+      simp only [Stmt.hashSlots, List.mem_append, List.mem_filter] at h
+      rcases h with h | ⟨h, hd⟩
+      · simp [Exec.step, Expr.eval_none_of_slot hp g y h hb]
+      · have hne : ops ≠ [] := by rintro rfl; simp at h
+        simp only [Exec.step, Option.bind_eq_bind]
+        cases g.eval p st.env with
+        | none => rfl
+        | some gv =>
+            simp only [Option.bind_some]
+            split
+            · exfalso; cases ops <;> simp_all
+            cases asBool gv with
+            | none => rfl
+            | some act =>
+                simp only [Option.bind_some]
+                cases act with
+                | true =>
+                    simp only [ite_true]
+                    cases Exec.request p st.env ops with
+                    | none => rfl
+                    | some req =>
+                        simp only [Option.bind_some]
+                        cases O.ledger req st.ledger with
+                        | none => rfl
+                        | some r =>
+                            obtain ⟨vals, l⟩ := r
+                            simp only [Option.bind_some]
+                            cases ha : assignLedgerTyped p st.env reads vals with
+                            | none => simp
+                            | some env' =>
+                                simp [ledgerGroups_none_of_slot hp true ops y h
+                                  (hb.congr (hr_agree_of_keeps (assignLedgerTyped_unchanged p ha) hd))]
+                | false =>
+                    simp only [Bool.false_eq_true, ite_false]
+                    cases ha : readLedgerTyped p false st.env reads [] with
+                    | none => simp
+                    | some r =>
+                        obtain ⟨env', _⟩ := r
+                        simp [ledgerGroups_none_of_slot hp false ops y h
+                          (hb.congr (hr_agree_of_keeps (readLedgerTyped_unchanged ha) hd))]
 
 end Stmts
 
@@ -571,7 +740,7 @@ theorem weakenOuts_dropped {F : List (Expr × Nat)} {v : Var} {n : Nat} {rest : 
     (hc : (hashImplied F (.var v) n && !(rest.any fun o => o.1 == v)) = true) :
     n < 255 ∧ (∃ y ∈ F, y.1 = .var v ∧ y.2 ≤ n) ∧ v ∉ rest.map Prod.fst := by
   simp only [hashImplied, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, beq_iff_eq,
-    Bool.not_eq_true', List.any_eq_false, not_exists, not_and] at hc
+    Bool.not_eq_true', List.any_eq_false] at hc
   obtain ⟨⟨hn, y, hy, hye, hyw⟩, hr⟩ := hc
   refine ⟨hn, ⟨y, hy, hye, hyw⟩, ?_⟩
   simp only [List.mem_map, not_exists, not_and]
@@ -595,9 +764,9 @@ theorem hr_readAll_weaken {p : Prims} {F : List (Expr × Nat)} {β : Type} (K : 
             obtain ⟨x, s'⟩ := xs
             simp only [Option.bind_some]
             by_cases hh : Range.holds x (.bits n) = true
-            · simp only [hh, ite_true, Option.pure_def, Option.bind_some]
+            · simp only [hh, ite_true]
               exact hr_readAll_weaken K hK active rest _ _
-            · simp only [hh, Option.pure_def, Option.bind_none]
+            · simp only [hh, Option.bind_none]
               cases hr : readAll active (env.set v x) (weakenOuts F rest) s' with
               | none => rfl
               | some r =>
@@ -606,10 +775,10 @@ theorem hr_readAll_weaken {p : Prims} {F : List (Expr × Nat)} {β : Type} (K : 
                   apply hK env' r' y hy
                   intro w hw
                   rw [hye] at hw
-                  simp only [Expr.eval, Option.some.injEq] at hw
                   have hk := hr_readAll_keeps _ _ _ _ _ hr v (by rw [weakenOuts_fst]; exact hv)
-                  rw [← hw, hk]
-                  simpa [Env.set] using hr_not_lt_of_not_holds hn hyw hh
+                  simp only [Expr.eval_var, hk, Env.set, Env.setVal, ite_true, Zkir.Value.asNative,
+                    Option.some.injEq] at hw
+                  rw [← hw]; exact hr_not_lt_of_not_holds hn hyw hh
       · simp only [readAll, Option.bind_eq_bind]
         cases Zkir.readOne active stream with
         | none => rfl
@@ -652,10 +821,10 @@ theorem hr_assign_weaken {p : Prims} {F : List (Expr × Nat)} {β : Type} (K : E
               apply hK env' y hy
               intro w hw
               rw [hye] at hw
-              simp only [Expr.eval, Option.some.injEq] at hw
               have hk := hr_assign_keeps _ _ _ _ hr v (by rw [weakenOuts_fst]; exact hv)
-              rw [← hw, hk]
-              simpa [Env.set] using hr_not_lt_of_not_holds hn hyw hh
+              simp only [Expr.eval_var, hk, Env.set, Env.setVal, ite_true, Zkir.Value.asNative,
+                Option.some.injEq] at hw
+              rw [← hw]; exact hr_not_lt_of_not_holds hn hyw hh
       · simp only [Exec.assign]
         split <;> simp [hr_assign_weaken K hK rest]
   | (v, none) :: rest, env, x :: xs | (v, some .zero) :: rest, env, x :: xs
@@ -776,7 +945,7 @@ theorem hashRangesGo_execAll : ∀ (L : List Stmt) (st : RunState),
       | witness g name args outs shape =>
           simp only [hashRangesGo, execAll, ih]
           exact exec_witness_weaken _ cert st g name args outs shape
-      | bind | assert | ledger => simp only [hashRangesGo, execAll, ih]
+      | bind | assert | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped => simp only [hashRangesGo, execAll, ih]
 
 include hp in
 /-- ... and so does the executor, for any oracles. -/
@@ -818,7 +987,7 @@ theorem hashRangesGo_steps {ω σ : Type} (O : Oracles ω σ) : ∀ (L : List St
       | witness g name args outs shape =>
           simp only [hashRangesGo, Exec.steps, ih]
           exact step_witness_weaken O _ cert st g name args outs shape
-      | bind | assert | ledger => simp only [hashRangesGo, Exec.steps, ih]
+      | bind | assert | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped => simp only [hashRangesGo, Exec.steps, ih]
 
 include hp in
 /-- `Circuit.hashRanges` is sound for hash functions that refuse inputs that
@@ -863,6 +1032,6 @@ theorem hashRangesGo_ledgerProblem : ∀ (L : List Stmt), (∀ s ∈ L, s.ledger
       | witness g name args outs shape =>
           simp only [hashRangesGo]
           exact hr_forall_cons_of rfl ih
-      | bind | assert | ledger => simpa only [hashRangesGo] using hr_forall_cons_of hs ih
+      | bind | assert | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped => simpa only [hashRangesGo] using hr_forall_cons_of hs ih
 
 end Damp.IR

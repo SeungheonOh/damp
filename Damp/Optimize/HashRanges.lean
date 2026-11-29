@@ -34,6 +34,7 @@ functions, not of every `Prims`: the pass is sound for every `p` with
 to Damp's implementation of the persistent hash, as `foldHashes` is.
 -/
 import Damp.Optimize.Pass
+import Damp.IR.LedgerCheck
 
 namespace Damp.IR
 open Damp.Zkir (AlignAtom)
@@ -57,9 +58,11 @@ def alignSlots {α : Type} : List AlignAtom → List α → List (α × Nat)
 
 mutual
 /-- Every expression that some persistent hash inside `e` reads as bytes, with
-    its width. Evaluating `e` evaluates every subexpression, so all of them. -/
+    its width. Evaluating `e` evaluates every subexpression, so all of them.
+    The arguments of a `zop` are evaluated as typed values, which says nothing
+    about their field values, so nothing is collected from them. -/
 def Expr.hashSlots : Expr → List (Expr × Nat)
-  | .var _ | .const _ | .invalid _ => []
+  | .var _ | .const _ | .invalid _ | .zop .. => []
   | .add a b | .mul a b | .lt _ a b | .eq a b => a.hashSlots ++ b.hashSlots
   | .neg a | .disclose a | .divmod _ _ a => a.hashSlots
   | .select c a b => c.hashSlots ++ a.hashSlots ++ b.hashSlots
@@ -75,20 +78,29 @@ def Stmt.binds : Stmt → List Var
   | .bind v _ _ => [v]
   | .witness _ _ _ outs _ => outs.map (·.1)
   | .ledger _ reads _ => reads
-  | _ => []
+  | .bindVal v _ _ => [v]
+  | .unpack _ _ outs => outs
+  | .witnessTyped _ _ _ outs _ => outs.map (·.1)
+  | .ledgerTyped _ reads _ => ledgerTypedBoundVars reads
+  | .assert .. | .constrain .. | .constrainEq .. => []
 
 /-- What a statement certainly hashes, in the environment it starts from:
     the hash slots of everything it evaluates whatever its guard (not the
     arguments of a witness call, which only the executor evaluates, and only
     when the guard holds). The operands of a ledger statement are evaluated
     after its reads are bound, so only slots that mention none of its reads
-    count. -/
+    count. A typed binding, equality constraint or unpacking evaluates its
+    expressions as typed values, so nothing is collected from it. -/
 def Stmt.hashSlots : Stmt → List (Expr × Nat)
   | .bind _ _ e | .assert e _ | .constrain e _ => e.hashSlots
-  | .witness g .. => g.hashSlots
+  | .witness g .. | .witnessTyped g .. => g.hashSlots
   | .ledger g reads ops =>
       g.hashSlots ++ ((ops.flatMap fun op => Expr.hashSlotsList (op.encode Expr.const)).filter
         fun x => x.1.vars.all fun v => !reads.contains v)
+  | .ledgerTyped g reads ops =>
+      g.hashSlots ++ ((ops.flatMap fun op => Expr.hashSlotsList (op.encode Expr.const)).filter
+        fun x => x.1.vars.all fun v => !(ledgerTypedBoundVars reads).contains v)
+  | .bindVal .. | .constrainEq .. | .unpack .. => []
 
 /-- `e` is certainly hashed as an element of at most `n` bits, and a check of
     `n` bits can therefore go. -/

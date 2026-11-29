@@ -26,9 +26,10 @@ The optimized circuit is what both the ZKIR emitter and the executor see, so
 they stay in agreement by construction.
 -/
 import Damp.IR.Semantics
+import Damp.IR.LedgerCheck
 
 namespace Damp.IR
-open Damp.Zkir (fitsBits)
+open Damp.Zkir (fitsBits IrType)
 
 /-! ## What cannot fail -/
 
@@ -43,21 +44,23 @@ def Expr.isBool (bools : List Var) : Expr → Bool
   | _ => false
 
 mutual
-/-- Whether an expression certainly has a value, given the variables known to
-    be 0 or 1. Comparisons and persistent hashes can fail; so can a conditional
-    whose condition might not be 0 or 1. -/
-def Expr.total (bools : List Var) : Expr → Bool
-  | .var _ | .const _ => true
-  | .add a b | .mul a b | .eq a b => a.total bools && b.total bools
-  | .neg a | .disclose a => a.total bools
-  | .divmod _ bits a => decide (bits ≤ 248) && a.total bools
-  | .select c a b => c.isBool bools && c.total bools && a.total bools && b.total bools
-  | .hash xs => Expr.totalList bools xs
-  | .lt .. | .phash .. | .invalid _ => false
+/-- Whether an expression certainly has a native field value, given the variables
+    known to be 0 or 1 and the variables that may hold non-native values.
+    Comparisons, persistent hashes, and `zop`s can fail or be non-native; so can
+    a conditional whose condition might not be 0 or 1. -/
+def Expr.total (bools : List Var) (nonNatives : List Var := []) : Expr → Bool
+  | .var v => bools.contains v || !nonNatives.contains v
+  | .const _ => true
+  | .add a b | .mul a b | .eq a b => a.total bools nonNatives && b.total bools nonNatives
+  | .neg a | .disclose a => a.total bools nonNatives
+  | .divmod _ bits a => decide (bits ≤ 248) && a.total bools nonNatives
+  | .select c a b => c.isBool bools && c.total bools nonNatives && a.total bools nonNatives && b.total bools nonNatives
+  | .hash xs => Expr.totalList bools nonNatives xs
+  | .lt .. | .phash .. | .invalid _ | .zop .. => false
 /-- Every expression in the list is `total`. -/
-def Expr.totalList (bools : List Var) : List Expr → Bool
+def Expr.totalList (bools : List Var) (nonNatives : List Var := []) : List Expr → Bool
   | [] => true
-  | x :: xs => x.total bools && Expr.totalList bools xs
+  | x :: xs => x.total bools nonNatives && Expr.totalList bools nonNatives xs
 end
 
 /-! ## Expressions -/
@@ -72,10 +75,10 @@ def mkAdd : Expr → Expr → Expr
   | a, b => .add a b
 
 /-- `0 * e` is `0` only when `e` cannot fail. -/
-def mkMul : Expr → Expr → Expr
+def mkMul (nonNatives : List Var := []) : Expr → Expr → Expr
   | .const x, .const y => canon (Fr.ofInt x * Fr.ofInt y)
-  | .const 0, e => if e.total [] then .const 0 else .mul (.const 0) e
-  | e, .const 0 => if e.total [] then .const 0 else .mul e (.const 0)
+  | .const 0, e => if e.total [] nonNatives then .const 0 else .mul (.const 0) e
+  | e, .const 0 => if e.total [] nonNatives then .const 0 else .mul e (.const 0)
   | .const 1, e => e
   | e, .const 1 => e
   | a, b => .mul a b
@@ -95,45 +98,47 @@ def mkLt (bits : Nat) : Expr → Expr → Expr
   | a, b => .lt bits a b
 
 /-- `e == e` is `1` only when `e` cannot fail. -/
-def mkEq : Expr → Expr → Expr
+def mkEq (nonNatives : List Var := []) : Expr → Expr → Expr
   | .const x, .const y => canon (Fr.ofBool (Fr.ofInt x = Fr.ofInt y))
-  | a, b => if a == b && a.total [] then .const 1 else .eq a b
+  | a, b => if a == b && a.total [] nonNatives then .const 1 else .eq a b
 
 /-- `select` when the two branches differ. A constant condition picks a branch
     only when the dropped branch cannot fail. -/
-def mkSelectDistinct : Expr → Expr → Expr → Expr
+def mkSelectDistinct (nonNatives : List Var := []) : Expr → Expr → Expr → Expr
   | .const c, a, b =>
-      if Fr.ofInt c = 1 ∧ b.total [] then a
-      else if Fr.ofInt c = 0 ∧ a.total [] then b
+      if Fr.ofInt c = 1 ∧ b.total [] nonNatives then a
+      else if Fr.ofInt c = 0 ∧ a.total [] nonNatives then b
       else .select (.const c) a b
   | .select s (.const 0) (.const 1), a, b => .select s b a
   | c, a, b => .select c a b
 
 /-- A conditional whose branches are the same expression is that expression,
     provided the condition cannot fail and is certainly 0 or 1. -/
-def mkSelect (c a b : Expr) : Expr :=
-  if a == b && c.total [] && c.isBool [] then a else mkSelectDistinct c a b
+def mkSelect (nonNatives : List Var := []) (c a b : Expr) : Expr :=
+  if a == b && c.total [] nonNatives && c.isBool [] then a else mkSelectDistinct nonNatives c a b
 
 mutual
 /-- Simplify an expression, bottom up. -/
-def Expr.simp : Expr → Expr
-  | .add a b => mkAdd a.simp b.simp
-  | .mul a b => mkMul a.simp b.simp
-  | .neg a => mkNeg a.simp
-  | .lt bits a b => mkLt bits a.simp b.simp
-  | .eq a b => mkEq a.simp b.simp
-  | .select c a b => mkSelect c.simp a.simp b.simp
-  | .divmod quot bits a => .divmod quot bits a.simp
-  | .hash xs => .hash (Expr.simpList xs)
-  | .phash high align xs => .phash high align (Expr.simpList xs)
+def Expr.simp (nonNatives : List Var := []) : Expr → Expr
+  | .add a b => mkAdd (a.simp nonNatives) (b.simp nonNatives)
+  | .mul a b => mkMul nonNatives (a.simp nonNatives) (b.simp nonNatives)
+  | .neg a => mkNeg (a.simp nonNatives)
+  | .lt bits a b => mkLt bits (a.simp nonNatives) (b.simp nonNatives)
+  | .eq a b => mkEq nonNatives (a.simp nonNatives) (b.simp nonNatives)
+  | .select c a b => mkSelect nonNatives (c.simp nonNatives) (a.simp nonNatives) (b.simp nonNatives)
+  | .divmod quot bits a => .divmod quot bits (a.simp nonNatives)
+  | .hash xs => .hash (Expr.simpList nonNatives xs)
+  | .phash high align xs => .phash high align (Expr.simpList nonNatives xs)
   | .var v => .var v
   | .const c => .const c
   | .invalid msg => .invalid msg
   -- The disclosure check has run by now; the marker is dropped.
-  | .disclose e => e.simp
-def Expr.simpList : List Expr → List Expr
+  | .disclose e => e.simp nonNatives
+  -- `zop` evaluates to arbitrary `Value`, not `Fr`, so sub-expressions keep their exact form.
+  | .zop op args => .zop op args
+def Expr.simpList (nonNatives : List Var := []) : List Expr → List Expr
   | [] => []
-  | x :: xs => x.simp :: Expr.simpList xs
+  | x :: xs => x.simp nonNatives :: Expr.simpList nonNatives xs
 end
 
 /-! ## Statements -/
@@ -154,6 +159,7 @@ def Expr.subst (σ : List (Var × Expr)) : Expr → Expr
   | .divmod quot bits a => .divmod quot bits (a.subst σ)
   | .hash xs => .hash (Expr.substList σ xs)
   | .phash high align xs => .phash high align (Expr.substList σ xs)
+  | .zop op args => .zop op (Expr.substList σ args)
 def Expr.substList (σ : List (Var × Expr)) : List Expr → List Expr
   | [] => []
   | x :: xs => x.subst σ :: Expr.substList σ xs
@@ -176,37 +182,39 @@ def Range.implies : Range → Range → Bool
 mutual
 /-- `select c 1 0` is `c` when `c` is 0 or 1, and `select c a a` is `a` when
     `c` cannot fail and is 0 or 1. -/
-def Expr.boolSimp (bools : List Var) : Expr → Expr
+def Expr.boolSimp (bools : List Var) (nonNatives : List Var := []) : Expr → Expr
   | .select c a b =>
-      let c := c.boolSimp bools
-      let a := a.boolSimp bools
-      let b := b.boolSimp bools
-      if a == b && c.total bools && c.isBool bools then a
+      let c := c.boolSimp bools nonNatives
+      let a := a.boolSimp bools nonNatives
+      let b := b.boolSimp bools nonNatives
+      if a == b && c.total bools nonNatives && c.isBool bools then a
       else
         match a, b with
         | .const 1, .const 0 => if c.isBool bools then c else .select c a b
         | _, _ => .select c a b
-  | .add a b => .add (a.boolSimp bools) (b.boolSimp bools)
-  | .mul a b => .mul (a.boolSimp bools) (b.boolSimp bools)
-  | .neg a => .neg (a.boolSimp bools)
-  | .lt bits a b => .lt bits (a.boolSimp bools) (b.boolSimp bools)
-  | .eq a b => .eq (a.boolSimp bools) (b.boolSimp bools)
-  | .divmod quot bits a => .divmod quot bits (a.boolSimp bools)
-  | .hash xs => .hash (Expr.boolSimpList bools xs)
-  | .phash high align xs => .phash high align (Expr.boolSimpList bools xs)
-  | .disclose e => .disclose (e.boolSimp bools)
+  | .add a b => .add (a.boolSimp bools nonNatives) (b.boolSimp bools nonNatives)
+  | .mul a b => .mul (a.boolSimp bools nonNatives) (b.boolSimp bools nonNatives)
+  | .neg a => .neg (a.boolSimp bools nonNatives)
+  | .lt bits a b => .lt bits (a.boolSimp bools nonNatives) (b.boolSimp bools nonNatives)
+  | .eq a b => .eq (a.boolSimp bools nonNatives) (b.boolSimp bools nonNatives)
+  | .divmod quot bits a => .divmod quot bits (a.boolSimp bools nonNatives)
+  | .hash xs => .hash (Expr.boolSimpList bools nonNatives xs)
+  | .phash high align xs => .phash high align (Expr.boolSimpList bools nonNatives xs)
+  | .disclose e => .disclose (e.boolSimp bools nonNatives)
   | .var v => .var v
   | .const c => .const c
   | .invalid msg => .invalid msg
-def Expr.boolSimpList (bools : List Var) : List Expr → List Expr
+  | .zop op args => .zop op args
+def Expr.boolSimpList (bools : List Var) (nonNatives : List Var := []) : List Expr → List Expr
   | [] => []
-  | x :: xs => x.boolSimp bools :: Expr.boolSimpList bools xs
+  | x :: xs => x.boolSimp bools nonNatives :: Expr.boolSimpList bools nonNatives xs
 end
 
 /-- What the pass knows at a point of the circuit. `known` relates the
     original circuit's variables to expressions over the optimized circuit's
     variables (bindings of constants and copies are not emitted); `bools` and
-    `checked` are facts about the optimized circuit's variables. -/
+    `checked` are facts about the optimized circuit's variables; `nonNatives`
+    lists variables that may ever hold non-native values in the circuit. -/
 structure Facts where
   /-- Variables known to equal a constant or another variable. -/
   known : List (Var × Expr) := []
@@ -214,15 +222,19 @@ structure Facts where
   bools : List Var := []
   /-- Expressions known to have a value that passes the range check. -/
   checked : List (Expr × Range) := []
+  /-- Variables anywhere in the circuit that may hold non-native values. -/
+  nonNatives : List Var := []
 
 /-- Rewrite an expression with what is known. -/
-def Facts.rw (f : Facts) (e : Expr) : Expr := ((e.subst f.known).simp).boolSimp f.bools
+def Facts.rw (f : Facts) (e : Expr) : Expr :=
+  ((e.subst f.known).simp f.nonNatives).boolSimp f.bools f.nonNatives
 
 /-- Forget every fact about these variables, which are about to be bound. -/
 def Facts.forget (f : Facts) (vs : List Var) : Facts where
   known := f.known.filter fun (u, _) => !vs.contains u
   bools := f.bools.filter (!vs.contains ·)
   checked := f.checked.filter fun (e, _) => e.vars.all (!vs.contains ·)
+  nonNatives := f.nonNatives
 
 /-- Whether binding these variables would change a value the pass relies on: a
     known value that mentions one of them, for a variable that is not itself
@@ -285,11 +297,12 @@ def opOperands (op : Impact.Op Expr) : List Expr := op.encode Expr.const
 /-- A ledger statement that certainly runs nothing observable: the guard is the
     constant 0 and every operand (evaluated even then) cannot fail, or there is
     nothing in it. -/
-def ledgerSkipped (g : Expr) (bools : List Var) (reads : List Var) (ops : List (Impact.Op Expr)) : Bool :=
+def ledgerSkipped (g : Expr) (bools : List Var) (nonNatives : List Var) (reads : List Var)
+    (ops : List (Impact.Op Expr)) : Bool :=
   match g with
   | .const c =>
       (reads.isEmpty && ops.isEmpty) ||
-      (Fr.ofInt c = 0 && ops.all fun op => Expr.totalList bools (opOperands op))
+      (Fr.ofInt c = 0 && ops.all fun op => Expr.totalList bools nonNatives (opOperands op))
   | _ => false
 
 /-- Optimize one statement: the statements that replace it and the facts after
@@ -298,7 +311,11 @@ def Stmt.optimize (f : Facts) : Stmt → Option (List Stmt × Facts)
   | .bind v hint e =>
       match f.rw e with
       | .const c => some ([], { f with known := (v, .const c) :: f.known })
-      | .var w => some ([], { f with known := (v, .var w) :: f.known })
+      | .var w =>
+          if f.bools.contains w || !f.nonNatives.contains w then
+            some ([], { f with known := (v, .var w) :: f.known })
+          else if f.clash [v] then none
+          else some ([.bind v hint (.var w)], f.forget [v])
       | e' =>
           if f.clash [v] then none
           else
@@ -329,7 +346,7 @@ def Stmt.optimize (f : Facts) : Stmt → Option (List Stmt × Facts)
       let g := f.rw guard
       -- If nothing runs, the reads are zero, and the operands are evaluated with them.
       let f0 := { f with known := reads.map (fun v => (v, Expr.const 0)) ++ f.known }
-      if ledgerSkipped g f0.bools reads (ops.map (·.map f0.rw)) then some ([], f0)
+      if ledgerSkipped g f0.bools f0.nonNatives reads (ops.map (·.map f0.rw)) then some ([], f0)
       else if f.clash reads then none
       else if f.knows reads then none
       else
@@ -337,6 +354,26 @@ def Stmt.optimize (f : Facts) : Stmt → Option (List Stmt × Facts)
         -- sent to the ledger before them (see `Facts.knows`).
         let f' := f.forget reads
         some ([.ledger g reads (ops.map (·.map f'.rw))], f')
+  | .bindVal v hint e =>
+      if f.clash [v] then none
+      else some ([.bindVal v hint (e.subst f.known)], f.forget [v])
+  | .constrainEq a b =>
+      some ([.constrainEq (a.subst f.known) (b.subst f.known)], f)
+  | .unpack op inp outs =>
+      if f.clash outs then none
+      else some ([.unpack op (inp.subst f.known) outs], f.forget outs)
+  | .witnessTyped guard name args outs shape =>
+      let g := f.rw guard
+      let vs := outs.map (·.1)
+      if f.clash vs then none
+      else some ([.witnessTyped g name (args.map (Expr.subst f.known)) outs shape], f.forget vs)
+  | .ledgerTyped guard reads ops =>
+      let g := f.rw guard
+      let vs := ledgerTypedBoundVars reads
+      if f.clash vs || f.knows vs then none
+      else
+        let f' := f.forget vs
+        some ([.ledgerTyped g reads (ops.map (·.map f'.rw))], f')
 
 /-- Optimize a list of statements in order. -/
 def Stmt.optimizeAll (f : Facts) : List Stmt → Option (List Stmt × Facts)
@@ -346,10 +383,16 @@ def Stmt.optimizeAll (f : Facts) : List Stmt → Option (List Stmt × Facts)
       let (b, f2) ← Stmt.optimizeAll f1 rest
       pure (a ++ b, f2)
 
+/-- Rewrite circuit outputs: native outputs with full `f.rw`, typed outputs with `Expr.subst f.known`. -/
+def rwOutputs (f : Facts) : List (Expr × IrType) → List (Expr × IrType)
+  | [] => []
+  | (e, .wire .native) :: rest => (f.rw e, .wire .native) :: rwOutputs f rest
+  | (e, ty) :: rest => (e.subst f.known, ty) :: rwOutputs f rest
+
 /-- Optimize a circuit. A circuit the pass gives up on is returned unchanged. -/
 def Circuit.simplify (c : Circuit) : Circuit :=
-  match Stmt.optimizeAll {} c.body.toList with
-  | some (body, f) => { c with body := body.toArray, outputs := c.outputs.map f.rw }
+  match Stmt.optimizeAll { nonNatives := c.typedVars } c.body.toList with
+  | some (body, f) => { c with body := body.toArray, outputs := rwOutputs f c.outputs }
   | none => c
 
 end Damp.IR

@@ -16,7 +16,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 def prims : Zkir.Prims where
   transientHash xs := xs.foldl (· + ·) 0
@@ -46,8 +46,8 @@ private def one := mk 1 [.assert (.eq (.var 0) (.const 1)) "a"] []
 #guard accepts one [1] && !accepts one [5]
 -- The same rewrite inside a `select` would not be exact: `select (e == 1) a b`
 -- is `b` for e = 5, while `select e a b` fails. The pass touches `assert` only.
-#guard (Expr.select (.eq (.var 0) (.const 1)) (.const 7) (.const 8)).eval prims (fun _ => 5) == some 8
-#guard (Expr.select (.var 0) (.const 7) (.const 8)).eval prims (fun _ => 5) == none
+#guard (Expr.select (.eq (.var 0) (.const 1)) (.const 7) (.const 8)).eval prims (fun _ => .native 5) == some 8
+#guard (Expr.select (.var 0) (.const 7) (.const 8)).eval prims (fun _ => .native 5) == none
 
 /-! ### Commutative duplicates -/
 

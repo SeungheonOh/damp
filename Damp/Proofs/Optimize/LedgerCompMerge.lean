@@ -19,7 +19,7 @@ private theorem defs_after_ledger_nil (D : Defs) (g : Expr) (ops : List (Op Expr
 
 private theorem bounds_stmt_ledger_nil (f : Bounds.UB) (g : Expr) (ops : List (Op Expr)) :
     (Bounds.stmt f (.ledger g [] ops)).2 = f := by
-  simp [Bounds.stmt, Bounds.forget]
+  simp [Bounds.stmt, Bounds.forget, Bounds.natives]
 
 private theorem alignedSame_eq {a b : Aligned Expr} (h : alignedSame a b = true) : a = b := by
   rcases a with ⟨aa, av⟩; rcases b with ⟨ba, bv⟩
@@ -85,7 +85,7 @@ private theorem evalList_append_isSome (p : Prims) (env : Env) :
 
 private theorem evalList_cons_const_isSome (p : Prims) (env : Env) (k : Int) (es : List Expr) :
     (Expr.evalList p env (Expr.const k :: es)).isSome = (Expr.evalList p env es).isSome := by
-  simp only [Expr.evalList, Expr.eval, Option.bind_eq_bind, Option.pure_def, Option.bind_some]
+  simp only [Expr.evalList, Expr.eval_const, Option.bind_eq_bind, Option.pure_def, Option.bind_some]
   rw [bind_pure_isSome]
 
 private theorem evalList_consts_append_isSome (p : Prims) (env : Env) :
@@ -136,7 +136,7 @@ private theorem op_mapM_isSome_iff_encode (p : Prims) (env : Env) (op : Op Expr)
   cases op with
   | lt | eq | type | size | and | or | neg | log | root | pop | add | sub | member | ckpt
   | pushNull _ | rem _ | dup _ | swap _ | ins _ _ | branch _ | jmp _ | concat _ | concatCached _ =>
-      simp [Op.mapM, Op.encode, Expr.evalList, Expr.eval]
+      simp [Op.mapM, Op.encode, Expr.evalList, Expr.eval_const]
   | addi e | subi e =>
       simp only [Op.mapM, Op.encode, Option.bind_eq_bind, Option.pure_def]
       rw [bind_pure_isSome, evalList_cons_const_isSome]
@@ -170,7 +170,7 @@ private theorem op_mapM_isSome_iff_encode (p : Prims) (env : Env) (op : Op Expr)
   | idxStack path =>
       simp only [Op.mapM, Op.encode, Option.bind_eq_bind, Option.pure_def]
       rw [bind_pure_isSome, List.cons_append, evalList_cons_const_isSome, evalList_append_isSome,
-          show (Expr.evalList p env [Expr.const (-1)]).isSome = true by simp [Expr.evalList, Expr.eval],
+          show (Expr.evalList p env [Expr.const (-1)]).isSome = true by simp [Expr.evalList, Expr.eval_const],
           Bool.and_true]
       induction path with
       | nil => rfl
@@ -216,10 +216,11 @@ private theorem compMerge_step {ω σ : Type} (p : Prims) (O : Exec.Oracles ω �
     rcases hnot with hn | hn
     · have he := isNot_eval hD hn
       rcases h01 with rfl | rfl
-      · exact Or.inr ⟨hx₁, by simp [he, Expr.eval, hx₁, asBool_zero, Fr.ofInt_one]⟩
-      · exact Or.inl ⟨hx₁, by simp [he, Expr.eval, hx₁, asBool_one, Fr.ofInt_zero]⟩
+      · exact Or.inr ⟨hx₁, by simp [he, Expr.eval_select, Expr.eval_const, hx₁, asBool_zero, Fr.ofInt_one]⟩
+      · exact Or.inl ⟨hx₁, by simp [he, Expr.eval_select, Expr.eval_const, hx₁, asBool_one, Fr.ofInt_zero]⟩
     · have he := isNot_eval hD hn
-      simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def, Fr.ofInt_zero, Fr.ofInt_one] at he
+      simp only [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, Option.pure_def, Fr.ofInt_zero,
+        Fr.ofInt_one] at he
       cases hg2 : g₂.eval p s.env with
       | none => simp [hg2, hx₁] at he
       | some v₂ =>
@@ -247,7 +248,7 @@ private theorem compMerge_step {ω σ : Type} (p : Prims) (O : Exec.Oracles ω �
                 exact Or.inr ⟨by rw [hx₁, he], by rw [hv1]⟩
   have hreq_gr : ∀ act, (Exec.request p s.env ops).isSome = (ledgerGroups p s.env act ops).isSome :=
     fun act => request_isSome_iff_ledgerGroups p s.env act ops
-  have hconst1 : (Expr.const 1).eval p s.env = some 1 := by simp [Expr.eval, Fr.ofInt_one]
+  have hconst1 : (Expr.const 1).eval p s.env = some 1 := by simp [Expr.eval_const, Fr.ofInt_one]
   have hb0 : asBool (0 : Fr) = some false := rfl
   have hb1 : asBool (1 : Fr) = some true := by decide
   rcases hinv with ⟨hg1, hg2⟩ | ⟨hg1, hg2⟩
@@ -310,10 +311,10 @@ private theorem step_stepOK {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) 
   keeps _ _ t h u hu := Stmt.step_keeps t h u hu
   check st t ht := step_check p O st t ht
   bind st st' v _ e h := by
-    simp only [Exec.step] at h
-    cases he : e.eval p st.env with
-    | none => simp [he] at h
-    | some x => simp [he] at h; subst h; simp [Env.set]
+    simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    simp [Env.set, Env.setVal, hx, Zkir.Value.asNative]
 
 private theorem mergeGo_step_cases (D : Defs) (f : Bounds.UB) (s₁ s₂ : Stmt) (rest : List Stmt) :
     mergeGo D f (s₁ :: s₂ :: rest) = s₁ :: mergeGo (D.after s₁) (Bounds.stmt f s₁).2 (s₂ :: rest) ∨
@@ -434,13 +435,14 @@ end LedgerCompMerge
 theorem Circuit.ledgerCompMerge_soundLedger : Pass.SoundLedger Circuit.ledgerCompMerge := by
   refine ⟨fun {ω} H p w _ c inputs pr σ _ => ?_⟩
   simp only [Exec.run, Circuit.ledgerCompMerge, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
-      have e := LedgerCompMerge.mergeGo_steps p (oracles H w) [] [] c.body.toList
-        ⟨env0, [], [], [], pr, σ⟩ ⟨env0, [], [], [], pr, σ⟩ rfl (Defs.valid_nil p _) (Bounds.holds_nil _)
-      cases h1 : Exec.steps p (oracles H w) (LedgerCompMerge.mergeGo [] [] c.body.toList)
+      have e := LedgerCompMerge.mergeGo_steps p (oracles H w) [] (Bounds.init c.inputs []) c.body.toList
+        ⟨env0, [], [], [], pr, σ⟩ ⟨env0, [], [], [], pr, σ⟩ rfl (Defs.valid_nil p _)
+        (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)
+      cases h1 : Exec.steps p (oracles H w) (LedgerCompMerge.mergeGo [] (Bounds.init c.inputs []) c.body.toList)
           ⟨env0, [], [], [], pr, σ⟩ <;>
         cases h2 : Exec.steps p (oracles H w) c.body.toList ⟨env0, [], [], [], pr, σ⟩ <;>
         rw [h1, h2] at e <;> simp at e ⊢
@@ -448,13 +450,13 @@ theorem Circuit.ledgerCompMerge_soundLedger : Pass.SoundLedger Circuit.ledgerCom
       simp only [Exec.State.obs, Prod.mk.injEq] at e
       obtain ⟨he, hp, hw, hl⟩ := e
       rw [he]
-      cases Expr.evalList p r2.env c.outputs <;> simp [Exec.Result.ledgerObservable, hp, hw, hl]
+      cases evalOutputs p r2.env c.outputs <;> simp [Exec.Result.ledgerObservable, hp, hw, hl]
 
 /-- `Circuit.ledgerCompMerge` keeps ledger statements well formed. -/
 theorem Circuit.ledgerCompMerge_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) :
     c.ledgerCompMerge.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.ledgerCompMerge, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact LedgerCompMerge.mergeGo_ledgerProblem [] [] c.body.toList h
+  exact LedgerCompMerge.mergeGo_ledgerProblem [] _ c.body.toList h
 
 end Damp.IR

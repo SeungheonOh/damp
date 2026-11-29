@@ -34,7 +34,7 @@ def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit where
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := (body ++ [Stmt.ledger (.const 1) [] []]).toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 /-- `a < 2^8`, which fails for `a = 1000`. -/
 def fails : Expr := .lt 8 (.var 0) (.const 0)

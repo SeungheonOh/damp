@@ -1,0 +1,27 @@
+{
+  "version": { "major": 3, "minor": 1 },
+  "do_communications_commitment": true,
+  "inputs": [
+    { "name": "%a.0", "type": "Point<Jubjub>" },
+    { "name": "%b.1", "type": "Point<Jubjub>" },
+    { "name": "%s.2", "type": "Scalar<Jubjub>" },
+    { "name": "%t.3", "type": "Scalar<Jubjub>" }
+  ],
+  "outputs": [
+    "Point<Jubjub>"
+  ],
+  "instructions": [
+    { "op": "ec_mul", "output": "%t.4", "a": "%a.0", "scalar": "%s.2" },
+    { "op": "ec_mul_generator", "output": "%t.5", "scalar": "%t.3" },
+    { "op": "into_coordinates", "outputs": ["%x.6", "%y.7"], "point": "%b.1" },
+    { "op": "neg", "output": "%neg.8", "a": "%x.6" },
+    { "op": "from_coordinates", "output": "%t.9", "inputs": ["%neg.8", "%y.7"] },
+    { "op": "add", "output": "%t.10", "a": "%t.5", "b": "%t.9" },
+    { "op": "add", "output": "%r.11", "a": "%t.4", "b": "%t.10" },
+    { "op": "encode", "outputs": ["%pt.12", "%pt.13"], "input": "%r.11" },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x10", "0x01", "0x01", "0x01", "0x00"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x11", "0x01", "0x02", "-0x02", "-0x02", "%pt.12", "%pt.13"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x91"] },
+    { "op": "output", "vals": ["%r.11"] }
+  ]
+}

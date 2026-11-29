@@ -8,7 +8,8 @@ two `test_eq`s). `Expr.commute` rewrites an expression bottom up and puts the
 two operands of every `add`, `mul` and `eq` in a canonical order: by a
 structural hash (`Expr.commuteK` returns it with the expression; it is
 invariant under the reordering, so equal-up-to-commutation subexpressions get
-equal keys). A tie leaves the order as written. The order is a heuristic only;
+equal keys). A tie leaves the order as written. A `.zop` is left as written
+(its arguments are evaluated with `evalVal`, which the reordering need not keep). The order is a heuristic only;
 the rewrite is exact whatever it decides (`Expr.commute_eval`).
 
 `Circuit.commuteOpt` applies it to every expression of a circuit
@@ -61,6 +62,7 @@ def Expr.commuteK : Expr → Expr × UInt64
   | .var v => (.var v, mixHash 1 (Hashable.hash v))
   | .const c => (.const c, mixHash 2 (Hashable.hash c))
   | .invalid msg => (.invalid msg, mixHash 13 (Hashable.hash msg))
+  | .zop op args => (.zop op args, mixHash 15 (Expr.commuteKList args).2)
 def Expr.commuteKList : List Expr → List Expr × UInt64
   | [] => ([], 14)
   | x :: xs =>

@@ -46,12 +46,13 @@ def Defs.resolve (D : Defs) : Expr → Expr
 
 /-- What is still known after a statement: entries that mention a variable it
     binds are forgotten, and a binding `v := e` is recorded when `e` does not
-    mention `v`. -/
+    mention `v`. A typed binding records nothing: its value need not be native. -/
 def Defs.after (D : Defs) (s : Stmt) : Defs :=
   let D' := D.filter fun (v, e) => !s.binds.contains v && e.vars.all fun u => !s.binds.contains u
   match s with
   | .bind v _ e => if e.vars.contains v then D' else (v, e) :: D'
-  | _ => D'
+  | .assert .. | .constrain .. | .witness .. | .ledger .. | .bindVal .. | .constrainEq ..
+  | .unpack .. | .witnessTyped .. | .ledgerTyped .. => D'
 
 /-- Equality of ranges, as a function the proofs can unfold. -/
 def Range.same : Range → Range → Bool
@@ -81,12 +82,15 @@ def mergePair (D : Defs) : Stmt → Stmt → Option Stmt
 def Stmt.checkVars : Stmt → List Var
   | .assert c _ => c.vars
   | .constrain e _ => e.vars
-  | _ => []
+  | .bind .. | .witness .. | .ledger .. | .bindVal .. | .constrainEq .. | .unpack ..
+  | .witnessTyped .. | .ledgerTyped .. => []
 
-/-- Whether a statement is a check (`assert` or `constrain`). -/
+/-- Whether a statement is a check (`assert` or `constrain`). A typed
+    equality constraint is not: it is never merged. -/
 def Stmt.isCheck : Stmt → Bool
   | .assert .. | .constrain .. => true
-  | _ => false
+  | .bind .. | .witness .. | .ledger .. | .bindVal .. | .constrainEq .. | .unpack ..
+  | .witnessTyped .. | .ledgerTyped .. => false
 
 /-- A later check that merges with `s`, with nothing before it binding one of
     its variables (`bound` collects what the statements passed over bind): the

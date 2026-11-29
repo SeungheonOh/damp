@@ -132,7 +132,7 @@ theorem Map.insert_spec [Value ν] (mp : Map κ ν) (v : ν) (vs : List Fr) (vv 
   rw [evalList_eq_mapM] at hk hv
   refine ⟨_, ?_, insertOps_spec H σ fields m ks kv mp.index (.cell vv) (.push true ⟨alignOf ν, vs⟩)
     (by simp [Op.toR, AV.ofAligned, hvv]) hst hf hb hwf hkv⟩
-  simp [Exec.request, Op.mapM, Aligned.mapM, hk, hv, Exec.blank, fieldKey, Expr.eval]
+  simp [Exec.request, Op.mapM, Aligned.mapM, hk, hv, Exec.blank, fieldKey]
 
 /-- `Set.insert x`: the set at field `s.index` gets `xv` (stored against null). -/
 theorem Set.insert_spec (st : Set κ)
@@ -147,7 +147,7 @@ theorem Set.insert_spec (st : Set κ)
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, insertOps_spec H σ fields m ks kv st.index .null (.pushNull true)
     (by simp [Op.toR]) hst hf hb hwf hkv⟩
-  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval]
+  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
 
 /-- What the VM does with `idx pushPath [{1: i}]; push k; rem false; ins true 1`. -/
 theorem removeOps_spec (i : Nat)
@@ -178,7 +178,7 @@ theorem Map.remove_spec (mp : Map κ ν)
   rw [he, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, removeOps_spec H σ fields m ks kv mp.index hst hf hb hwf hkv⟩
-  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval]
+  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
 
 /-- `Set.remove x`: `xv` is removed from the set. -/
 theorem Set.remove_spec (st : Set κ)
@@ -192,7 +192,7 @@ theorem Set.remove_spec (st : Set κ)
   rw [he, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, removeOps_spec H σ fields m ks kv st.index hst hf hb hwf hkv⟩
-  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval]
+  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
 
 /-- What the VM does with `dup 0; idx [{1: i}]; push k; member; popeq`. -/
 theorem memberOps_spec (i : Nat)
@@ -216,7 +216,8 @@ theorem memberOps_spec (i : Nat)
 theorem Map.member_spec (mp : Map κ ν)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
-    (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv) :
+    (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
+    (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (mp.member k)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (assocGet kv m).isSome], σ) := by
   have he : mp.member k = ledgerRead Boolean (fun es =>
@@ -225,13 +226,15 @@ theorem Map.member_spec (mp : Map κ ν)
   rw [he, emitted_ledgerRead, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, memberOps_spec H σ fields m ks kv mp.index hst hf hb hwf hkv⟩
-  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, hrvs]
 
 /-- `Set.member x`: whether `xv` is in the set; the ledger is unchanged. -/
 theorem Set.member_spec (st : Set κ)
     (hpath : st.path = [fieldKey st.index]) (hst : σ.state = .array fields)
     (hf : fields[st.index]? = some (.map m)) (hb : st.index < 256) (hwf : σ.WF)
-    (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv) :
+    (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
+    (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (st.member k)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (assocGet kv m).isSome], σ) := by
   have he : st.member k = ledgerRead Boolean (fun es =>
@@ -240,7 +243,8 @@ theorem Set.member_spec (st : Set κ)
   rw [he, emitted_ledgerRead, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, memberOps_spec H σ fields m ks kv st.index hst hf hb hwf hkv⟩
-  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+  simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, hrvs]
 
 /-- What the VM does with `dup 0; idx [{1: i}]; size; popeq`. -/
 theorem sizeOps_spec (i : Nat)
@@ -264,27 +268,31 @@ omit [Value κ] in
 /-- `Map.size`: the number of entries; the ledger is unchanged. -/
 theorem Map.size_spec (mp : Map κ ν)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
-    (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF) (hm : m.length < 2 ^ 64) :
+    (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF) (hm : m.length < 2 ^ 64)
+    (hrn : ReadsNative Uint64 env) :
     ∃ req, (emitted mp.size).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofNat m.length], σ) := by
   have he : mp.size = ledgerRead Uint64 (fun es =>
       [.dup 0, .idx false false mp.path, .size, .popeq true [.bytes 8] es]) := rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨_, ?_, sizeOps_spec H σ fields m mp.index hst hf hb hwf hm⟩
-  simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+  simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs]
 
 omit [Value κ] in
 /-- `Set.size`: the number of elements; the ledger is unchanged. -/
 theorem Set.size_spec (st : Set κ)
     (hpath : st.path = [fieldKey st.index]) (hst : σ.state = .array fields)
-    (hf : fields[st.index]? = some (.map m)) (hb : st.index < 256) (hwf : σ.WF) (hm : m.length < 2 ^ 64) :
+    (hf : fields[st.index]? = some (.map m)) (hb : st.index < 256) (hwf : σ.WF) (hm : m.length < 2 ^ 64)
+    (hrn : ReadsNative Uint64 env) :
     ∃ req, (emitted st.size).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofNat m.length], σ) := by
   have he : st.size = ledgerRead Uint64 (fun es =>
       [.dup 0, .idx false false st.path, .size, .popeq true [.bytes 8] es]) := rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨_, ?_, sizeOps_spec H σ fields m st.index hst hf hb hwf hm⟩
-  simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+  simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs]
 
 /-- `Map.lookup k` of a plain value: the field elements of the value stored
     for `kv`, read under `ν`'s alignment; the ledger is unchanged. -/
@@ -292,7 +300,7 @@ theorem Map.lookup_spec [Value ν] (mp : Map κ ν) (w : AV) (ys : List Fr)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
-    (hget : assocGet kv m = some (.cell w)) (hys : fieldsOf (alignOf ν) w.atoms = some ys) :
+    (hget : assocGet kv m = some (.cell w)) (hys : fieldsOf (alignOf ν) w.atoms = some ys) (hrn : ReadsNative ν env) :
     ∃ req, (emitted (mp.lookup k)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some (ys, σ) := by
   have he : mp.lookup k = ledgerRead ν (fun es =>
@@ -302,7 +310,8 @@ theorem Map.lookup_spec [Value ν] (mp : Map κ ν) (w : AV) (ys : List Fr)
   rw [evalList_eq_mapM] at hk
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt mp.index]⟩], .idx false false [⟨alignOf κ, ks⟩],
     .popeq false (alignOf ν) []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, hrvs]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -320,7 +329,7 @@ theorem Map.lookup_absent [Value ν] (mp : Map κ ν)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
-    (hget : assocGet kv m = none) :
+    (hget : assocGet kv m = none) (hrn : ReadsNative ν env) :
     ∃ req, (emitted (mp.lookup k)).bind (Exec.request p env) = some req ∧ ledgerOracle H req σ = none := by
   have he : mp.lookup k = ledgerRead ν (fun es =>
       [.dup 0, .idx false false mp.path, .idx false false [⟨alignOf κ, Value.toExprs k⟩],
@@ -329,7 +338,8 @@ theorem Map.lookup_absent [Value ν] (mp : Map κ ν)
   rw [evalList_eq_mapM] at hk
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt mp.index]⟩], .idx false false [⟨alignOf κ, ks⟩],
     .popeq false (alignOf ν) []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, hrvs]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     have hi := lt_of_getElem? hf
@@ -348,7 +358,7 @@ theorem Map.insert_lookup [Value ν] (mp : Map κ ν) (v : ν) (vs : List Fr) (v
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
     (hv : Expr.evalList p env (Value.toExprs v) = some vs) (hvv : AV.ofFields (alignOf ν) vs = some vv)
-    (hsl : SingleLimb (alignOf ν)) (hlen : vs.length = (alignOf ν).length) :
+    (hsl : SingleLimb (alignOf ν)) (hlen : vs.length = (alignOf ν).length) (hrn : ReadsNative ν env) :
     ∃ req₁ req₂ σ₁, (emitted (mp.insert k v)).bind (Exec.request p env) = some req₁ ∧
       ledgerOracle H req₁ σ = some ([], σ₁) ∧
       (emitted (mp.lookup k)).bind (Exec.request p env) = some req₂ ∧
@@ -362,7 +372,7 @@ theorem Map.insert_lookup [Value ν] (mp : Map κ ν) (v : ν) (vs : List Fr) (v
     simpa [LedgerState.WF, LedgerState.setField, hst] using hwf
   obtain ⟨req₂, h3, h4⟩ := Map.lookup_spec H p env (σ.setField mp.index (.map m')) (fields.set mp.index (.map m'))
     m' k ks kv mp vv vs hpath hst' (by simp [hi]) hb hwf' hk hkv (assocGet_assocSet_self kv _ m)
-    (fieldsOf_ofFields _ vs vv hvv hsl hlen)
+    (fieldsOf_ofFields _ vs vv hvv hsl hlen) hrn
   exact ⟨req₁, req₂, _, h1, h2, h3, h4⟩
 
 end

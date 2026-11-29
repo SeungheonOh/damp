@@ -27,7 +27,7 @@ namespace LedgerSink
 private theorem env_set_comm {v₁ v₂ : Var} {x₁ x₂ : Fr} (hne : v₁ ≠ v₂) (env : Env) :
     (env.set v₁ x₁).set v₂ x₂ = (env.set v₂ x₂).set v₁ x₁ := by
   funext w
-  simp only [Env.set]
+  simp only [Env.set, Env.setVal]
   split <;> split <;> simp_all
 
 private theorem ne_of_contains_false {l : List Var} {v w : Var}
@@ -4221,73 +4221,7 @@ theorem WitnessesOK.effectsMap {ω : Type} {w : WitnessOracle ω LedgerState} (h
 theorem step_preserves_wf {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState)
     (hw : WitnessesOK w) {s s' : Exec.State ω LedgerState} {st : Stmt}
     (hs : Exec.step p (oracles H w) s st = some s') (hwf : s.ledger.WF) : s'.ledger.WF := by
-  cases st with
-  | bind v hint e =>
-      have hl : Exec.Stmt.isLocal (.bind v hint e) = true := rfl
-      rw [Exec.step_local p _ hl] at hs
-      cases hex : (Stmt.bind v hint e).exec p s.toRun with
-      | none => simp [hex] at hs
-      | some r =>
-          simp only [hex, Option.map_some, Option.some.injEq] at hs
-          subst hs; exact hwf
-  | assert c msg =>
-      have hl : Exec.Stmt.isLocal (.assert c msg) = true := rfl
-      rw [Exec.step_local p _ hl] at hs
-      cases hex : (Stmt.assert c msg).exec p s.toRun with
-      | none => simp [hex] at hs
-      | some r =>
-          simp only [hex, Option.map_some, Option.some.injEq] at hs
-          subst hs; exact hwf
-  | constrain e r =>
-      have hl : Exec.Stmt.isLocal (.constrain e r) = true := rfl
-      rw [Exec.step_local p _ hl] at hs
-      cases hex : (Stmt.constrain e r).exec p s.toRun with
-      | none => simp [hex] at hs
-      | some r' =>
-          simp only [hex, Option.map_some, Option.some.injEq] at hs
-          subst hs; exact hwf
-  | witness g name args outs shape =>
-      exact Exec.step_witness_rel p (oracles H w) (fun l l' => l.WF → l'.WF) (fun _ h => h)
-        (fun a x l r x' l' hwi => hw.wf name a x l r x' l' hwi) hs hwf
-  | ledger g rs ops =>
-      simp only [Exec.step, Option.bind_eq_bind] at hs
-      cases hg : g.eval p s.env with
-      | none => simp [hg] at hs
-      | some gv =>
-          simp only [hg, Option.bind_some] at hs
-          split at hs
-          · cases hs; exact hwf
-          · cases hb : asBool gv with
-            | none => simp [hb] at hs
-            | some act =>
-                simp only [hb, Option.bind_some] at hs
-                cases act
-                · simp only [Bool.false_eq_true, ite_false] at hs
-                  cases h1 : Exec.assign s.env (rs.map (·, none)) (rs.map fun _ => 0) with
-                  | none => simp [h1] at hs
-                  | some env' =>
-                      simp only [h1, Option.bind_some] at hs
-                      cases h2 : ledgerGroups p env' false ops with
-                      | none => simp [h2] at hs
-                      | some gs => simp only [h2, Option.bind_some, Option.pure_def, Option.some.injEq] at hs; subst hs; exact hwf
-                · simp only [ite_true] at hs
-                  cases hreq : Exec.request p s.env ops with
-                  | none => simp [hreq] at hs
-                  | some req =>
-                      simp only [hreq, Option.bind_some] at hs
-                      cases hled : ledgerOracle H req s.ledger with
-                      | none => simp [oracles, hled] at hs
-                      | some res =>
-                          simp only [oracles, hled, Option.bind_some] at hs
-                          cases h1 : Exec.assign s.env (rs.map (·, none)) res.1 with
-                          | none => simp [h1] at hs
-                          | some env' =>
-                              simp only [h1, Option.bind_some] at hs
-                              cases h2 : ledgerGroups p env' true ops with
-                              | none => simp [h2] at hs
-                              | some gs =>
-                                  simp only [h2, Option.bind_some, Option.pure_def, Option.some.injEq] at hs
-                                  subst hs; exact ledgerOracle_wf hled
+  exact step_wf p H w hw hs hwf
 
 theorem exec_request_eq_mapM (p : Prims) (env : Env) :
     ∀ {ops : List (Op Expr)}, (∀ op ∈ ops, ∀ c a r, op ≠ .popeq c a r) →
@@ -4637,7 +4571,7 @@ private theorem lcommutes_of_canFloat {g : Expr} {rs : List Var} {ops : List (Op
   refine ⟨⟨?_, ?_⟩, ?_⟩
   · cases b with
     | witness wg name args outs hint => exact Bool.or_eq_true _ _ |>.mpr (Or.inl (hiso wg name args outs hint rfl))
-    | _ => rfl
+    | _ => first | rfl | simp [canFloatStmt] at hcb
   · intro v hv hvb
     rw [Stmt.mUses, ← opsAllVars_eq_opsVars] at hv
     cases b with
@@ -4654,6 +4588,7 @@ private theorem lcommutes_of_canFloat {g : Expr} {rs : List Var} {ops : List (Op
         have hq' := hcb.1.2 q hq
         rcases List.mem_append.mp hv with hv1 | hv2 <;> simp_all
     | ledger _ _ _ => simp [Stmt.isLedger] at hbnot
+    | _ => simp [canFloatStmt] at hcb
   · intro v hv
     simp only [Stmt.mBinds] at hv
     cases b with
@@ -4683,6 +4618,7 @@ private theorem lcommutes_of_canFloat {g : Expr} {rs : List Var} {ops : List (Op
             have := hcb.1.1.2 a ha v hv_a; simp [hv] at this⟩,
           fun ⟨q, hq, heq⟩ => by subst heq; have hq' := hcb.1.2 q hq; simp [hv] at hq'⟩
     | ledger _ _ _ => simp [Stmt.isLedger] at hbnot
+    | _ => simp [canFloatStmt] at hcb
 
 private theorem step_ledger_empty_ops_comm {ω : Type} (H : Hooks) (p : Prims)
     (w : WitnessOracle ω LedgerState) (hw : WitnessesOK w)
@@ -4716,6 +4652,7 @@ private theorem step_ledger_empty_ops_comm {ω : Type} (H : Hooks) (p : Prims)
             intro hmem
             have hq2 := hcb.1.1 u hmem
             exact absurd hu (by simpa using hq2.1)
+        | _ => simp [canFloatStmt] at hcb
       have hL : ∀ t : Exec.State ω LedgerState,
           Exec.step p (oracles H w) t (.ledger g [] []) = (g.eval p t.env).map fun _ => t := by
         intro t; simp only [Exec.step, List.isEmpty_nil, Bool.and_self, ite_true, Option.bind_eq_bind]
@@ -4740,7 +4677,8 @@ private theorem step_ledger_empty_ops_comm {ω : Type} (H : Hooks) (p : Prims)
         rintro wg name a o sh rfl
         simp only [canFloatStmt, Bool.and_eq_true, List.isEmpty_cons, Bool.false_and, Bool.or_false] at hcb
         exact hcb.2
-      have hlc := lcommutes_of_canFloat hbnot hiso_b hcb
+      have hlc0 := lcommutes_of_canFloat hbnot hiso_b hcb
+      have hlc := hlc0
       simp only [lcommutes, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at hlc
       obtain ⟨⟨-, hc1⟩, hc2⟩ := hlc
       have hiso : ∀ wg name a o sh, b = .witness wg name a o sh → Isolated (oracles H w).witness name :=
@@ -4775,7 +4713,7 @@ private theorem step_ledger_empty_ops_comm {ω : Type} (H : Hooks) (p : Prims)
                     | none => rfl
                     | some env' => simp [ledgerGroups]
                 | true => simp [Exec.request, oracles, hor_nil t.ledger htwf, Exec.assign]
-      obtain ⟨o, hW, ho⟩ := step_patch p (oracles H w) b hbnot hiso s
+      obtain ⟨o, hW, ho⟩ := step_patch p (oracles H w) b hbnot hiso hlc0 s
       simp only [Exec.steps, Option.bind_eq_bind]
       rw [ho s (fun _ _ => rfl) rfl]
       have hafter : ∀ t, Exec.step p (oracles H w) s (.ledger g (r :: rs') []) = some t →
@@ -4930,6 +4868,9 @@ private theorem step_stateObs_congr {ω σ : Type} (p : Prims) (O : Exec.Oracles
                           cases Exec.assign e1 (rs.map (·, none)) r.1 with
                           | none => rfl
                           | some env' => simp only [Option.bind_some]; cases ledgerGroups p env' true ops <;> rfl
+  | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped =>
+      simp only [Exec.step, Option.bind_eq_bind, Option.bind]
+      repeat' (first | rfl | (split <;> try simp_all))
 
 private theorem steps_stateObs_congr {ω : Type} (p : Prims) (O : Exec.Oracles ω LedgerState) :
     ∀ (l : List Stmt) {s₁ s₂ : Exec.State ω LedgerState},
@@ -5336,7 +5277,6 @@ private theorem swap_step_ledger {ω : Type} (H : Hooks) (p : Prims) (w : Witnes
     (Exec.steps p (oracles H w) [l, b] s).map stateObs =
       (Exec.steps p (oracles H w) [b, l] s).map stateObs := by
   cases l with
-  | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ => simp [canFloatStmt] at hcb
   | ledger g rs ops =>
       cases ops with
       | nil => exact congrArg (Option.map stateObs) (step_ledger_empty_ops_comm H p w hw g rs hcb s hwf)
@@ -5390,6 +5330,8 @@ private theorem swap_step_ledger {ω : Type} (H : Hooks) (p : Prims) (w : Witnes
               | none => simp [isEffectsOnly, heff] at heff_bool
               | some S =>
                   exact step_ledger_ledger_eff_nonEff H p w g op ops' g2 rs2 ops2 heff hne2 hdisj s hwf
+          | _ => simp [canFloatStmt] at hcb
+  | _ => simp [canFloatStmt] at hcb
 
 private theorem bubbleLedger_steps {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState)
     (hw : WitnessesOK w) (l : Stmt) :
@@ -5423,6 +5365,16 @@ private theorem bubbleLedger_steps {ω : Type} (H : Hooks) (p : Prims) (w : Witn
                   exact steps_stateObs_congr p (oracles H w) rest hswap.symm
         simpa [Exec.steps] using h1.trans h2
       · simp only [hcb, Bool.false_eq_true, ite_false]
+
+private theorem steps_cons_obs {ω : Type} {p : Prims} {O : Exec.Oracles ω LedgerState} (st : Stmt)
+    {rest rest' : List Stmt} {s : Exec.State ω LedgerState}
+    (h : ∀ s', Exec.step p O s st = some s' →
+      (Exec.steps p O rest' s').map stateObs = (Exec.steps p O rest s').map stateObs) :
+    (Exec.steps p O (st :: rest') s).map stateObs = (Exec.steps p O (st :: rest) s).map stateObs := by
+  simp only [Exec.steps, Option.bind_eq_bind]
+  cases hs : Exec.step p O s st with
+  | none => rfl
+  | some s' => exact h s' hs
 
 private theorem sinkGo_steps {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState)
     (hw : WitnessesOK w) :
@@ -5459,6 +5411,10 @@ private theorem sinkGo_steps {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOra
           cases hs' : Exec.step p (oracles H w) s (.witness g n a o sh) with
           | none => rfl
           | some s' => exact sinkGo_steps H p w hw rest s' (step_preserves_wf H p w hw hs' hwf)
+      | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
+          simp only [sinkGo]
+          exact steps_cons_obs _ fun s' hs' =>
+            sinkGo_steps H p w hw rest s' (step_preserves_wf H p w hw hs' hwf)
 
 private theorem bubbleLedger_mem (l : Stmt) :
     ∀ (rest : List Stmt) {s : Stmt}, s ∈ bubbleLedger l rest → s = l ∨ s ∈ rest
@@ -5484,7 +5440,8 @@ private theorem sinkGo_mem :
           rcases bubbleLedger_mem (.ledger g rs ops) (sinkGo rest) hs with rfl | hs
           · exact List.mem_cons_self ..
           · exact List.mem_cons_of_mem _ (sinkGo_mem rest hs)
-      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _
+      | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
           simp only [sinkGo, List.mem_cons] at hs
           rcases hs with rfl | hs
           · exact List.mem_cons_self ..
@@ -5513,7 +5470,7 @@ end LedgerSink
 theorem Circuit.ledgerSink_soundLedger : Pass.SoundLedger Circuit.ledgerSink := by
   refine ⟨fun H p w hw c inputs private_ σ hσ => ?_⟩
   simp only [Exec.run, Circuit.ledgerSink, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -5527,7 +5484,7 @@ theorem Circuit.ledgerSink_soundLedger : Pass.SoundLedger Circuit.ledgerSink := 
         obtain ⟨he, hp, hpr, hl⟩ := hs
         simp only [Option.bind_some, Option.pure_def]
         rw [he]
-        cases Expr.evalList p s2.env c.outputs <;> simp [Result.ledgerObservable, hp, hpr, hl]
+        cases evalOutputs p s2.env c.outputs <;> simp [Result.ledgerObservable, hp, hpr, hl]
 
 /-- `Circuit.ledgerSink` keeps ledger statements well formed (`Pass.KeepsLedger`). -/
 theorem Circuit.ledgerSink_checkLedger : Pass.KeepsLedger Circuit.ledgerSink := fun c h => by

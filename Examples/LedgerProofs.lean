@@ -51,8 +51,8 @@ theorem disclose_persistentHash_is {p : Zkir.Prims} {e : Env} {α : Type} [Value
     · rename_i lo hi heq
       simp only [Option.some.injEq] at hh
       subst hh
-      simp [disclose, persistentHash, Value.toExprs, Value.ofExprs, byteLimbs, Expr.evalList, Expr.eval, hx, hd,
-        heq]
+      simp [disclose, persistentHash, Value.toExprs, Value.ofExprs, byteLimbs, Expr.evalList, Expr.eval_disclose, Expr.eval_phash, Expr.eval_var, Expr.eval_const,
+        Expr.eval_divmod, hx, hd, heq]
     · simp at hh
 
 theorem guardIs_top {ω σ : Type} {p : Zkir.Prims} {s : Build} {st : Exec.State ω σ} (h : s.guard = .const 1) :
@@ -109,8 +109,9 @@ theorem phashLimbs_length {p : Zkir.Prims} {a : List Zkir.AlignAtom} {xs hs : Li
     · simp at h
 
 theorem amount_eval (p : Zkir.Prims) (e : Env) :
-    Expr.eval p e (disclose (Value.ofExprs [.var 0] : Uint16)).expr = some (e 0) := by
-  simp [disclose, Value.toExprs, Value.ofExprs, Uint.capped_eval (show 65535 ≤ Uint.maxBound by decide), Expr.eval]
+    Expr.eval p e (disclose (Value.ofExprs [.var 0] : Uint16)).expr = (e 0).asNative := by
+  simp [disclose, Value.toExprs, Value.ofExprs, Uint.capped_eval (show 65535 ≤ Uint.maxBound by decide),
+    Expr.eval_disclose, Expr.eval_var]
 
 /-- Optimizing does not change whether the executor completes. -/
 theorem run_optimize_isSome {ω σ : Type} (p : Zkir.Prims) (O : Exec.Oracles ω σ) (c : Circuit) (xs : List Fr)
@@ -155,13 +156,13 @@ theorem spend_runs (amt : Fr) (hamt : amt.val ≤ 65535) (ω₀ ω₁ : ω) (ks 
     (hst : σ.state = .array [.cell ow, .cell lw, .cell ⟨sa, [n]⟩]) (hwf : σ.WF)
     (how : ow.atoms = [X]) (hX : X < 2 ^ 256) (hlw : lw.atoms = [L]) (hL : L < 2 ^ 32) (hn : n < 2 ^ 64) :
     XRuns p (oracles H (Damp.Exec.liftWitness wit)) (spend (Value.ofExprs [.var 0])) { next := 1 }
-      (Exec.State.start (fun v => [amt].getD v 0) ω₀ σ)
+      (Exec.State.start (fun v => .native ([amt].getD v 0)) ω₀ σ)
       (hk = Bytes.limbVals 2 X ∧ n + amt.val < 2 ^ 64 ∧ n + amt.val ≤ L)
       (fun r e w l => Value.Is p e r [] ∧ w = ω₁ ∧ l = σ.setField 2 (.cell (AV.ofU64 (n + amt.val)))) := by
-  have hA : Stable 1 (fun v => [amt].getD v 0) (fun e => e 0 = amt) := fun e he => (he 0 (by decide)).symm
+  have hA : Stable 1 (fun v => .native ([amt].getD v 0)) (fun e => e 0 = .native amt) := fun e he => (he 0 (by decide)).symm
   -- 1. `(← key)`
   have h1 := (XRuns.askWitness_iso (p := p) (O := oracles H (Damp.Exec.liftWitness wit)) rfl (s := { next := 1 })
-    (st := (Exec.State.start (fun v => [amt].getD v 0) ω₀ σ))
+    (st := (Exec.State.start (fun v => .native ([amt].getD v 0)) ω₀ σ))
     roundTrip_bytes "key" (α := Bytes 32) (args := []) (argVals := []) (by decide) (guardIs_top rfl) rfl).conseq
     (ok' := True) ⟨fun _ => trivial, fun _ => ⟨ks, ω₁, by simp [oracles, Exec.State.start, hw],
       by rw [hkl]; rfl, hkr⟩⟩
@@ -180,7 +181,7 @@ theorem spend_runs (amt : Fr) (hamt : amt.val ≤ 65535) (ω₀ ω₁ : ω) (ks 
   obtain ⟨hn1, hgd1, -⟩ := hg1
   simp only at hQ₁ hn1 hgd1 ⊢
   obtain ⟨hl1, hw1, -⟩ := hQ₁.holds
-  have hA1 : Stable s₁.next st₁.env (fun e => e 0 = amt) := (hA.transfer ha₁).mono hn1
+  have hA1 : Stable s₁.next st₁.env (fun e => e 0 = .native amt) := (hA.transfer ha₁).mono hn1
   -- 2. `const h := disclose (persistentHash k)`
   have h2 := XRuns.lift (O := oracles H (Damp.Exec.liftWitness wit)) (st := st₁)
     (Runs.val (p := p) (s := s₁) (st := st₁.runState) roundTrip_bytes (x := disclose (persistentHash k)) (xs := hk) "h"
@@ -200,9 +201,9 @@ theorem spend_runs (amt : Fr) (hamt : amt.val ≤ 65535) (ω₀ ω₁ : ω) (ks 
   have h3 := (XRuns.ledgerRead (p := p) (O := oracles H (Damp.Exec.liftWitness wit)) (s := s₂) (st := st₂) (α := Bytes 32) roundTrip_bytes
     (mk := fun es => [.dup 0, .idx false false [fieldKey 0], .popeq false (alignOf (Bytes 32)) es])
     (ReadOps.popeq_last [.dup 0, .idx false false [fieldKey 0]] false _) (by decide) (guardIs_top (by rw [hgd2, hgd1]))
-    (res := some (Bytes.limbVals 2 X, σ)) (fun e _ => by
+    (res := some (Bytes.limbVals 2 X, σ)) (fun e _ hrn => by
       have := Cell.read_spec H owner p e σ _ ow (Bytes.limbVals 2 X) hst rfl (by decide) hwf
-        (by rw [how]; exact fieldsOf_bytes32 hX)
+        (by rw [how]; exact fieldsOf_bytes32 hX) hrn
       rw [hl2, hl1]; exact read_req this)).conseq (ok' := True)
     ⟨fun _ => trivial, fun _ => ⟨_, _, rfl, by simp [Bytes.limbVals]; rfl⟩⟩
     (Q' := fun r e w l => w = st₂.private_ ∧ l = σ ∧ Value.Is p e r (Bytes.limbVals 2 X))
@@ -245,7 +246,7 @@ theorem spend_runs (amt : Fr) (hamt : amt.val ≤ 65535) (ω₀ ω₁ : ω) (ks 
       .ins true spent.path.length]) (by simp) (guardIs_top (by rw [hgd4, hgd3, hgd2, hgd1]))
     (res := if n + amt.val < 2 ^ 64 then some ([], σ') else none) (fun e he => by
       have := Counter.increment_spec H spent p e σ _ sa n (disclose (Value.ofExprs [.var 0] : Uint16)) amt rfl hst
-        rfl hn (by decide) hwf (by rw [amount_eval, hA4 e he]) (by omega)
+        rfl hn (by decide) hwf (by rw [amount_eval, hA4 e he]; rfl) (by omega)
       rw [hl4, hl3]; exact op_req this)
   refine (XRuns.bind (ok₂ := n + amt.val ≤ L) h5
     (Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.require _ _)
@@ -273,8 +274,8 @@ theorem spend_runs (amt : Fr) (hamt : amt.val ≤ 65535) (ω₀ ω₁ : ω) (ks 
     (roundTrip_uint (by decide))
     (mk := fun es => [.dup 0, .idx false false spent.path, .popeq true [.bytes 8] es])
     (ReadOps.popeq_last [.dup 0, .idx false false spent.path] true _) (by decide) (guardIs_top (by rw [hgd5, hgd4, hgd3, hgd2, hgd1]))
-    (res := some ([Fr.ofNat (n + amt.val)], σ')) (fun e _ => by
-      have := Counter.read_spec H spent p e σ' _ [.bytes 8] (n + amt.val) rfl hst' rfl hov (by decide) hwf'
+    (res := some ([Fr.ofNat (n + amt.val)], σ')) (fun e _ hrn => by
+      have := Counter.read_spec H spent p e σ' _ [.bytes 8] (n + amt.val) rfl hst' rfl hov (by decide) hwf' hrn
       rw [hl5]; exact read_req this)).conseq (ok' := True)
     ⟨fun _ => trivial, fun _ => ⟨_, _, rfl, rfl⟩⟩
     (Q' := fun r e w l => w = st₅.private_ ∧ l = σ' ∧ Value.Is p e r [Fr.ofNat (n + amt.val)])
@@ -292,9 +293,9 @@ theorem spend_runs (amt : Fr) (hamt : amt.val ≤ 65535) (ω₀ ω₁ : ω) (ks 
     (roundTrip_uint (by decide))
     (mk := fun es => [.dup 0, .idx false false [fieldKey 1], .popeq false (alignOf Uint32) es])
     (ReadOps.popeq_last [.dup 0, .idx false false [fieldKey 1]] false _) (by decide) (guardIs_top (by rw [hgd6, hgd5, hgd4, hgd3, hgd2, hgd1]))
-    (res := some ([Fr.ofNat L], σ')) (fun e _ => by
+    (res := some ([Fr.ofNat L], σ')) (fun e _ hrn => by
       have := Cell.read_spec H limit p e σ' _ lw [Fr.ofNat L] hst' rfl (by decide) hwf'
-        (by rw [hlw, alignOf_uint32]; exact fieldsOf_small (by decide) hL)
+        (by rw [hlw, alignOf_uint32]; exact fieldsOf_small (by decide) hL) hrn
       rw [hl6]; exact read_req this)).conseq (ok' := True)
     ⟨fun _ => trivial, fun _ => ⟨_, _, rfl, rfl⟩⟩
     (Q' := fun r e w l => w = st₆.private_ ∧ l = σ' ∧ Value.Is p e r [Fr.ofNat L])
@@ -408,7 +409,7 @@ theorem GuardIs.step {ω σ : Type} {p : Zkir.Prims} {g : Bool} {s s₁ : Build}
 
 theorem disclose_boolean_is {p : Zkir.Prims} {e : Env} {b : Boolean} {u : Bool} (h : Boolean.Is p e b u) :
     Boolean.Is p e (disclose b) u := by
-  simpa [disclose, Boolean.Is, Value.toExprs, Value.ofExprs, Expr.eval] using h
+  simpa [disclose, Boolean.Is, Value.toExprs, Value.ofExprs, Expr.eval_disclose] using h
 
 /-- The ledger after `bump`'s branch: unchanged when `go` is false; otherwise
     the counter is `n + x`, and `total` is `x` unless `stop`. -/
@@ -418,16 +419,16 @@ def bumpLedger (σ : LedgerState) (n x : Nat) (g t : Bool) : LedgerState :=
     else (σ.setField 0 (.cell (AV.ofU64 (n + x)))).setField 1 (.cell ⟨[.field], [x]⟩)
   else σ
 
-theorem field_eval (p : Zkir.Prims) (e : Env) :
-    Expr.evalList p e (Value.toExprs (Uint.toField (disclose (Value.ofExprs [.var 0] : Uint16)))) = some [e 0] := by
+theorem field_eval (p : Zkir.Prims) (e : Env) (x : Fr) (hx : e 0 = .native x) :
+    Expr.evalList p e (Value.toExprs (Uint.toField (disclose (Value.ofExprs [.var 0] : Uint16)))) = some [x] := by
   simp [Uint.toField, disclose, Value.toExprs, Value.ofExprs, Uint.capped_eval (show 65535 ≤ Uint.maxBound by decide),
-    Expr.evalList, Expr.eval]
+    Expr.evalList, Expr.eval_disclose, Expr.eval_var, hx]
 
 /-- The branch of `bump`, under a guard meaning `g`. -/
 theorem bump_branch (x : Fr) (hx : x.val ≤ 65535) (g t : Bool) (σ : LedgerState) (a : List Zkir.AlignAtom)
     (n : Nat) (tot capv : SV) (hst : σ.state = .array [.cell ⟨a, [n]⟩, tot, capv]) (hwf : σ.WF) (hn : n < 2 ^ 64)
     (s : Build) (st : Exec.State ω LedgerState) (hgd : GuardIs p s st.runState g) (hl : st.ledger = σ)
-    (hX : Stable s.next st.env (fun e => e 0 = x))
+    (hX : Stable s.next st.env (fun e => e 0 = .native x))
     (hT : Stable s.next st.env (fun e => Boolean.Is p e (Value.ofExprs [.var 2] : Boolean) t))
     (hXm : Stable s.next st.env (fun e => Uint.Means p e (Value.ofExprs [.var 0] : Uint16) x.val)) :
     XRuns p (oracles H (Damp.Exec.liftWitness wit)) (do
@@ -443,11 +444,11 @@ theorem bump_branch (x : Fr) (hx : x.val ≤ 65535) (g t : Bool) (σ : LedgerSta
   have hwf₁ : σ₁.WF := LedgerState.setField_WF hst hwf _ _
   have hinc := fun e (he : Agree s.next st.env e) => Counter.increment_spec H count p e σ _ a n
     (disclose (Value.ofExprs [.var 0] : Uint16)) x rfl hst rfl hn (by decide) hwf
-    (by rw [amount_eval, hX e he]) (by omega)
+    (by rw [amount_eval, hX e he]; rfl) (by omega)
   have hwr := fun e (σ' : LedgerState) (fs : List SV) (hs : σ'.state = .array fs) (hi : 1 < fs.length)
-      (hw : σ'.WF) (he : e 0 = x) =>
+      (hw : σ'.WF) (he : e 0 = .native x) =>
     Cell.write_spec H total p e σ' fs (Uint.toField (disclose (Value.ofExprs [.var 0] : Uint16))) [x]
-      ⟨[.field], [x.val]⟩ hs hi (by decide) hw (by rw [field_eval, he])
+      ⟨[.field], [x.val]⟩ hs hi (by decide) hw (field_eval p e x he)
       (ofFields_field x)
   have hS : Stable s.next st.env (fun e => Boolean.Is p e (!.(disclose (Value.ofExprs [.var 2] : Boolean))) (!t)) :=
     hT.imp fun e h => Boolean.not_is (disclose_boolean_is h)
@@ -567,13 +568,13 @@ theorem bump_ranges : CircuitFnSpec.ranges (Uint16 → Boolean → Boolean → C
 theorem bump_runs (x : Fr) (hx : x.val ≤ 65535) (g t : Bool) (ω₀ : ω) (σ : LedgerState) (a : List Zkir.AlignAtom)
     (n : Nat) (tot capv : SV) (hst : σ.state = .array [.cell ⟨a, [n]⟩, tot, capv]) (hwf : σ.WF) (hn : n < 2 ^ 64) :
     XRuns p (oracles H (Damp.Exec.liftWitness wit)) (bump (Value.ofExprs [.var 0]) (Value.ofExprs [.var 1]) (Value.ofExprs [.var 2]))
-      { next := 3 } (Exec.State.start (fun v => [x, Fr.ofBool g, Fr.ofBool t].getD v 0) ω₀ σ)
+      { next := 3 } (Exec.State.start (fun v => .native ([x, Fr.ofBool g, Fr.ofBool t].getD v 0)) ω₀ σ)
       (g = true → n + x.val < 2 ^ 64 ∧ x.val < 500)
       (fun r e w l => Value.Is p e r [Fr.ofNat (if g then n + x.val else n)] ∧ w = ω₀ ∧
         l = bumpLedger σ n x.val g t) := by
-  let env : Env := fun v => [x, Fr.ofBool g, Fr.ofBool t].getD v 0
-  have hA : Stable 3 env (fun e => e 0 = x) := fun e he => (he 0 (by decide)).symm
-  have hXm := arg_uint_means (p := p) (m := 65535) (by decide) (k := 3) (env := env) (v := 0) (by decide)
+  let env : Env := fun v => .native ([x, Fr.ofBool g, Fr.ofBool t].getD v 0)
+  have hA : Stable 3 env (fun e => e 0 = .native x) := fun e he => (he 0 (by decide)).symm
+  have hXm := arg_uint_means (p := p) (m := 65535) (by decide) (k := 3) (env := env) (v := 0) (by decide) rfl
     (by rw [uintRange_holds (show (65535 : Nat) < 2 ^ 254 by decide)]; simpa [env] using hx)
   have hG := arg_boolean_means (p := p) (k := 3) (env := env) (v := 1) (by decide) (b := g) rfl
   have hT := arg_boolean_means (p := p) (k := 3) (env := env) (v := 2) (by decide) (b := t) rfl
@@ -598,8 +599,8 @@ theorem bump_runs (x : Fr) (hx : x.val ≤ 65535) (g t : Bool) (ω₀ : ω) (σ 
     (roundTrip_uint (by decide))
     (mk := fun es => [.dup 0, .idx false false count.path, .popeq true [.bytes 8] es])
     (ReadOps.popeq_last [.dup 0, .idx false false count.path] true _) (by decide) (guardIs_top hgd1)
-    (res := some ([Fr.ofNat (if g then n + x.val else n)], bumpLedger σ n x.val g t)) (fun e _ => by
-      have := Counter.read_spec H count p e _ fs a' _ rfl hfs hf0 hn' (by decide) hwf'
+    (res := some ([Fr.ofNat (if g then n + x.val else n)], bumpLedger σ n x.val g t)) (fun e _ hrn => by
+      have := Counter.read_spec H count p e _ fs a' _ rfl hfs hf0 hn' (by decide) hwf' hrn
       rw [hl1]; exact read_req this)).conseq
     ⟨fun _ => trivial, fun _ => ⟨_, _, rfl, rfl⟩⟩ fun r e w l ⟨hw, ys, hy, hi⟩ => by
       simp only [Option.some.injEq, Prod.mk.injEq] at hy

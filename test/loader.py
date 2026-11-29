@@ -22,7 +22,23 @@ import json, os, sys
 
 P = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001
 HEADER = b'midnight:ir-source[v3-generic]:\x01'
-TYPES = {'Scalar<BLS12-381>': 0}
+TYPES = {
+    'Scalar<BLS12-381>': 0,
+    'Bytes<32>': 1,
+    'Point<Jubjub>': 2,
+    'Scalar<Jubjub>': 3,
+    'Point<Secp256k1>': 4,
+    'Base<Secp256k1>': 5,
+    'Scalar<Secp256k1>': 6,
+    'Point<Secp256r1>': 7,
+    'Base<Secp256r1>': 8,
+    'Scalar<Secp256r1>': 9,
+    'Point<Curve25519>': 10,
+    'Base<Curve25519>': 11,
+    'Scalar<Curve25519>': 12,
+    'Bool': 13,
+    'Byte': 14,
+}
 
 
 def compact(n):
@@ -51,13 +67,16 @@ def operand(o):
 
 
 def ty(t):
-    if t not in TYPES: raise ValueError(f'type {t} not covered')
-    return bytes([TYPES[t]])
+    if t in TYPES: return bytes([TYPES[t]])
+    if t.startswith('Bytes<') and t.endswith('>'):
+        return b'\x0f' + compact(int(t[6:-1]))
+    raise ValueError(f'type {t} not covered')
 
 
 def operands(l): return compact(len(l)) + b''.join(operand(x) for x in l)
 def idents(l): return compact(len(l)) + b''.join(string(x) for x in l)
 def opt_guard(g): return b'\x00' if g is None else b'\x01' + operand(g)
+def fr_vec(l): return compact(len(l)) + b''.join(compact(imm_value(x) % P) for x in l)
 
 
 def atom(a):
@@ -78,6 +97,7 @@ def alignment(al):
 
 # op: (tag, fields in the order the binary format lists them)
 LAYOUT = {
+    'encode': (0x00, [('input', operand), ('outputs', idents)]),
     'assert': (0x01, [('cond', operand)]),
     'cond_select': (0x02, [('bit', operand), ('a', operand), ('b', operand), ('output', string)]),
     'constrain_bits': (0x03, [('val', operand), ('bits', compact)]),
@@ -85,18 +105,45 @@ LAYOUT = {
     'constrain_to_boolean': (0x05, [('val', operand)]),
     'copy': (0x06, [('val', operand), ('output', string)]),
     'impact': (0x07, [('guard', operand), ('inputs', operands)]),
+    'ec_mul': (0x08, [('a', operand), ('scalar', operand), ('output', string)]),
+    'ec_mul_generator': (0x09, [('scalar', operand), ('output', string)]),
+    'hash_to_curve': (0x0a, [('inputs', operands), ('output', string)]),
+    'into_coordinates': (0x0b, [('point', operand), ('outputs', lambda l: string(l[0]) + string(l[1]))]),
+    'from_coordinates': (0x0c, [('inputs', lambda l: operand(l[0]) + operand(l[1])), ('output', string)]),
+    'into_bytes32': (0x0d, [('input', operand), ('output', string)]),
+    'from_bytes32': (0x0e, [('bytes', operand), ('type', ty), ('output', string)]),
+    'reverse_bytes': (0x0f, [('bytes', operand), ('output', string)]),
+    'bytes32_into_low_high': (0x10, [('bytes', operand), ('outputs', lambda l: string(l[0]) + string(l[1]))]),
+    'bytes32_from_low_high': (0x11, [('inputs', lambda l: operand(l[0]) + operand(l[1])), ('output', string)]),
     'div_mod_power_of_two': (0x12, [('val', operand), ('bits', compact), ('outputs', idents)]),
+    'reconstitute_field': (0x13, [('divisor', operand), ('modulus', operand), ('bits', compact), ('output', string)]),
     'transient_hash': (0x14, [('inputs', operands), ('output', string)]),
     'persistent_hash': (0x15, [('alignment', alignment), ('inputs', operands), ('output', string)]),
+    'keccak256': (0x16, [('alignment', alignment), ('inputs', operands), ('output', string)]),
     'test_eq': (0x17, [('a', operand), ('b', operand), ('output', string)]),
     'add': (0x18, [('a', operand), ('b', operand), ('output', string)]),
     'mul': (0x19, [('a', operand), ('b', operand), ('output', string)]),
     'neg': (0x1a, [('a', operand), ('output', string)]),
+    'inv': (0x1b, [('a', operand), ('output', string)]),
+    'not': (0x1c, [('a', operand), ('output', string)]),
     'less_than': (0x1d, [('a', operand), ('b', operand), ('bits', compact), ('output', string)]),
+    'jubjub_scalar_from_native': (0x1e, [('native', operand), ('output', string)]),
     'public_input': (0x1f, [('guard', opt_guard), ('type', ty), ('output', string)]),
     'private_input': (0x20, [('guard', opt_guard), ('type', ty), ('output', string)]),
     'output': (0x21, [('vals', operands)]),
+    'slice': (0x22, [('bytes', operand), ('start', compact), ('len', compact), ('output', string)]),
+    'nth': (0x23, [('bytes', operand), ('index', compact), ('output', string)]),
+    'concat': (0x24, [('inputs', operands), ('output', string)]),
+    'load_constant': (0x25, [('type', ty), ('encoding', fr_vec), ('output', string)]),
+    'sha512': (0x26, [('alignment', alignment), ('inputs', operands), ('output', string)]),
+    'and': (0x27, [('inputs', operands), ('output', string)]),
+    'or': (0x28, [('inputs', operands), ('output', string)]),
+    'xor': (0x29, [('inputs', operands), ('output', string)]),
+    'to_bytes': (0x2a, [('input', operand), ('output', string)]),
+    'from_bytes': (0x2b, [('bytes', operand), ('type', ty), ('output', string)]),
+    'reverse': (0x2c, [('bytes', operand), ('output', string)]),
     'bytes_into_natives': (0x2d, [('bytes', operand), ('outputs', idents)]),
+    'bytes_from_natives': (0x2e, [('inputs', operands), ('len', compact), ('output', string)]),
 }
 
 

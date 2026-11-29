@@ -27,6 +27,14 @@ changes the call context. A witness call (cross-contract calls included) cannot 
 ledger state in the executor's model, so it forgets only the facts mentioning
 its results.
 
+Typed statements: a typed witness call is a witness call (the same rules); a
+typed ledger statement is never read from or answered, and every fact is
+forgotten at it (its program may write anything); `bindVal` and `unpack`
+forget the facts mentioning what they bind; `constrainEq` changes nothing. A
+read is answered only when none of its read variables may hold a typed value
+(`bindable`): the executor evaluates them when it builds the request, so the
+read fails on a typed one, and bindings in its place would not.
+
 This is NOT a `Pass.Sound` pass: the rewritten circuit sends fewer ledger
 statements, so its public transcript differs. It is `Pass.SoundLedger`
 (`Damp/Proofs/Optimize/LedgerReuse.lean`): against the modelled ledger it
@@ -36,6 +44,7 @@ import Damp.Optimize.Pass
 import Damp.Optimize.LedgerFrame
 import Damp.Optimize.MergeChecks
 import Damp.IR.LedgerCheck
+import Damp.Compile.Emit
 
 namespace Damp.IR
 open Damp.Impact
@@ -59,7 +68,7 @@ def Expr.size : Expr → Nat
   | .add a b | .mul a b | .lt _ a b | .eq a b => a.size + b.size + 1
   | .neg a | .disclose a | .divmod _ _ a => a.size + 1
   | .select c a b => c.size + a.size + b.size + 1
-  | .hash xs | .phash _ _ xs => Expr.sizeList xs + 1
+  | .hash xs | .phash _ _ xs | .zop _ xs => Expr.sizeList xs + 1
 def Expr.sizeList : List Expr → Nat
   | [] => 0
   | x :: xs => x.size + Expr.sizeList xs
@@ -172,6 +181,14 @@ def findFactD (D : Defs) (g : Expr) (n : Nat) (path : List (Aligned Expr)) (a : 
 def readVals (g : Expr) (f : LFact) : List Expr :=
   if f.guard == g then f.vals else f.vals.map fun e => .select g e (.const 0)
 
+/-- A read into `rs` may be replaced by bindings of `vals`, given the variables
+    `typed` that may hold a typed value: none of `rs` is one, so they hold native
+    values before the statement (the executor evaluates them when it builds the
+    request, so the read fails on a typed one, where bindings would not); and
+    each of `vals` is certainly native, as the emitter asks of a binding. -/
+def bindable (typed rs : List Var) (vals : List Expr) : Bool :=
+  !(rs.any typed.contains) && vals.all (Emit.isNative typed)
+
 /-- Bind each read variable to its known value. -/
 def bindReads (rs : List Var) (vals : List Expr) : List Stmt :=
   (rs.zip vals).map fun (r, e) => .bind r "ledger" e
@@ -273,42 +290,51 @@ def keepsAcrossWitness (f : LFact) : Bool :=
     | _ => false)
 
 /-- Parameterized forward scan (`ext = true` enables complementary-guard preservation, uncached outer `.ins`,
-    unconditional counter-step tracking, and `constrainEqOne` guard refinement). -/
-def ledgerReuseGoExt (ext : Bool) (D : Defs) : List LFact → List Stmt → List Stmt
+    unconditional counter-step tracking, and `constrainEqOne` guard refinement). `typed` are the
+    variables that may hold a typed value (`Circuit.typedVars`). -/
+def ledgerReuseGoExt (ext : Bool) (typed : List Var) (D : Defs) : List LFact → List Stmt → List Stmt
   | _, [] => []
   | fs, s :: rest =>
       match s with
-      | .bind v _ _ => s :: ledgerReuseGoExt ext (D.after s) (forgetVars [v] fs) rest
-      | .assert .. => s :: ledgerReuseGoExt ext D fs rest
+      | .bind v _ _ => s :: ledgerReuseGoExt ext typed (D.after s) (forgetVars [v] fs) rest
+      | .assert .. => s :: ledgerReuseGoExt ext typed D fs rest
       | .constrain e r =>
           let fs' := if ext && r == .zero then
             match constrainEqOne? e with
             | some v => refineFactsEq v fs
             | none => fs
           else fs
-          s :: ledgerReuseGoExt ext D fs' rest
+          s :: ledgerReuseGoExt ext typed D fs' rest
       | .witness _ name _ outs _ =>
           -- `createZswapOutput` changes call-context slot 1 (`ctxWitness`); no other witness changes the ledger
-          s :: ledgerReuseGoExt ext (D.after s)
+          s :: ledgerReuseGoExt ext typed (D.after s)
             (forgetVars (outs.map Prod.fst) (if ctxWitness name then fs.filter keepsAcrossWitness else fs)) rest
       | .ledger g rs ops =>
           match plainRead? rs ops with
           | some (n, path, a) =>
-              match findFactD D g n path a rs fs with
-              | some f => bindReads rs (readVals g f) ++ ledgerReuseGoExt ext (D.after s) (forgetVars rs fs) rest
-              | none => s :: ledgerReuseGoExt ext (D.after s) (missFacts g rs n path a fs) rest
-          | none => s :: ledgerReuseGoExt ext (D.after s) (otherFactsExt ext D g rs ops fs) rest
+              match (findFactD D g n path a rs fs).filter fun f => bindable typed rs (readVals g f) with
+              | some f => bindReads rs (readVals g f) ++ ledgerReuseGoExt ext typed (D.after s) (forgetVars rs fs) rest
+              | none => s :: ledgerReuseGoExt ext typed (D.after s) (missFacts g rs n path a fs) rest
+          | none => s :: ledgerReuseGoExt ext typed (D.after s) (otherFactsExt ext D g rs ops fs) rest
+      | .bindVal v _ _ => s :: ledgerReuseGoExt ext typed (D.after s) (forgetVars [v] fs) rest
+      | .constrainEq .. => s :: ledgerReuseGoExt ext typed D fs rest
+      | .unpack _ _ outs => s :: ledgerReuseGoExt ext typed (D.after s) (forgetVars outs fs) rest
+      | .witnessTyped _ name _ outs _ =>
+          s :: ledgerReuseGoExt ext typed (D.after s)
+            (forgetVars (outs.map (·.1)) (if ctxWitness name then fs.filter keepsAcrossWitness else fs)) rest
+      -- a typed ledger statement may write anything: nothing known survives it
+      | .ledgerTyped .. => s :: ledgerReuseGoExt ext typed (D.after s) [] rest
 
 /-- The scan. -/
-def ledgerReuseGo (D : Defs) (fs : List LFact) (l : List Stmt) : List Stmt :=
-  ledgerReuseGoExt false D fs l
+def ledgerReuseGo (typed : List Var) (D : Defs) (fs : List LFact) (l : List Stmt) : List Stmt :=
+  ledgerReuseGoExt false typed D fs l
 
 /-- Drop ledger reads whose answer is already known (see the file header). -/
 def Circuit.ledgerReuse (c : Circuit) : Circuit :=
-  { c with body := (ledgerReuseGo [] [] c.body.toList).toArray }
+  { c with body := (ledgerReuseGo c.typedVars [] [] c.body.toList).toArray }
 
 /-- Extended `ledgerReuse` for `--O3 --ledger-opt` (`ledgerMaxPasses` only). -/
 def Circuit.ledgerReuseMax (c : Circuit) : Circuit :=
-  { c with body := (ledgerReuseGoExt true [] [] c.body.toList).toArray }
+  { c with body := (ledgerReuseGoExt true c.typedVars [] [] c.body.toList).toArray }
 
 end Damp.IR

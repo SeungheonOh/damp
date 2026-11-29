@@ -12,7 +12,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 def observe (c : Circuit) (inputs : List Fr) : Option (List Nat) :=
   (c.run Crypto.prims inputs [] []).map fun o => o.outputs.map (·.val)
@@ -35,7 +35,7 @@ private def status01 := mk 1
      .bind 4 "is1" (.var 0),
      .bind 5 "not0" (.var 0)] => true
   | _ => false
-#guard (Circuit.boolFold status01).outputs ==
+#guard (Circuit.boolFold status01).outputs.map Prod.fst ==
   [.var 4, .var 5, .var 0, .select (.var 0) (.const 0) (.const 1)]
 #guard observe (Circuit.boolFold status01) [0] == observe status01 [0]
 #guard observe (Circuit.boolFold status01) [1] == observe status01 [1]
@@ -48,7 +48,7 @@ private def sel101 := mk 1
 #guard match (Circuit.boolFold sel101).body.toList with
   | [.constrain (.var 0) .bool] => true
   | _ => false
-#guard (Circuit.boolFold sel101).outputs == [.select (.var 0) (.const 0) (.const 1)]
+#guard (Circuit.boolFold sel101).outputs.map Prod.fst == [.select (.var 0) (.const 0) (.const 1)]
 #guard observe (Circuit.boolFold sel101) [0] == some [1]
 #guard observe (Circuit.boolFold sel101) [1] == some [0]
 #guard observe (Circuit.boolFold sel101) [3] == none
@@ -63,7 +63,7 @@ private def addStatus01 := mk 1
 #guard match (Circuit.boolFold addStatus01).body.toList with
   | [_, _, .constrain (.var 0) .bool] => true
   | _ => false
-#guard (Circuit.boolFold addStatus01).outputs == [.var 0]
+#guard (Circuit.boolFold addStatus01).outputs.map Prod.fst == [.var 0]
 #guard observe (Circuit.boolFold addStatus01) [0] == some [0]
 #guard observe (Circuit.boolFold addStatus01) [1] == some [1]
 #guard observe (Circuit.boolFold addStatus01) [2] == none

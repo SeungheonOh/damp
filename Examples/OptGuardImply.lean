@@ -23,9 +23,9 @@ private def c1 : Circuit where
     .bind 6 "" (.select (.var 5) (.var 0) (.const 0))
   ]
   result := .tuple []
-  outputs := [.var 6]
+  outputs := [(.var 6, .native)]
 
-#guard match c1.guardImply.outputs with
+#guard match c1.guardImply.outputs.map Prod.fst with
   | [.var 0] => true
   | _ => false
 
@@ -45,7 +45,7 @@ private def c2 : Circuit where
     .constrain (.add (.var 4) (.neg (.var 3))) .zero
   ]
   result := .tuple []
-  outputs := [.const 0]
+  outputs := [(.const 0, .native)]
 
 #guard match c2.guardImply.body.toList.getLast? with
   | some (.constrain (.add (.select (.var 0) (.var 1) (.var 2)) (.neg (.var 2))) .zero) => true
@@ -70,9 +70,9 @@ private def c3 : Circuit where
     .bind 5 "" (.select (.var 3) (.var 2) (.var 1))
   ]
   result := .tuple [.prim .field, .prim .field]
-  outputs := [.var 4, .var 5]
+  outputs := [(.var 4, .native), (.var 5, .native)]
 
-#guard match c3.guardImply.outputs with
+#guard match c3.guardImply.outputs.map Prod.fst with
   | [.var 2, .var 2] => true
   | _ => false
 

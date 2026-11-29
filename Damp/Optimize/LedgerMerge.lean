@@ -20,6 +20,8 @@ the instructions of a ledger statement `L₂` at the end of an earlier one `L₁
   is isolated (`isolatedWitness`: it neither sees nor changes the ledger; a
   user's witness may read the contract state `L₂` writes, and
   `createZswapOutput` writes the call context `L₂` may read) (`lcommutes`);
+  none of them is a statement over typed values, and a typed ledger statement
+  is a ledger statement that is never merged, so nothing moves across either;
 * the two programs pass `mergeable`, below.
 
 One request is not two requests in a row. Between two requests the runtime
@@ -60,6 +62,7 @@ transcript (grouping of instructions into requests) and gas differ. It is
 -/
 import Damp.Optimize.LedgerFrame
 import Damp.Ledger.Query
+import Damp.IR.LedgerCheck
 
 namespace Damp.IR
 open Damp.Impact Damp.Ledger
@@ -260,25 +263,35 @@ def Stmt.mUses : Stmt → List Var
   | .constrain e _ => e.vars
   | .witness g _ args _ _ => g.vars ++ Expr.varsList args
   | .ledger g _ ops => g.vars ++ opsVars ops
+  | .bindVal _ _ e => e.vars
+  | .constrainEq a b => a.vars ++ b.vars
+  | .unpack _ e _ => e.vars
+  | .witnessTyped g _ args _ _ => g.vars ++ Expr.varsList args
+  | .ledgerTyped g _ ops => g.vars ++ opsVars ops
 
 /-- The variables a statement binds. -/
 def Stmt.mBinds : Stmt → List Var
   | .bind v _ _ => [v]
   | .witness _ _ _ outs _ => outs.map Prod.fst
   | .ledger _ rs _ => rs
+  | .bindVal v _ _ => [v]
+  | .unpack _ _ outs => outs
+  | .witnessTyped _ _ _ outs _ => outs.map Prod.fst
+  | .ledgerTyped _ reads _ => ledgerTypedBoundVars reads
   | _ => []
 
 def Stmt.isLedger : Stmt → Bool
-  | .ledger .. => true
+  | .ledger .. | .ledgerTyped .. => true
   | _ => false
 
 /-- The ledger statement `s` may move above `x`. A witness `x` must be
     isolated, or, when `ctxOnly` (`s` is a read of the call context, which
     changes no ledger state), at least not write the call context
-    (`ctxWitness`). -/
+    (`ctxWitness`). Nothing moves above a statement over typed values. -/
 def lcommutes (ctxOnly : Bool) (s x : Stmt) : Bool :=
   (match x with
     | .witness _ name _ _ _ => isolatedWitness name || (ctxOnly && !ctxWitness name)
+    | .bindVal .. | .constrainEq .. | .unpack .. | .witnessTyped .. | .ledgerTyped .. => false
     | _ => true) &&
   !(s.mUses.any x.mBinds.contains) && !(s.mBinds.any fun v => x.mUses.contains v || x.mBinds.contains v)
 

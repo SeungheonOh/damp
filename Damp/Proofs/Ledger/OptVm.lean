@@ -114,7 +114,7 @@ theorem idxWalk_cached_eq : ∀ (keys : List AV) (s : VmState) (curr : Entry) (i
   | k :: ks, s, curr, i, pth, hk, hc => by
       obtain ⟨hv, h1⟩ := idxOne_full s.cache curr k i pth hk hc
       simp only [List.map_cons, idxWalk, keyEntry, SV.asCell, Option.bind_eq_bind, Option.bind_some,
-        Bool.false_eq_true, if_false, ite_false, h1]
+        Bool.false_eq_true, ite_false, h1]
       rw [idxOne_uncached, hv]
       cases svStep curr.val k with
       | none => rfl
@@ -282,6 +282,8 @@ end Damp.Ledger
 
 namespace Damp.Ledger
 open Damp.Impact
+
+set_option linter.unusedSimpArgs false
 
 theorem assocGet_set_self' {κ ν : Type} [DecidableEq κ] (k : κ) (v : ν) :
     ∀ m : List (κ × ν), assocGet k (assocSet k v m) = some v

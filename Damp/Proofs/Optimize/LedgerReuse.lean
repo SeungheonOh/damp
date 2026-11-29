@@ -24,6 +24,15 @@ At a witness the facts survive what `WitnessesOK` allows it to do
 (`inv_witness`): every witness but `createZswapOutput` keeps the ledger, and
 `createZswapOutput` changes only call-context slot 1, so the facts the pass
 keeps there (`keepsAcrossWitness`) are unaffected (`readSpec_ctx_frame`).
+
+Typed statements: a typed witness statement is a witness statement
+(`inv_asks`); nothing is known after a typed ledger statement, whose state is
+still well formed (`inv_ledgerTyped`); `bindVal` and `unpack` are bindings and
+`constrainEq` a check (`inv_quiet`). A read is replaced only when its read
+variables hold native values (`bindable`; the scan carries
+`Env.NativesExcept` of the circuit's typed variables): the executor evaluates
+them when it builds the request (`ReadOps.read`), so the read's request exists
+there, as the bindings in its place need nothing of them.
 -/
 import Damp.Proofs.Optimize.LedgerReuseBase
 import Damp.Proofs.Ledger.Cell
@@ -171,7 +180,7 @@ theorem isConjOf_true {p : Prims} {D : Defs} {env : Env} (hD : D.Valid p env) {e
   unfold isConjOf at hc
   split at hc
   · rename_i a b
-    simp only [Expr.eval, Fr.ofInt_zero, Option.bind_eq_bind, Option.pure_def,
+    simp only [Expr.eval_select, Expr.eval_const, Fr.ofInt_zero, Option.bind_eq_bind, Option.pure_def,
       Option.bind_eq_some_iff, Option.some.injEq] at he
     obtain ⟨va, ha, vb, hb, _, h0, ba, hba, hsel⟩ := he
     subst h0
@@ -254,6 +263,12 @@ theorem evalList_append_isSome {env : Env} {xs ys : List Expr} :
 
 theorem const_isSome (env : Env) (c : Int) : ((Expr.const c).eval p env).isSome := rfl
 
+/-- Distinct variables just assigned evaluate: they hold native values. -/
+theorem assign_reads_isSome {env env' : Env} {rs : List Var} {xs : List Fr} (hnd : rs.Nodup)
+    (ha : Exec.assign env (rs.map fun v => (v, none)) xs = some env') :
+    ∀ v ∈ rs, ((Expr.var v).eval p env').isSome := fun v hv =>
+  (evalList_isSome_iff p env' _).mp (by simp [evalList_vars p (assign_reads hnd ha)]) _ (List.mem_map_of_mem hv)
+
 theorem ledgerGroups_isSome_iff (env : Env) (act : Bool) :
     ∀ ops : List (Op Expr), (ledgerGroups p env act ops).isSome ↔
       ∀ op ∈ ops, (Expr.evalList p env (op.encode Expr.const)).isSome
@@ -275,16 +290,16 @@ theorem encode_aligned_isSome (env : Env) (k : Aligned Expr) :
     · exact h x hx
 
 theorem plain_groups_isSome (env : Env) (act : Bool) (n : Nat) (path : List (Aligned Expr)) (ci c : Bool)
-    (a : List Zkir.AlignAtom) (rs : List Var) :
+    (a : List Zkir.AlignAtom) (rs : List Var) (hrs : ∀ v ∈ rs, ((Expr.var v).eval p env).isSome) :
     (ledgerGroups p env act [.dup n, .idx ci false path, .popeq c a (rs.map Expr.var)]).isSome ↔
       ∀ k ∈ path, ∀ x ∈ k.vals, (x.eval p env).isSome := by
   rw [ledgerGroups_isSome_iff]
   simp only [List.mem_cons, List.mem_nil_iff, or_false, forall_eq_or_imp, forall_eq]
   have hdup : (Expr.evalList p env ((Op.dup n : Op Expr).encode Expr.const)).isSome := by
-    simp [Op.encode, Expr.evalList, Expr.eval]
+    simp [Op.encode, Expr.evalList]
   have hpop : (Expr.evalList p env ((Op.popeq c a (rs.map Expr.var) : Op Expr).encode Expr.const)).isSome := by
     simp only [Op.encode, evalList_isSome_iff, List.mem_cons, List.mem_append, List.mem_map]
-    rintro x ((rfl | rfl | ⟨_, _, rfl⟩) | ⟨v, _, rfl⟩) <;> rfl
+    rintro x ((rfl | rfl | ⟨_, _, rfl⟩) | ⟨v, hv, rfl⟩) <;> first | rfl | exact hrs v hv
   simp only [hdup, hpop, true_and, and_true]
   simp only [Op.encode, evalList_isSome_iff, List.mem_cons, List.mem_flatMap, forall_eq_or_imp]
   constructor
@@ -310,17 +325,18 @@ theorem idx_encode_isSome (env : Env) (ci pp : Bool) (path : List (Aligned Expr)
       (evalList_isSome_iff p env _).mp hh x hx
 
 theorem ReadOps.groups {n : Nat} {path : List (Aligned Expr)} {a : List Zkir.AlignAtom} {rs : List Var}
-    {ops : List (Op Expr)} (h : ReadOps n path a rs ops) (env : Env) (act : Bool) :
+    {ops : List (Op Expr)} (h : ReadOps n path a rs ops) (env : Env) (act : Bool)
+    (hrs : ∀ v ∈ rs, ((Expr.var v).eval p env).isSome) :
     (ledgerGroups p env act ops).isSome ↔ ∀ k ∈ path, ∀ x ∈ k.vals, (x.eval p env).isSome := by
   rcases h with ⟨ci, c, rfl, _⟩ | ⟨rfl, p₁, p₂, c, rfl, rfl⟩
-  · exact plain_groups_isSome p env act n path ci c a rs
+  · exact plain_groups_isSome p env act n path ci c a rs hrs
   · rw [ledgerGroups_isSome_iff]
     simp only [List.mem_cons, List.mem_nil_iff, or_false, forall_eq_or_imp, forall_eq]
     have hdup : (Expr.evalList p env ((Op.dup 0 : Op Expr).encode Expr.const)).isSome := by
-      simp [Op.encode, Expr.evalList, Expr.eval]
+      simp [Op.encode, Expr.evalList]
     have hpop : (Expr.evalList p env ((Op.popeq c a (rs.map Expr.var) : Op Expr).encode Expr.const)).isSome := by
       simp only [Op.encode, evalList_isSome_iff, List.mem_cons, List.mem_append, List.mem_map]
-      rintro x ((rfl | rfl | ⟨_, _, rfl⟩) | ⟨v, _, rfl⟩) <;> rfl
+      rintro x ((rfl | rfl | ⟨_, _, rfl⟩) | ⟨v, hv, rfl⟩) <;> first | rfl | exact hrs v hv
     simp only [hdup, hpop, true_and, and_true, idx_encode_isSome, List.mem_append]
     constructor
     · rintro ⟨h1, h2⟩ k (hk | hk)
@@ -399,7 +415,7 @@ theorem bindReads_steps {ω : Type} (O : Exec.Oracles ω LedgerState) :
             (fun w hw hw' => hv w (by simp [Expr.varsList, hw]) (by simp [hw']))
             (fun w hw => by
               have hwr : w ≠ r := fun h => hv w (by simp [Expr.varsList, hw]) (by simp [h])
-              simp only [Env.set, hwr, ite_false]
+              simp only [Env.set, Env.setVal, hwr, ite_false]
               exact ht w (by simp [Expr.varsList, hw]))
             env' ha
           simp only [bindReads, List.zip_cons_cons, List.map_cons, Exec.steps, hstep, Option.bind_eq_bind,
@@ -420,9 +436,9 @@ theorem evalList_select {env : Env} {g : Expr} {gv : Fr} {b : Bool} (hg : g.eval
       obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (h e (List.mem_cons_self ..))
       simp only [List.map_cons, Expr.evalList, ih]
       cases b
-      · simp [Expr.eval, hg, hx, hb, Fr.ofInt]
+      · simp [hg, hx, hb, Fr.ofInt]
         rfl
-      · simp [Expr.eval, hg, hx, hb]
+      · simp [hg, hx, hb]
 
 theorem ledgerOracle_write_some {H : Hooks} {k' v' : Aligned Fr} {q q' : LedgerState} {xs : List Fr}
     (h : ledgerOracle H (writeOps k' v') q = some (xs, q')) : ∃ vv, AV.ofAligned v' = some vv := by
@@ -450,9 +466,11 @@ theorem inv_quiet {ω : Type} (O : Exec.Oracles ω LedgerState) {st : Stmt} {s r
     {fs fs' : List LFact} (hinv : LInv p fs s.env s.ledger) (h : Exec.step p O s st = some r)
     (hst : ∀ g rs ops, st ≠ .ledger g rs ops)
     (hk : ∀ g n a o sh, st = .witness g n a o sh → KeepsLedger O.witness n)
+    (hstT : ∀ g rs ops, st ≠ .ledgerTyped g rs ops)
+    (hkT : ∀ g n a o sh, st = .witnessTyped g n a o sh → KeepsLedger O.witness n)
     (hfs : ∀ f ∈ fs', f ∈ fs ∧ ∀ w ∈ f.vars, w ∉ st.lrBinds) :
     LInv p fs' r.env r.ledger := by
-  have hl := step_ledger_same p O h hst hk
+  have hl := step_ledger_same p O h hst hk hstT hkT
   have he := step_env_frame p O h
   refine ⟨hl ▸ hinv.1, fun f hf => ?_⟩
   obtain ⟨hf1, hf2⟩ := hfs f hf
@@ -471,39 +489,46 @@ theorem request_plain2 (env : Env) (p₁ p₂ : List (Aligned Expr)) (c : Bool) 
     (rs : List Var) :
     Exec.request p env [.dup 0, .idx false false p₁, .idx false false p₂, .popeq c a (rs.map Expr.var)] =
       (p₁.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env))).bind fun p₁' =>
-        (p₂.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env))).map fun p₂' =>
-          [.dup 0, .idx false false p₁', .idx false false p₂', .popeq c a []] := by
-  have hr : (rs.map Expr.var).mapM (Expr.eval p env) = some (rs.map env) := by
-    rw [← evalList_eq_mapM]; exact evalList_vars p env rs
+        (p₂.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env))).bind fun p₂' =>
+          ((rs.map Expr.var).mapM (Expr.eval p env)).map fun _ =>
+            [.dup 0, .idx false false p₁', .idx false false p₂', .popeq c a []] := by
   cases hp1 : p₁.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env)) <;>
     cases hp2 : p₂.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env)) <;>
+    cases hr : (rs.map Expr.var).mapM (Expr.eval p env) <;>
     simp [Exec.request, Op.mapM, hp1, hp2, hr, Exec.blank]
 
-/-- What the request of a read program does, on a well-formed state. -/
+/-- What the request of a read program does, on a well-formed state. The
+    request exists only where the read variables evaluate (hold native values):
+    the executor evaluates them before it blanks them. -/
 theorem ReadOps.read {n : Nat} {path : List (Aligned Expr)} {a : List Zkir.AlignAtom} {rs : List Var}
     {ops : List (Op Expr)} (h : ReadOps n path a rs ops) (hn : n ≤ 2) (env : Env) (q : LedgerState) (hwf : q.WF) :
     (Exec.request p env ops).map (fun req => ledgerOracle H req q) =
-      (path.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env))).map fun path' =>
-        (readSpec n path' a q).map fun ys => (ys, q) := by
+      (path.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env))).bind fun path' =>
+        ((rs.map Expr.var).mapM (Expr.eval p env)).map fun _ =>
+          (readSpec n path' a q).map fun ys => (ys, q) := by
   rcases h with ⟨ci, c, rfl, hci⟩ | ⟨rfl, p₁, p₂, c, rfl, rfl⟩
   · rw [request_plain]
     cases hp : path.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env)) with
     | none => rfl
-    | some path' => simp [ledgerOracle_read H n hn path' ci c hci a q hwf]
+    | some path' =>
+      cases (rs.map Expr.var).mapM (Expr.eval p env) <;> simp [ledgerOracle_read H n hn path' ci c hci a q hwf]
   · rw [request_plain2, List.mapM_append]
     cases hp1 : p₁.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env)) with
     | none => rfl
     | some p₁' =>
       cases hp2 : p₂.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env)) with
       | none => rfl
-      | some p₂' => simp [ledgerOracle_read2 H p₁' p₂' c a q hwf]
+      | some p₂' =>
+        cases (rs.map Expr.var).mapM (Expr.eval p env) <;> simp [ledgerOracle_read2 H p₁' p₂' c a q hwf]
 
 theorem ReadOps.read_some {n : Nat} {path : List (Aligned Expr)} {a : List Zkir.AlignAtom} {rs : List Var}
     {ops : List (Op Expr)} (h : ReadOps n path a rs ops) (hn : n ≤ 2) {env : Env} {q : LedgerState} (hwf : q.WF)
-    {path' : List (Aligned Fr)} (hp : path.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env)) = some path') :
+    {path' : List (Aligned Fr)} (hp : path.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env)) = some path')
+    (hrs : ∀ v ∈ rs, ∃ x, env v = .native x) :
     ∃ req, Exec.request p env ops = some req ∧ ledgerOracle H req q = (readSpec n path' a q).map fun ys => (ys, q) := by
+  obtain ⟨ys, hys⟩ := mapM_eval_vars p env rs hrs
   have e := h.read p H hn env q hwf
-  rw [hp] at e
+  rw [hp, hys] at e
   cases hr : Exec.request p env ops with
   | none => rw [hr] at e; simp at e
   | some req => rw [hr] at e; simp at e; exact ⟨req, rfl, e⟩
@@ -517,7 +542,10 @@ theorem ReadOps.read_of_req {n : Nat} {path : List (Aligned Expr)} {a : List Zki
   rw [hr] at e
   cases hp : path.mapM (fun k : Aligned Expr => k.mapM (Expr.eval p env)) with
   | none => rw [hp] at e; simp at e
-  | some path' => rw [hp] at e; simp at e; exact ⟨path', rfl, e⟩
+  | some path' =>
+    rw [hp] at e
+    cases hrs : (rs.map Expr.var).mapM (Expr.eval p env) <;> rw [hrs] at e <;> simp at e
+    exact ⟨path', rfl, e⟩
 
 theorem varsList_map_select (g : Expr) (vals : List Expr) {w : Var} :
     w ∈ Expr.varsList (vals.map fun e => .select g e (.const 0)) → w ∈ g.vars ∨ w ∈ Expr.varsList vals := by
@@ -545,29 +573,33 @@ theorem bindReads_select_fail {ω : Type} (O : Exec.Oracles ω LedgerState) (g :
       obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (hx e (List.mem_cons_self ..))
       have hs : (Expr.select g e (.const 0)).eval p t.env = none := by
         cases hge : g.eval p t.env with
-        | none => simp [Expr.eval, hge]
+        | none => simp [hge]
         | some gv =>
           simp only [hge, Option.bind_some] at hg
-          simp [Expr.eval, hge, hv0, hg]
+          simp [hge, hv0, hg]
       simp [bindReads, Exec.steps, Exec.step, hs]
 
 /-- A plain read answered by a fact (parameterized over `ext`). -/
-theorem go_hit {ext : Bool} {D : Defs} {g : Expr} {rs : List Var} {ops : List (Op Expr)}
+theorem go_hit {ext : Bool} {typed : List Var} {D : Defs} {g : Expr} {rs : List Var} {ops : List (Op Expr)}
     {rest : List Stmt} {fs : List LFact}
     (ih : ∀ (D : Defs) (fs : List LFact) (s t : Exec.State ω LedgerState), s.obs = t.obs →
-      D.Valid p s.env → LInv p fs s.env s.ledger →
-      (Exec.steps p (oracles H wit) (ledgerReuseGoExt ext D fs rest) t).map Exec.State.obs =
+      Env.NativesExcept s.env typed → D.Valid p s.env → LInv p fs s.env s.ledger →
+      (Exec.steps p (oracles H wit) (ledgerReuseGoExt ext typed D fs rest) t).map Exec.State.obs =
         (Exec.steps p (oracles H wit) rest s).map Exec.State.obs)
     {n : Nat} {path : List (Aligned Expr)} {a : List Zkir.AlignAtom} (hpr : plainRead? rs ops = some (n, path, a))
-    {f : LFact} (hff : findFactD D g n path a rs fs = some f) {s t : Exec.State ω LedgerState}
-    (hobs : s.obs = t.obs) (hD : D.Valid p s.env) (hinv : LInv p fs s.env s.ledger) :
+    {f : LFact} (hff : findFactD D g n path a rs fs = some f) (hrt : ∀ v ∈ rs, v ∉ typed)
+    {s t : Exec.State ω LedgerState}
+    (hobs : s.obs = t.obs) (hnat : Env.NativesExcept s.env typed) (hD : D.Valid p s.env)
+    (hinv : LInv p fs s.env s.ledger) :
     (Exec.steps p (oracles H wit)
-        (bindReads rs (readVals g f) ++ ledgerReuseGoExt ext (D.after (.ledger g rs ops)) (forgetVars rs fs) rest) t).map
+        (bindReads rs (readVals g f) ++ ledgerReuseGoExt ext typed (D.after (.ledger g rs ops)) (forgetVars rs fs) rest) t).map
         Exec.State.obs =
       (Exec.steps p (oracles H wit) (.ledger g rs ops :: rest) s).map Exec.State.obs := by
   obtain ⟨hro, hn2, hne, hnd, hpv⟩ := plainRead?_spec hpr
   obtain ⟨hmem, hfg, rfl, rfl, rfl, hlen, hvr⟩ := findFactD_spec hff
   obtain ⟨_, gv, b, hg, hb, hpath, hon, hoff⟩ := hinv.2 f hmem
+  -- the read variables hold native values, so the request of the read exists
+  have hrn : ∀ v ∈ rs, ∃ x, s.env v = .native x := fun v hv => hnat v (hrt v hv)
   have hte : t.env = s.env := by
     have := congrArg (fun x => x.1) hobs; exact this.symm
   have hrs : (rs.isEmpty && ops.isEmpty) = false := by
@@ -595,7 +627,7 @@ theorem go_hit {ext : Bool} {D : Defs} {g : Expr} {rs : List Var} {ops : List (O
       rw [eval_congr_of (e₂ := s.env) (fun w hw => hframe w (by
         simpa using hpv w (by simp only [pathVars, List.mem_flatMap]; exact ⟨k, hk, mem_varsList hx hw⟩)))]
       exact hpath k hk x hx
-    obtain ⟨gs, hgs⟩ := Option.isSome_iff_exists.mp ((hro.groups p env' b).mpr hpath')
+    obtain ⟨gs, hgs⟩ := Option.isSome_iff_exists.mp ((hro.groups p env' b (assign_reads_isSome p hnd ha)).mpr hpath')
     -- the original statement
     have hstep : Exec.step p (oracles H wit) s (.ledger f.guard rs ops) =
         some { s with env := env', pub := s.pub ++ (if b then xs else []), groups := s.groups ++ gs } := by
@@ -608,7 +640,7 @@ theorem go_hit {ext : Bool} {D : Defs} {g : Expr} {rs : List Var} {ops : List (O
         simp only [Exec.step, hg, hrs, hb, Option.bind_eq_bind, Option.bind_some, Bool.false_eq_true, ite_false]
         rw [ha]; simp only [Option.bind_some]; rw [hgs]; simp
       · obtain ⟨path', hp', hrd⟩ := hread.1 rfl
-        obtain ⟨req, hreq, hor⟩ := hro.read_some p H hn2 hinv.1 hp'
+        obtain ⟨req, hreq, hor⟩ := hro.read_some p H hn2 hinv.1 hp' hrn
         rw [hrd] at hor
         simp only [Exec.step, hg, hrs, hb, Option.bind_eq_bind, Option.bind_some, ite_true, hreq,
           oracles, hor, Option.map_some]
@@ -621,6 +653,7 @@ theorem go_hit {ext : Bool} {D : Defs} {g : Expr} {rs : List Var} {ops : List (O
     apply ih
     · simp only [Exec.State.obs, Prod.mk.injEq] at hobs ⊢
       simp [hobs]
+    · exact Exec.step_nativesExcept hnat (by simp [Stmt.typedDefs]) hstep
     · exact Defs.valid_after (step_stepOK p (oracles H wit)) hD hstep
     · refine ⟨hinv.1, fun f' hf' => ?_⟩
       obtain ⟨hf1, hf2⟩ := mem_forgetVars hf'
@@ -662,7 +695,7 @@ theorem go_hit {ext : Bool} {D : Defs} {g : Expr} {rs : List Var} {ops : List (O
               rw [eval_congr_of (e₂ := s.env) (fun w hw => hframe w (by
                 simpa using hpv w (by simp only [pathVars, List.mem_flatMap]; exact ⟨k, hk, mem_varsList hx hw⟩)))]
               exact hpath k hk x hx
-            obtain ⟨gs, hgs⟩ := Option.isSome_iff_exists.mp ((hro.groups p env' false).mpr hpath')
+            obtain ⟨gs, hgs⟩ := Option.isSome_iff_exists.mp ((hro.groups p env' false (assign_reads_isSome p hnd ha)).mpr hpath')
             have hstep : Exec.step p (oracles H wit) s (.ledger g rs ops) =
                 some { s with env := env', pub := s.pub ++ [], groups := s.groups ++ gs } := by
               simp only [Exec.step, hg', hrs, hb', Option.bind_eq_bind, Option.bind_some, Bool.false_eq_true, ite_false]
@@ -680,6 +713,7 @@ theorem go_hit {ext : Bool} {D : Defs} {g : Expr} {rs : List Var} {ops : List (O
             apply ih
             · simp only [Exec.State.obs, Prod.mk.injEq] at hobs ⊢
               simp [hobs]
+            · exact Exec.step_nativesExcept hnat (by simp [Stmt.typedDefs]) hstep
             · exact Defs.valid_after (step_stepOK p (oracles H wit)) hD hstep
             · refine ⟨hinv.1, fun f' hf' => ?_⟩
               obtain ⟨hf1, hf2⟩ := mem_forgetVars hf'
@@ -709,8 +743,8 @@ theorem go_hit {ext : Bool} {D : Defs} {g : Expr} {rs : List Var} {ops : List (O
               rw [eval_congr_of (e₂ := s.env) (fun w hw => hframe w (by
                 simpa using hpv w (by simp only [pathVars, List.mem_flatMap]; exact ⟨k, hk, mem_varsList hx hw⟩)))]
               exact hpath k hk x hx
-            obtain ⟨gs, hgs⟩ := Option.isSome_iff_exists.mp ((hro.groups p env' true).mpr hpath')
-            obtain ⟨req, hreq, hor⟩ := hro.read_some p H hn2 hinv.1 hp'
+            obtain ⟨gs, hgs⟩ := Option.isSome_iff_exists.mp ((hro.groups p env' true (assign_reads_isSome p hnd ha)).mpr hpath')
+            obtain ⟨req, hreq, hor⟩ := hro.read_some p H hn2 hinv.1 hp' hrn
             rw [hrd] at hor
             have hstep : Exec.step p (oracles H wit) s (.ledger g rs ops) =
                 some { s with env := env', pub := s.pub ++ xs, groups := s.groups ++ gs } := by
@@ -724,6 +758,7 @@ theorem go_hit {ext : Bool} {D : Defs} {g : Expr} {rs : List Var} {ops : List (O
             apply ih
             · simp only [Exec.State.obs, Prod.mk.injEq] at hobs ⊢
               simp [hobs]
+            · exact Exec.step_nativesExcept hnat (by simp [Stmt.typedDefs]) hstep
             · exact Defs.valid_after (step_stepOK p (oracles H wit)) hD hstep
             · refine ⟨hinv.1, fun f' hf' => ?_⟩
               obtain ⟨hf1, hf2⟩ := mem_forgetVars hf'
@@ -774,18 +809,17 @@ theorem go_miss_inv {g : Expr} {rs : List Var} {ops : List (Op Expr)} {fs : List
     intro f hf
     rcases mem_addFact hf with rfl | hf
     · have hgv' : ∀ w ∈ g.vars, w ∉ rs := fun w hw hr => hgv (List.any_eq_true.mpr ⟨w, hw, by simpa using hr⟩)
-      have hpath := (hro.groups p r.env b).mp hgr
-      have hreads : (rs.map Expr.var).mapM (Expr.eval p r.env) = some (rs.map r.env) := by
-        rw [← evalList_eq_mapM]; exact evalList_vars p r.env rs
+      have hreads := evalList_vars p (assign_reads hnd ha)
+      have hpath := (hro.groups p r.env b (assign_reads_isSome p hnd ha)).mp hgr
       refine ⟨hn2, gv, b, ?_, hb, hpath, ?_, ?_⟩
       · rw [eval_congr_of (e₂ := s.env) (fun w hw => hframe w (by simpa using hgv' w hw))]; exact hg
       · intro hb1
         obtain ⟨path', hp', hrs⟩ := hon hb1
         refine ⟨path', xs, ?_, by rw [hle]; exact hrs, ?_⟩
         · rw [pathMapM_congr p path (fun w hw => hframe w (by simpa using hpv w hw))]; exact hp'
-        · rw [evalList_vars, assign_reads hnd ha]
+        · exact hreads
       · intro hb0
-        rw [evalList_vars, assign_reads hnd ha, hoff hb0, List.map_map]; rfl
+        rw [hreads, hoff hb0, List.map_map]; rfl
     · exact hold f hf
 
 theorem writeFact_spec {g : Expr} {path : List (Aligned Expr)} {v : Aligned Expr} {f : LFact}
@@ -892,7 +926,7 @@ theorem write_holds {g : Expr} {ops : List (Op Expr)} {path : List (Aligned Expr
       cases hgc : g == Expr.const 1
       · rfl
       · have := eq_of_beq hgc; subst this
-        simp [Expr.eval] at hg; subst hg
+        simp only [Expr.eval_const, Option.some.injEq] at hg; subst hg
         have h1 : asBool (Fr.ofInt 1) = some true := rfl
         rw [h1] at hb; simp at hb
     refine ⟨Nat.zero_le 2, gv, false, hg, hb, hkv, fun h => by simp at h, fun _ => ?_⟩
@@ -943,16 +977,17 @@ theorem LFact.Holds.comp_guard {D : Defs} {g : Expr} {rs : List Var} {ops : List
       · have hgn := isNot_eval hD hn
         rw [hg] at hgn
         cases hfv : f.guard.eval p s.env with
-        | none => simp [Expr.eval, hfv] at hgn
+        | none => simp [hfv] at hgn
         | some fv =>
-          simp only [Expr.eval, hfv, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hgn
+          simp only [Expr.eval_select, Expr.eval_const, hfv, Option.bind_eq_bind, Option.bind_some,
+            Option.pure_def] at hgn
           rcases asBool_cases fv with hfn | ⟨hft, _⟩ | ⟨_, hf0⟩
           · rw [hfn] at hgn; cases hgn
           · rw [hft] at hgn; simp only [ite_true, Fr.ofInt_zero, Option.some.injEq] at hgn
             exact absurd hgn (by decide)
           · exact congrArg some hf0
       · rw [isNot_eval hD hn]
-        simp [Expr.eval, hg, asBool_one, Fr.ofInt_zero]
+        simp [hg, asBool_one, Fr.ofInt_zero]
     have hfgr : f.guard.eval p r.env = some 0 := by
       rw [eval_congr_of (e₂ := s.env) fun w hw => henv_s w (by simp [LFact.vars, hw])]
       exact hfg0
@@ -1112,12 +1147,12 @@ theorem mkCounterExpr_eval (isAdd : Bool) (v d : Expr) {env : Env} {vf df : Fr}
     (mkCounterExpr isAdd v d).eval p env = some (if isAdd then vf + df else vf + -df) := by
   unfold mkCounterExpr
   split
-  · simp only [Expr.eval, Option.some.injEq] at hv hd ⊢
+  · simp only [Expr.eval_const, Option.some.injEq] at hv hd ⊢
     subst hv; subst hd; exact fr_ofInt_add _ _
-  · simp only [Expr.eval, Option.some.injEq] at hv hd ⊢
+  · simp only [Expr.eval_const, Option.some.injEq] at hv hd ⊢
     subst hv; subst hd; exact fr_ofInt_sub _ _
-  · simp [Expr.eval, hv, hd]
-  · simp [Expr.eval, hv, hd]
+  · simp [hv, hd]
+  · simp [hv, hd]
 
 private theorem av_ofU64_toHash {n : Nat} (hn : n < 2 ^ 64) :
     (AV.ofU64 n).toHash = some n := by
@@ -1335,7 +1370,7 @@ private theorem fr_eq_one_of_neg_add_one {x : Fr} (h : -x + 1 = 0) : x = 1 := by
   simpa [Fr.neg_neg] using hx
 
 theorem constrainEqOne_sound {e : Expr} {v : Var} (hc : constrainEqOne? e = some v)
-    {env : Env} (he : e.eval p env = some 0) : env v = 1 := by
+    {env : Env} (he : e.eval p env = some 0) : env v = .native 1 := by
   have hc_forms :
       (e = .add (.var v) (.const (-1))) ∨ (e = .add (.const (-1)) (.var v)) ∨
       (e = .add (.var v) (.neg (.const 1))) ∨ (e = .add (.neg (.const 1)) (.var v)) ∨
@@ -1420,16 +1455,22 @@ theorem constrainEqOne_sound {e : Expr} {v : Var} (hc : constrainEqOne? e = some
             | _ => simp [constrainEqOne?] at hc
         | _ => simp [constrainEqOne?] at hc
     | _ => simp [constrainEqOne?] at hc
+  -- the constraint has a value only where `v` holds a native one
+  obtain ⟨x, hx⟩ : ∃ x, env v = .native x := by
+    cases hv : env v with
+    | native x => exact ⟨x, rfl⟩
+    | _ => rcases hc_forms with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [hv] at he
+  rw [hx]; congr 1
   rcases hc_forms with rfl | rfl | rfl | rfl | rfl | rfl
-  · simp [Expr.eval] at he; exact fr_eq_one_of_add_neg_one he
-  · simp [Expr.eval] at he; exact fr_eq_one_of_add_neg_one (by rw [fr_add_comm]; exact he)
-  · simp [Expr.eval] at he; exact fr_eq_one_of_add_neg_one he
-  · simp [Expr.eval] at he; exact fr_eq_one_of_add_neg_one (by rw [fr_add_comm]; exact he)
-  · simp [Expr.eval] at he; exact fr_eq_one_of_neg_add_one he
-  · simp [Expr.eval] at he; exact fr_eq_one_of_neg_add_one (by rw [fr_add_comm]; exact he)
+  · simp [hx] at he; exact fr_eq_one_of_add_neg_one he
+  · simp [hx] at he; exact fr_eq_one_of_add_neg_one (by rw [fr_add_comm]; exact he)
+  · simp [hx] at he; exact fr_eq_one_of_add_neg_one he
+  · simp [hx] at he; exact fr_eq_one_of_add_neg_one (by rw [fr_add_comm]; exact he)
+  · simp [hx] at he; exact fr_eq_one_of_neg_add_one he
+  · simp [hx] at he; exact fr_eq_one_of_neg_add_one (by rw [fr_add_comm]; exact he)
 
 theorem refineFactsEq_inv {v : Var} {fs : List LFact} {env : Env} {q : LedgerState}
-    (hv : env v = 1) (hinv : LInv p fs env q) :
+    (hv : env v = .native 1) (hinv : LInv p fs env q) :
     LInv p (refineFactsEq v fs) env q := by
   refine ⟨hinv.1, fun f hf => ?_⟩
   unfold refineFactsEq at hf
@@ -1440,7 +1481,7 @@ theorem refineFactsEq_inv {v : Var} {fs : List LFact} {env : Env} {q : LedgerSta
     have hgf : f0.guard = .var v := eq_of_beq hg
     obtain ⟨hn, gv, b, hev, hb, hpath, hon, _⟩ := hold
     rw [hgf] at hev
-    simp only [Expr.eval, hv, Option.some.injEq] at hev
+    simp only [Expr.eval_var, hv, Value.asNative_native, Option.some.injEq] at hev
     subst hev
     simp only [show asBool (1 : Fr) = some true from rfl, Option.some.injEq] at hb
     subst hb
@@ -1527,7 +1568,7 @@ theorem go_other_inv_ext (ext : Bool) {D : Defs} {g : Expr} {rs : List Var} {ops
               obtain ⟨f0, hf0mem, hf0g, hf0n, hf0p, hf0a, hf0v⟩ := findU64Fact_mem huf
               obtain ⟨_, gv0, b0, hgv0, hb0, hpath0, hon0, _⟩ := hinv.2 f0 hf0mem
               rw [hf0g] at hgv0
-              simp only [Expr.eval, Fr.ofInt_one, Option.some.injEq] at hgv0
+              simp only [Expr.eval_const, Fr.ofInt_one, Option.some.injEq] at hgv0
               subst hgv0
               simp only [show asBool (1 : Fr) = some true from rfl, Option.some.injEq] at hb0
               subst hb0
@@ -1541,7 +1582,7 @@ theorem go_other_inv_ext (ext : Bool) {D : Defs} {g : Expr} {rs : List Var} {ops
               · cases ops with
                 | nil => exact absurd rfl hopsne
                 | cons => simp at hsk
-              · simp [Expr.eval] at hg; subst hg
+              · simp only [Expr.eval_const, Option.some.injEq] at hg; subst hg
                 have h1 : asBool (Fr.ofInt 1) = some true := rfl
                 rw [h1] at hb; simp at hb
               · cases xs with
@@ -1629,17 +1670,17 @@ theorem go_other_inv {g : Expr} {rs : List Var} {ops : List (Op Expr)} {fs : Lis
     filter at `ctxWitness`, a fact about slot 1 would have to survive a change
     of slot 1: `readSpec 2 path' a q' = readSpec 2 path' a q` with `q'.context`
     differing from `q.context` at slot 1 is not provable (and false of the
-    runtime: `com_indices` gains the commitment). -/
-theorem inv_witness (hW : WitnessesOK wit) {g : Expr} {name : String} {args : List Expr}
-    {outs : List (Var × Option Range)} {sh : Shape} {s r : Exec.State ω LedgerState} {fs : List LFact}
-    (hinv : LInv p fs s.env s.ledger) (h : Exec.step p (oracles H wit) s (.witness g name args outs sh) = some r) :
-    LInv p (forgetVars (outs.map Prod.fst) (if ctxWitness name then fs.filter keepsAcrossWitness else fs))
+    runtime: `com_indices` gains the commitment). The statement that asks
+    the witness is plain or typed (`Stmt.witnessName?`). -/
+theorem inv_asks (hW : WitnessesOK wit) {st : Stmt} {name : String} (hname : st.witnessName? = some name)
+    {s r : Exec.State ω LedgerState} {fs : List LFact}
+    (hinv : LInv p fs s.env s.ledger) (h : Exec.step p (oracles H wit) s st = some r) :
+    LInv p (forgetVars st.lrBinds (if ctxWitness name then fs.filter keepsAcrossWitness else fs))
       r.env r.ledger := by
   have he := step_env_frame p _ h
-  have henv : ∀ f ∈ forgetVars (outs.map Prod.fst) (if ctxWitness name then fs.filter keepsAcrossWitness else fs),
-      ∀ w ∈ f.vars, r.env w = s.env w := fun f hf w hw => he w (by
-        have := (mem_forgetVars hf).2 w hw; simpa [Stmt.lrBinds] using this)
-  have hmem : ∀ f ∈ forgetVars (outs.map Prod.fst) (if ctxWitness name then fs.filter keepsAcrossWitness else fs),
+  have henv : ∀ f ∈ forgetVars st.lrBinds (if ctxWitness name then fs.filter keepsAcrossWitness else fs),
+      ∀ w ∈ f.vars, r.env w = s.env w := fun f hf w hw => he w ((mem_forgetVars hf).2 w hw)
+  have hmem : ∀ f ∈ forgetVars st.lrBinds (if ctxWitness name then fs.filter keepsAcrossWitness else fs),
       f ∈ fs ∧ (ctxWitness name = true → keepsAcrossWitness f = true) := fun f hf => by
     have h1 := (mem_forgetVars hf).1
     by_cases hc : ctxWitness name = true
@@ -1649,7 +1690,7 @@ theorem inv_witness (hW : WitnessesOK wit) {g : Expr} {name : String} {args : Li
       exact ⟨h1, fun h' => absurd h' hc⟩
   by_cases hz : witnessClass name = .zswapOutput
   · have hc : ctxWitness name = true := by simp [ctxWitness, hz]
-    have hstep := step_witness_ctx p (hW.zswapOutput hz) h
+    have hstep := step_asks_ctx p (hW.zswapOutput hz) hname h
     refine ⟨hstep.wf hinv.1, fun f hf => ?_⟩
     obtain ⟨hf1, hf2⟩ := hmem f hf
     have hold := (hinv.2 f hf1).env p fun w hw => henv f hf w hw
@@ -1672,22 +1713,42 @@ theorem inv_witness (hW : WitnessesOK wit) {g : Expr} {name : String} {args : Li
       have : f.n = 0 ∨ f.n = 1 := by omega
       rcases this with h0 | h0 <;> rw [h0] <;> simp [LedgerState.comp, hstep.1, hstep.2.1]
   · have hk := hW.keepsLedger hz
-    have hl := step_witness_keeps p _ hk h
+    have hl := step_asks_keeps p _ hk hname h
     refine ⟨hl ▸ hinv.1, fun f hf => ?_⟩
     rw [hl]
     exact (hinv.2 f (hmem f hf).1).env p fun w hw => henv f hf w hw
 
-theorem go_sound_ext (ext : Bool) (hW : WitnessesOK wit) :
-    ∀ (stmts : List Stmt) (D : Defs) (fs : List LFact) (s t : Exec.State ω LedgerState),
-    s.obs = t.obs → D.Valid p s.env → LInv p fs s.env s.ledger →
-    (Exec.steps p (oracles H wit) (ledgerReuseGoExt ext D fs stmts) t).map Exec.State.obs =
+/-- `inv_asks` at a plain witness statement. -/
+theorem inv_witness (hW : WitnessesOK wit) {g : Expr} {name : String} {args : List Expr}
+    {outs : List (Var × Option Range)} {sh : Shape} {s r : Exec.State ω LedgerState} {fs : List LFact}
+    (hinv : LInv p fs s.env s.ledger) (h : Exec.step p (oracles H wit) s (.witness g name args outs sh) = some r) :
+    LInv p (forgetVars (outs.map Prod.fst) (if ctxWitness name then fs.filter keepsAcrossWitness else fs))
+      r.env r.ledger :=
+  inv_asks p H wit hW rfl hinv h
+
+/-- Nothing is known after a typed ledger statement, but the ledger state is
+    still well formed. -/
+theorem inv_ledgerTyped {g : Expr} {reads : List (Var × Zkir.IrType × List Var)} {ops : List (Op Expr)}
+    {s r : Exec.State ω LedgerState} (hwf : s.ledger.WF)
+    (h : Exec.step p (oracles H wit) s (.ledgerTyped g reads ops) = some r) : LInv p [] r.env r.ledger := by
+  refine ⟨?_, by simp⟩
+  rcases step_ledgerTyped_cases p _ h with ⟨_, rfl⟩ | ⟨gv, _, ⟨_, hl, _⟩ | ⟨_, req, xs, _, hor, _⟩⟩
+  · exact hwf
+  · rw [hl]; exact hwf
+  · exact ledgerOracle_wf hor
+
+theorem go_sound_ext (ext : Bool) (typed : List Var) (hW : WitnessesOK wit) :
+    ∀ (stmts : List Stmt), (∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ typed) →
+    ∀ (D : Defs) (fs : List LFact) (s t : Exec.State ω LedgerState),
+    s.obs = t.obs → Env.NativesExcept s.env typed → D.Valid p s.env → LInv p fs s.env s.ledger →
+    (Exec.steps p (oracles H wit) (ledgerReuseGoExt ext typed D fs stmts) t).map Exec.State.obs =
       (Exec.steps p (oracles H wit) stmts s).map Exec.State.obs
-  | [], D, fs, s, t, hobs, _, _ => by simp [ledgerReuseGoExt, Exec.steps, hobs]
-  | st :: rest, D, fs, s, t, hobs, hD, hinv => by
-    have ih := fun D fs => go_sound_ext ext hW rest D fs
+  | [], _, D, fs, s, t, hobs, _, _, _ => by simp [ledgerReuseGoExt, Exec.steps, hobs]
+  | st :: rest, hsub, D, fs, s, t, hobs, hnat, hD, hinv => by
+    have ih := fun D fs => go_sound_ext ext typed hW rest (fun st' h => hsub st' (List.mem_cons_of_mem _ h)) D fs
     have emit : ∀ (D' : Defs) (fs' : List LFact),
         (∀ r, Exec.step p (oracles H wit) s st = some r → D'.Valid p r.env ∧ LInv p fs' r.env r.ledger) →
-        (Exec.steps p (oracles H wit) (st :: ledgerReuseGoExt ext D' fs' rest) t).map Exec.State.obs =
+        (Exec.steps p (oracles H wit) (st :: ledgerReuseGoExt ext typed D' fs' rest) t).map Exec.State.obs =
           (Exec.steps p (oracles H wit) (st :: rest) s).map Exec.State.obs := by
       intro D' fs' hstep
       have e := step_obs p (oracles H wit) hobs st
@@ -1696,33 +1757,51 @@ theorem go_sound_ext (ext : Bool) (hW : WitnessesOK wit) :
         rw [h1, h2] at e <;> simp at e ⊢
       rename_i r1 r2
       obtain ⟨hD', hl'⟩ := hstep r1 h1
-      exact ih D' fs' r1 r2 e hD' hl'
+      exact ih D' fs' r1 r2 e (Exec.step_nativesExcept hnat (hsub st (List.mem_cons_self ..)) h1) hD' hl'
+    -- a statement that binds nothing leaves the environment as it was
+    have same : ∀ r, st.binds = [] → Exec.step p (oracles H wit) s st = some r → r.env = s.env :=
+      fun r hb h => funext fun w => (step_stepOK p (oracles H wit)).keeps s r _ h w (by simp [hb])
     cases st with
     | bind v hint e =>
       exact emit (D.after (.bind v hint e)) (forgetVars [v] fs) (fun r h =>
         ⟨Defs.valid_after (step_stepOK p (oracles H wit)) hD h,
-         inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (fun f hf => by
-           obtain ⟨h1, h2⟩ := mem_forgetVars hf; exact ⟨h1, by simpa [Stmt.lrBinds] using h2⟩)⟩)
+         inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (by intros; simp) (by intros; simp_all)
+           (fun f hf => mem_forgetVars hf)⟩)
+    | bindVal v hint e =>
+      exact emit (D.after (.bindVal v hint e)) (forgetVars [v] fs) (fun r h =>
+        ⟨Defs.valid_after (step_stepOK p (oracles H wit)) hD h,
+         inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (by intros; simp) (by intros; simp_all)
+           (fun f hf => mem_forgetVars hf)⟩)
+    | unpack op inp outs =>
+      exact emit (D.after (.unpack op inp outs)) (forgetVars outs fs) (fun r h =>
+        ⟨Defs.valid_after (step_stepOK p (oracles H wit)) hD h,
+         inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (by intros; simp) (by intros; simp_all)
+           (fun f hf => mem_forgetVars hf)⟩)
     | assert c msg =>
-      exact emit D fs (fun r h => by
-        have henv : r.env = s.env := funext fun w => (step_stepOK p (oracles H wit)).keeps s r _ h w (by simp [Stmt.binds])
-        exact ⟨henv ▸ hD,
-         inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (fun f hf => ⟨hf, by simp [Stmt.lrBinds]⟩)⟩)
+      exact emit D fs (fun r h =>
+        ⟨same r rfl h ▸ hD,
+         inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (by intros; simp) (by intros; simp_all)
+           (fun f hf => ⟨hf, by simp [Stmt.lrBinds]⟩)⟩)
+    | constrainEq a b =>
+      exact emit D fs (fun r h =>
+        ⟨same r rfl h ▸ hD,
+         inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (by intros; simp) (by intros; simp_all)
+           (fun f hf => ⟨hf, by simp [Stmt.lrBinds]⟩)⟩)
     | constrain e rr =>
       by_cases hcond : (ext && rr == .zero) = true
       · cases hce : constrainEqOne? e with
         | none =>
-          have e_go : ledgerReuseGoExt ext D fs (.constrain e rr :: rest) =
-              .constrain e rr :: ledgerReuseGoExt ext D fs rest := by
+          have e_go : ledgerReuseGoExt ext typed D fs (.constrain e rr :: rest) =
+              .constrain e rr :: ledgerReuseGoExt ext typed D fs rest := by
             simp [ledgerReuseGoExt, hcond, ite_true, hce]
           rw [e_go]
-          exact emit D fs (fun r h => by
-            have henv : r.env = s.env := funext fun w => (step_stepOK p (oracles H wit)).keeps s r _ h w (by simp [Stmt.binds])
-            exact ⟨henv ▸ hD,
-             inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (fun f hf => ⟨hf, by simp [Stmt.lrBinds]⟩)⟩)
+          exact emit D fs (fun r h =>
+            ⟨same r rfl h ▸ hD,
+             inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (by intros; simp) (by intros; simp_all)
+               (fun f hf => ⟨hf, by simp [Stmt.lrBinds]⟩)⟩)
         | some v =>
-          have e_go : ledgerReuseGoExt ext D fs (.constrain e rr :: rest) =
-              .constrain e rr :: ledgerReuseGoExt ext D (refineFactsEq v fs) rest := by
+          have e_go : ledgerReuseGoExt ext typed D fs (.constrain e rr :: rest) =
+              .constrain e rr :: ledgerReuseGoExt ext typed D (refineFactsEq v fs) rest := by
             simp [ledgerReuseGoExt, hcond, ite_true, hce]
           rw [e_go]
           exact emit D (refineFactsEq v fs) (fun r h => by
@@ -1734,7 +1813,7 @@ theorem go_sound_ext (ext : Bool) (hW : WitnessesOK wit) :
               · exact False.elim (Bool.false_ne_true (by exact (show (Range.bits _ == Range.zero) = false from rfl).symm.trans hb2))
               · exact False.elim (Bool.false_ne_true (by exact (show (Range.below _ _ == Range.zero) = false from rfl).symm.trans hb2))
             subst hrr
-            have henv : r.env = s.env := funext fun w => (step_stepOK p (oracles H wit)).keeps s r _ h w (by simp [Stmt.binds])
+            have henv : r.env = s.env := same r rfl h
             have hl : r.ledger = s.ledger := by
               simp only [Exec.step, Option.bind_eq_bind] at h
               cases hev : e.eval p s.env with
@@ -1754,39 +1833,53 @@ theorem go_sound_ext (ext : Bool) (hW : WitnessesOK wit) :
             refine ⟨henv ▸ hD, ?_⟩
             rw [henv, hl]
             exact refineFactsEq_inv p (constrainEqOne_sound p hce hev0) hinv)
-      · have e_go : ledgerReuseGoExt ext D fs (.constrain e rr :: rest) =
-            .constrain e rr :: ledgerReuseGoExt ext D fs rest := by
+      · have e_go : ledgerReuseGoExt ext typed D fs (.constrain e rr :: rest) =
+            .constrain e rr :: ledgerReuseGoExt ext typed D fs rest := by
           simp [ledgerReuseGoExt, hcond, ite_false]
         rw [e_go]
-        exact emit D fs (fun r h => by
-          have henv : r.env = s.env := funext fun w => (step_stepOK p (oracles H wit)).keeps s r _ h w (by simp [Stmt.binds])
-          exact ⟨henv ▸ hD,
-           inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (fun f hf => ⟨hf, by simp [Stmt.lrBinds]⟩)⟩)
+        exact emit D fs (fun r h =>
+          ⟨same r rfl h ▸ hD,
+           inv_quiet p _ hinv h (by intros; simp) (by intros; simp_all) (by intros; simp) (by intros; simp_all)
+             (fun f hf => ⟨hf, by simp [Stmt.lrBinds]⟩)⟩)
     | witness g name args outs sh =>
       exact emit (D.after (.witness g name args outs sh))
         (forgetVars (outs.map Prod.fst) (if ctxWitness name then fs.filter keepsAcrossWitness else fs))
         (fun r h => ⟨Defs.valid_after (step_stepOK p (oracles H wit)) hD h, inv_witness p H wit hW hinv h⟩)
+    | witnessTyped g name args outs sh =>
+      exact emit (D.after (.witnessTyped g name args outs sh))
+        (forgetVars (Stmt.witnessTyped g name args outs sh).lrBinds
+          (if ctxWitness name then fs.filter keepsAcrossWitness else fs))
+        (fun r h => ⟨Defs.valid_after (step_stepOK p (oracles H wit)) hD h,
+          inv_asks p H wit hW (name := name) rfl hinv h⟩)
+    | ledgerTyped g reads ops =>
+      exact emit (D.after (.ledgerTyped g reads ops)) []
+        (fun r h => ⟨Defs.valid_after (step_stepOK p (oracles H wit)) hD h, inv_ledgerTyped p H wit hinv.1 h⟩)
     | ledger g rs ops =>
       cases hpr : plainRead? rs ops with
       | some x =>
         obtain ⟨n, path, a⟩ := x
-        cases hff : findFactD D g n path a rs fs with
+        cases hff : (findFactD D g n path a rs fs).filter fun f => bindable typed rs (readVals g f) with
         | some f =>
-          have e : ledgerReuseGoExt ext D fs (.ledger g rs ops :: rest) =
-              bindReads rs (readVals g f) ++ ledgerReuseGoExt ext (D.after (.ledger g rs ops)) (forgetVars rs fs) rest := by
+          have e : ledgerReuseGoExt ext typed D fs (.ledger g rs ops :: rest) =
+              bindReads rs (readVals g f) ++
+                ledgerReuseGoExt ext typed (D.after (.ledger g rs ops)) (forgetVars rs fs) rest := by
             simp only [ledgerReuseGoExt, hpr, hff]
           rw [e]
-          exact go_hit p H wit ih hpr hff hobs hD hinv
+          obtain ⟨hff, hbd⟩ := Option.filter_eq_some_iff.mp hff
+          simp only [bindable, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at hbd
+          exact go_hit p H wit ih hpr hff (fun v hv ht => hbd.1 v hv (by simpa using ht)) hobs hnat hD hinv
         | none =>
-          have e : ledgerReuseGoExt ext D fs (.ledger g rs ops :: rest) =
-              .ledger g rs ops :: ledgerReuseGoExt ext (D.after (.ledger g rs ops)) (missFacts g rs n path a fs) rest := by
+          have e : ledgerReuseGoExt ext typed D fs (.ledger g rs ops :: rest) =
+              .ledger g rs ops ::
+                ledgerReuseGoExt ext typed (D.after (.ledger g rs ops)) (missFacts g rs n path a fs) rest := by
             simp only [ledgerReuseGoExt, hpr, hff]
           rw [e]
           exact emit (D.after (.ledger g rs ops)) (missFacts g rs n path a fs)
             (fun r h => ⟨Defs.valid_after (step_stepOK p (oracles H wit)) hD h, go_miss_inv p H wit hpr hinv h⟩)
       | none =>
-        have e : ledgerReuseGoExt ext D fs (.ledger g rs ops :: rest) =
-            .ledger g rs ops :: ledgerReuseGoExt ext (D.after (.ledger g rs ops)) (otherFactsExt ext D g rs ops fs) rest := by
+        have e : ledgerReuseGoExt ext typed D fs (.ledger g rs ops :: rest) =
+            .ledger g rs ops ::
+              ledgerReuseGoExt ext typed (D.after (.ledger g rs ops)) (otherFactsExt ext D g rs ops fs) rest := by
           simp only [ledgerReuseGoExt, hpr]
         rw [e]
         exact emit (D.after (.ledger g rs ops)) (otherFactsExt ext D g rs ops fs)
@@ -1794,11 +1887,13 @@ theorem go_sound_ext (ext : Bool) (hW : WitnessesOK wit) :
             go_other_inv_ext p H wit ext hD hinv h⟩)
 termination_by stmts => stmts.length
 
-theorem go_sound (hW : WitnessesOK wit) : ∀ (stmts : List Stmt) (D : Defs) (fs : List LFact) (s t : Exec.State ω LedgerState),
-    s.obs = t.obs → D.Valid p s.env → LInv p fs s.env s.ledger →
-    (Exec.steps p (oracles H wit) (ledgerReuseGo D fs stmts) t).map Exec.State.obs =
+theorem go_sound (typed : List Var) (hW : WitnessesOK wit) :
+    ∀ (stmts : List Stmt), (∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ typed) →
+    ∀ (D : Defs) (fs : List LFact) (s t : Exec.State ω LedgerState),
+    s.obs = t.obs → Env.NativesExcept s.env typed → D.Valid p s.env → LInv p fs s.env s.ledger →
+    (Exec.steps p (oracles H wit) (ledgerReuseGo typed D fs stmts) t).map Exec.State.obs =
       (Exec.steps p (oracles H wit) stmts s).map Exec.State.obs :=
-  go_sound_ext p H wit false hW
+  go_sound_ext p H wit false typed hW
 
 end Scan
 
@@ -1806,38 +1901,40 @@ end Scan
 theorem Circuit.ledgerReuse_soundLedger : Pass.SoundLedger Circuit.ledgerReuse := by
   refine ⟨fun {ω} H p w hW c inputs pr σ hσ => ?_⟩
   simp only [Exec.run, Circuit.ledgerReuse, List.toList_toArray, Option.bind_eq_bind]
-  cases hb : bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => simp
   | some env =>
     simp only [Option.bind_some]
-    have e := go_sound p H w hW c.body.toList [] [] ⟨env, [], [], [], pr, σ⟩ ⟨env, [], [], [], pr, σ⟩ rfl
+    have e := go_sound p H w c.typedVars hW c.body.toList c.typedDefs_typedVars [] []
+      ⟨env, [], [], [], pr, σ⟩ ⟨env, [], [], [], pr, σ⟩ rfl (c.bindInputs_typedVars hb)
       (Defs.valid_nil p env) ⟨hσ, by simp⟩
-    cases h1 : Exec.steps p (oracles H w) (ledgerReuseGo [] [] c.body.toList) ⟨env, [], [], [], pr, σ⟩ <;>
+    cases h1 : Exec.steps p (oracles H w) (ledgerReuseGo c.typedVars [] [] c.body.toList) ⟨env, [], [], [], pr, σ⟩ <;>
       cases h2 : Exec.steps p (oracles H w) c.body.toList ⟨env, [], [], [], pr, σ⟩ <;>
       rw [h1, h2] at e <;> simp at e ⊢
     rename_i r1 r2
     simp only [Exec.State.obs, Prod.mk.injEq] at e
     obtain ⟨he, hp, hw, hl⟩ := e
     rw [he]
-    cases Expr.evalList p r2.env c.outputs <;> simp [Result.ledgerObservable, hp, hw, hl]
+    cases evalOutputs p r2.env c.outputs <;> simp [Result.ledgerObservable, hp, hw, hl]
 
 /-- `Circuit.ledgerReuseMax` is sound against the modelled ledger. -/
 theorem Circuit.ledgerReuseMax_soundLedger : Pass.SoundLedger Circuit.ledgerReuseMax := by
   refine ⟨fun {ω} H p w hW c inputs pr σ hσ => ?_⟩
   simp only [Exec.run, Circuit.ledgerReuseMax, List.toList_toArray, Option.bind_eq_bind]
-  cases hb : bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => simp
   | some env =>
     simp only [Option.bind_some]
-    have e := go_sound_ext p H w true hW c.body.toList [] [] ⟨env, [], [], [], pr, σ⟩ ⟨env, [], [], [], pr, σ⟩ rfl
+    have e := go_sound_ext p H w true c.typedVars hW c.body.toList c.typedDefs_typedVars [] []
+      ⟨env, [], [], [], pr, σ⟩ ⟨env, [], [], [], pr, σ⟩ rfl (c.bindInputs_typedVars hb)
       (Defs.valid_nil p env) ⟨hσ, by simp⟩
-    cases h1 : Exec.steps p (oracles H w) (ledgerReuseGoExt true [] [] c.body.toList) ⟨env, [], [], [], pr, σ⟩ <;>
+    cases h1 : Exec.steps p (oracles H w) (ledgerReuseGoExt true c.typedVars [] [] c.body.toList) ⟨env, [], [], [], pr, σ⟩ <;>
       cases h2 : Exec.steps p (oracles H w) c.body.toList ⟨env, [], [], [], pr, σ⟩ <;>
       rw [h1, h2] at e <;> simp at e ⊢
     rename_i r1 r2
     simp only [Exec.State.obs, Prod.mk.injEq] at e
     obtain ⟨he, hp, hw, hl⟩ := e
     rw [he]
-    cases Expr.evalList p r2.env c.outputs <;> simp [Result.ledgerObservable, hp, hw, hl]
+    cases evalOutputs p r2.env c.outputs <;> simp [Result.ledgerObservable, hp, hw, hl]
 
 end Damp.IR

@@ -12,7 +12,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 private def b32 : List Zkir.AlignAtom := [.bytes 32]
 private def big : Fr := Fr.ofNat (2 ^ 248)

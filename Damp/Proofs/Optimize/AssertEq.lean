@@ -47,16 +47,16 @@ theorem assertCond_one (p : Prims) (env : Env) (c : Expr) :
     split
     · rename_i hk
       cases he : e.eval p env with
-      | none => simp [Expr.eval, he]
-      | some x => simp [Expr.eval, he, hk, Fr.ofBool_eq_one]
+      | none => simp [he]
+      | some x => simp [he, hk, Fr.ofBool_eq_one]
     · exact Iff.rfl
   · rename_i k e _
     split
     · rename_i hk
       cases he : e.eval p env with
-      | none => simp [Expr.eval, he]
+      | none => simp [he]
       | some x =>
-          simp [Expr.eval, he, hk, Fr.ofBool_eq_one]
+          simp [he, hk, Fr.ofBool_eq_one]
           exact ⟨fun h => h.symm, fun h => h.symm⟩
     · exact Iff.rfl
   · exact Iff.rfl

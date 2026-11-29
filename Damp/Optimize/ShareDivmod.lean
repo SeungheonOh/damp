@@ -87,6 +87,7 @@ def exprCost : Expr → Nat
   | .hash xs => 19 + listCost xs
   | .phash _ _ xs => 4000 + listCost xs
   | .divmod _ _ a => 141 + exprCost a
+  | .zop _ args => 1 + listCost args
   | .var _ | .const _ | .invalid _ => 0
 
 def listCost : List Expr → Nat
@@ -106,7 +107,10 @@ def stmtCost : Stmt → Nat
         | .below _ w => 10 + if w == 0 then 0 else (w + 3) / 4
       1 + rc + exprCost e
   | .witness g _ args _ _ => 1 + exprCost g + listCost args
-  | .ledger g _ ops => 1 + exprCost g + (ops.map opCost).sum
+  | .ledger g _ ops | .ledgerTyped g _ ops => 1 + exprCost g + (ops.map opCost).sum
+  | .bindVal _ _ e | .unpack _ e _ => 1 + exprCost e
+  | .constrainEq a b => 1 + exprCost a + exprCost b
+  | .witnessTyped g _ args _ _ => 1 + exprCost g + listCost args
 
 def instrCost : Zkir.Instr → Nat
   | .persistentHash .. => 3741
@@ -134,7 +138,7 @@ end ShareDivmod
     bindings using `Defs` (`--O3`, `Pass.Sound`). -/
 def Circuit.shareDivmod (c : Circuit) : Circuit :=
   let (body', Dend) := ShareDivmod.stmts [] c.body.toList
-  { c with body := body'.toArray, outputs := c.outputs.map (ShareDivmod.rw Dend) }
+  { c with body := body'.toArray, outputs := c.mapNativeOutputs (ShareDivmod.rw Dend) }
 
 /-- Keep `c.shareDivmod.simplify` only when the emitted ZKIR weighted row/instruction cost strictly decreases. -/
 def Circuit.shareDivmodOpt : Pass :=

@@ -665,6 +665,6 @@ def mkCircuit [CircuitFn φ] (name : String) (argNames : List String) (f : φ) :
   -- Range checks on the inputs come first, in argument order.
   let checks := sig.inputs.filterMap fun i => i.range.map (Stmt.constrain (.var i.var))
   { name, args := sig.args, inputs := sig.inputs, body := checks.toArray ++ st.stmts,
-    result := sig.result, outputs := sig.outputs, errors := st.errors.toList }
+    result := sig.result, outputs := sig.outputs.map (·, .native), errors := st.errors.toList }
 
 end Damp

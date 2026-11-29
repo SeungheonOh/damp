@@ -506,7 +506,7 @@ theorem Kernel.balance_spec (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : Ledge
     (ks : List Fr) (kv : AV) (hk : Expr.evalList p env (Value.toExprs t) = some ks)
     (hkv : AV.ofFields alignTokenType ks = some kv)
     (cfs : List SV) (bal : List (AV × SV)) (hctx : σ.context = .array cfs) (hb : cfs[5]? = some (.map bal))
-    (hwf : σ.WF) :
+    (hwf : σ.WF) (hrn : ReadsNative Uint128 env) :
     ∃ req, (emitted (Kernel.balance t)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ =
         match assocGet kv bal with
@@ -521,7 +521,8 @@ theorem Kernel.balance_spec (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : Ledge
   refine ⟨[.dup 2, .idx true false [⟨[.bytes 1], [Fr.ofInt 5]⟩], .dup 0, .push false ⟨alignTokenType, ks⟩, .member,
     .branch 3, .pop, .push false ⟨[.bytes 16], [Fr.ofInt 0]⟩, .jmp 1, .idx true false [⟨alignTokenType, ks⟩],
     .popeq true [.bytes 16] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, alignedOf, hk]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, alignedOf, hk]
     rfl
   · have hkey : AV.ofFields [.bytes 1] [Fr.ofInt 5] = some ⟨[.bytes 1], [5]⟩ := ofAligned_byteKey (i := 5) (by decide)
     have h00 : (Fr.ofInt 0).val = 0 := rfl

@@ -325,7 +325,8 @@ end GuardImply
 /-- Fold guard-implied equalities and simplify double-guarded difference constraints
     (`--O3`, `Pass.Sound`, `Pass.KeepsLedger`). -/
 def Circuit.guardImply (c : Circuit) : Circuit :=
-  let (body', Dend, fend, impEnd) := GuardImply.go [] [] [] c.body.toList
-  { c with body := body'.toArray, outputs := c.outputs.map (GuardImply.rwExpr Dend fend impEnd) }
+  let (body', Dend, fend, impEnd) := GuardImply.go [] (Bounds.init c.inputs []) [] c.body.toList
+  { c with body := body'.toArray,
+           outputs := c.mapNativeOutputs (GuardImply.rwExpr Dend fend impEnd) }
 
 end Damp.IR

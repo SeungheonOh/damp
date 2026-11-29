@@ -91,7 +91,7 @@ private theorem execAll_zeroExprChecks_single {f : Bounds.UB} {reads : List Var}
             obtain ⟨x, hx⟩ := eval_phash_of_checks (h := h) hf hshape htot (fun _ _ => rfl) hck
             have hx' : (Expr.phash h al xs).eval Crypto.prims env' = some x := by
               rw [Damp.Emit.eval_congr Crypto.prims (.phash h al xs) hag_xs]; exact hx
-            exact Or.inl ⟨rfl, by rw [hx']; simp [Expr.eval]⟩
+            exact Or.inl ⟨rfl, by rw [hx']; simp⟩
         | none =>
             right
             refine ⟨rfl, ?_⟩
@@ -122,7 +122,7 @@ private theorem execAll_zeroExprChecks_single {f : Bounds.UB} {reads : List Var}
         have hx' := hx
         rw [← Damp.Emit.eval_congr Crypto.prims _ (fun u hu => hkeep u (hc.2 u hu))] at hx'
         rw [hx']
-        simp [Expr.eval]
+        simp
       · rfl
 
 private theorem execAll_zeroExprChecks {f : Bounds.UB} {reads : List Var} {env env' : Env}
@@ -209,7 +209,7 @@ private theorem exec_ledger_zero_rewrite {D : Defs} {f : Bounds.UB} {g : Expr} {
         [.ledger g reads (ops.map (·.map (zeroExpr f reads)))]) st =
       (Stmt.ledger g reads ops).exec Crypto.prims st := by
   have hg0 : g.eval Crypto.prims st.env = some 0 := by
-    rw [← Defs.resolve_eval hD g, hg]; simp [Expr.eval, Fr.ofInt_zero]
+    rw [← Defs.resolve_eval hD g, hg]; simp [Fr.ofInt_zero]
   have hne' : ((reads.isEmpty && (ops.map (·.map (zeroExpr f reads))).isEmpty)) = false := by
     cases reads <;> cases ops <;> simp at hne ⊢
   rw [execAll_app]
@@ -250,7 +250,7 @@ private theorem step_ledger_zero_rewrite {ω σ : Type} (O : Exec.Oracles ω σ)
         [.ledger g reads (ops.map (·.map (zeroExpr f reads)))]) st =
       Exec.step Crypto.prims O st (.ledger g reads ops) := by
   have hg0 : g.eval Crypto.prims st.env = some 0 := by
-    rw [← Defs.resolve_eval hD g, hg]; simp [Expr.eval, Fr.ofInt_zero]
+    rw [← Defs.resolve_eval hD g, hg]; simp [Fr.ofInt_zero]
   have hne' : ((reads.isEmpty && (ops.map (·.map (zeroExpr f reads))).isEmpty)) = false := by
     cases reads <;> cases ops <;> simp at hne ⊢
   rw [Exec.steps_append]
@@ -315,7 +315,8 @@ private theorem zeroLedgerPhashGo_exec : ∀ (D : Defs) (f : Bounds.UB) (ss : Li
               (Defs.valid_after (exec_stepOK Crypto.prims) hD hs)
               ((Bounds.stmt_exec Crypto.prims hf st).2 s' hs)
       cases st with
-      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _
+      | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
           simpa [zeroLedgerPhashGo] using keep
       | ledger g reads ops =>
           simp only [zeroLedgerPhashGo]
@@ -362,7 +363,8 @@ private theorem zeroLedgerPhashGo_steps {ω σ : Type} (O : Exec.Oracles ω σ) 
               (Defs.valid_after (step_stepOK Crypto.prims O) hD hs)
               ((Bounds.stmt_step Crypto.prims O hf st).2 s' hs)
       cases st with
-      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _
+      | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
           simpa [zeroLedgerPhashGo] using keep
       | ledger g reads ops =>
           simp only [zeroLedgerPhashGo]
@@ -403,7 +405,8 @@ private theorem zeroLedgerPhashGo_ledgerProblem :
       have hst := h st (List.mem_cons_self ..)
       intro s hs
       cases st with
-      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _
+      | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
           simp only [zeroLedgerPhashGo, List.mem_cons] at hs
           rcases hs with rfl | hs
           · exact hst
@@ -433,7 +436,7 @@ private theorem deadZeroLedger_step {ω σ : Type} {p : Prims} (O : Exec.Oracles
     (htot : ops.all (fun op => (op.encode Expr.const).all (Bounds.totalB f)) = true) :
     ∃ gs, Exec.step p O s (.ledger g [] ops) = some { s with groups := s.groups ++ gs } := by
   have hg0 : g.eval p s.env = some 0 := by
-    rw [← Defs.resolve_eval hD g, hg]; simp [Expr.eval, Fr.ofInt_zero]
+    rw [← Defs.resolve_eval hD g, hg]; simp [Fr.ofInt_zero]
   have hgr : (ledgerGroups p s.env false ops).isSome = true := by
     rw [ledgerGroups_isSome_iff]
     intro op hop
@@ -468,7 +471,8 @@ private theorem deadZeroLedgerGo_steps {ω σ : Type} (p : Prims) (O : Exec.Orac
           (Defs.valid_after (step_stepOK p O) hD h2)
           ((Bounds.stmt_step p O hf st).2 r2 h2)
       cases st with
-      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _
+      | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
           simpa [deadZeroLedgerGo] using keep
       | ledger g reads ops =>
           cases reads with
@@ -501,7 +505,8 @@ private theorem deadZeroLedgerGo_ledgerProblem :
       have hst := h st (List.mem_cons_self ..)
       intro s hs
       cases st with
-      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _
+      | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
           simp only [deadZeroLedgerGo, List.mem_cons] at hs
           rcases hs with rfl | hs
           · exact hst
@@ -527,38 +532,40 @@ end ZeroLedger
 theorem Circuit.zeroLedgerPhash_soundFor : Pass.SoundFor Crypto.prims Circuit.zeroLedgerPhash := by
   refine ⟨fun c inputs priv pub => ?_, fun O c inputs private_ ledger => ?_⟩
   · simp only [Circuit.run, Circuit.zeroLedgerPhash, List.toList_toArray, Option.bind_eq_bind]
-    cases bindInputs (fun _ => 0) c.inputs inputs with
+    cases hb : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
     | none => rfl
     | some env0 =>
         simp only [Option.bind_some]
-        rw [ZeroLedger.zeroLedgerPhashGo_exec [] [] c.body.toList _
-          (Defs.valid_nil Crypto.prims _) (Bounds.holds_nil _)]
+        rw [ZeroLedger.zeroLedgerPhashGo_exec [] _ c.body.toList _
+          (Defs.valid_nil Crypto.prims _) (Bounds.init_holds _ c.inputs [] _ inputs (Bounds.holds_nil _) hb)]
   · simp only [Exec.run, Circuit.zeroLedgerPhash, List.toList_toArray, Option.bind_eq_bind]
-    cases bindInputs (fun _ => 0) c.inputs inputs with
+    cases hb : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
     | none => rfl
     | some env0 =>
         simp only [Option.bind_some]
-        rw [ZeroLedger.zeroLedgerPhashGo_steps O [] [] c.body.toList _
-          (Defs.valid_nil Crypto.prims _) (Bounds.holds_nil _)]
+        rw [ZeroLedger.zeroLedgerPhashGo_steps O [] _ c.body.toList _
+          (Defs.valid_nil Crypto.prims _) (Bounds.init_holds _ c.inputs [] _ inputs (Bounds.holds_nil _) hb)]
 
 /-- `Circuit.zeroLedgerPhash` keeps ledger statements well formed. -/
 theorem Circuit.zeroLedgerPhash_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) :
     c.zeroLedgerPhash.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.zeroLedgerPhash, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact ZeroLedger.zeroLedgerPhashGo_ledgerProblem [] [] c.body.toList h
+  exact ZeroLedger.zeroLedgerPhashGo_ledgerProblem [] _ c.body.toList h
 
 /-- `Circuit.deadZeroLedger` is sound against the modelled ledger. -/
 theorem Circuit.deadZeroLedger_soundLedger : Pass.SoundLedger Circuit.deadZeroLedger := by
   refine ⟨fun {ω} H p w _ c inputs pr σ _ => ?_⟩
   simp only [Exec.run, Circuit.deadZeroLedger, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
-      have e := ZeroLedger.deadZeroLedgerGo_steps p (oracles H w) [] [] c.body.toList
-        ⟨env0, [], [], [], pr, σ⟩ ⟨env0, [], [], [], pr, σ⟩ rfl (Defs.valid_nil p _) (Bounds.holds_nil _)
-      cases h1 : Exec.steps p (oracles H w) (ZeroLedger.deadZeroLedgerGo [] [] c.body.toList)
+      have e := ZeroLedger.deadZeroLedgerGo_steps p (oracles H w) [] _ c.body.toList
+        ⟨env0, [], [], [], pr, σ⟩ ⟨env0, [], [], [], pr, σ⟩ rfl (Defs.valid_nil p _)
+        (Bounds.init_holds _ c.inputs [] _ inputs (Bounds.holds_nil _) hb)
+      cases h1 : Exec.steps p (oracles H w)
+          (ZeroLedger.deadZeroLedgerGo [] (Bounds.init c.inputs []) c.body.toList)
           ⟨env0, [], [], [], pr, σ⟩ <;>
         cases h2 : Exec.steps p (oracles H w) c.body.toList ⟨env0, [], [], [], pr, σ⟩ <;>
         rw [h1, h2] at e <;> simp at e ⊢
@@ -566,13 +573,13 @@ theorem Circuit.deadZeroLedger_soundLedger : Pass.SoundLedger Circuit.deadZeroLe
       simp only [Exec.State.obs, Prod.mk.injEq] at e
       obtain ⟨he, hp, hw, hl⟩ := e
       rw [he]
-      cases Expr.evalList p r2.env c.outputs <;> simp [Exec.Result.ledgerObservable, hp, hw, hl]
+      cases evalOutputs p r2.env c.outputs <;> simp [Exec.Result.ledgerObservable, hp, hw, hl]
 
 /-- `Circuit.deadZeroLedger` keeps ledger statements well formed. -/
 theorem Circuit.deadZeroLedger_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) :
     c.deadZeroLedger.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.deadZeroLedger, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact ZeroLedger.deadZeroLedgerGo_ledgerProblem [] [] c.body.toList h
+  exact ZeroLedger.deadZeroLedgerGo_ledgerProblem [] _ c.body.toList h
 
 end Damp.IR

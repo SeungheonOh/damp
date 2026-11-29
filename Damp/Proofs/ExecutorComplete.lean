@@ -25,6 +25,23 @@ open Damp.Zkir (Prims Group Outcome)
 
 variable {ω σ : Type}
 
+/-- How many field elements the results of a typed witness call take. -/
+def typedWidth (outs : List (Var × Zkir.IrType × Option Range)) : Nat :=
+  (outs.map fun o => o.2.1.encodedWidth).sum
+
+/-- How many field elements the reads of a typed ledger statement take. -/
+def ledgerTypedWidth (reads : List (Var × Zkir.IrType × List Var)) : Nat :=
+  (reads.map fun r => r.2.1.encodedWidth).sum
+
+/-- Every value in a ledger answer for typed reads encodes back to the field
+    elements it was decoded from. -/
+def ReadsBack (p : Prims) : List (Var × Zkir.IrType × List Var) → List Fr → Prop
+  | [], _ => True
+  | (_, ty, _) :: rest, xs =>
+      (∀ val fs, Zkir.decodeVal p ty (xs.take ty.encodedWidth) = some val → Zkir.encodeVal p val = some fs →
+        fs = xs.take ty.encodedWidth) ∧
+      ReadsBack p rest (xs.drop ty.encodedWidth)
+
 /-- The executor could not get a usable answer for this statement: a question
     it had to ask could not be formed, was refused, or came back with the wrong
     number of values. -/
@@ -44,6 +61,22 @@ def Trouble (p : Prims) (O : Oracles ω σ) (s : State ω σ) : Stmt → Prop
           ∃ req, request p s.env ops = some req ∧
             (O.ledger req s.ledger = none ∨
               ∃ vals ls, O.ledger req s.ledger = some (vals, ls) ∧ vals.length ≠ reads.length))
+  | .witnessTyped guard name args outs _ =>
+      ∃ g, guard.eval p s.env = some g ∧
+        ((outs.isEmpty = true ∧ g = 1) ∨ (outs.isEmpty = false ∧ asBool g = some true)) ∧
+        (encodeArgList p s.env args = none ∨
+          ∃ argVals, encodeArgList p s.env args = some argVals ∧
+            (O.witness name argVals s.private_ s.ledger = none ∨
+              ∃ vals ps ls, O.witness name argVals s.private_ s.ledger = some (vals, ps, ls) ∧
+                vals.length ≠ typedWidth outs))
+  | .ledgerTyped guard reads ops =>
+      ∃ g, guard.eval p s.env = some g ∧ (reads.isEmpty && ops.isEmpty) = false ∧
+        asBool g = some true ∧
+        (request p s.env ops = none ∨
+          ∃ req, request p s.env ops = some req ∧
+            (O.ledger req s.ledger = none ∨
+              ∃ vals ls, O.ledger req s.ledger = some (vals, ls) ∧
+                (vals.length ≠ ledgerTypedWidth reads ∨ ¬ ReadsBack p reads vals)))
   | _ => False
 
 /-- What the oracle answered at this statement, if the executor asked and got
@@ -66,6 +99,36 @@ def answer (p : Prims) (O : Oracles ω σ) (s : State ω σ) : Stmt → List Fr 
             | _ => ([], [])
       | none => ([], [])
   | .ledger guard reads ops =>
+      match guard.eval p s.env with
+      | some g =>
+          if reads.isEmpty && ops.isEmpty then ([], [])
+          else
+            match asBool g with
+            | some true =>
+                match request p s.env ops with
+                | some req =>
+                    match O.ledger req s.ledger with
+                    | some (vals, _) => ([], vals)
+                    | none => ([], [])
+                | none => ([], [])
+            | _ => ([], [])
+      | none => ([], [])
+  | .witnessTyped guard name args outs _ =>
+      match guard.eval p s.env with
+      | some g =>
+          if outs.isEmpty then ([], [])
+          else
+            match asBool g with
+            | some true =>
+                match encodeArgList p s.env args with
+                | some argVals =>
+                    match O.witness name argVals s.private_ s.ledger with
+                    | some (vals, _) => (vals, [])
+                    | none => ([], [])
+                | none => ([], [])
+            | _ => ([], [])
+      | none => ([], [])
+  | .ledgerTyped guard reads ops =>
       match guard.eval p s.env with
       | some g =>
           if reads.isEmpty && ops.isEmpty then ([], [])
@@ -140,6 +203,155 @@ theorem assign_zeros_none :
             simp only [hh, ite_true, Option.pure_def, Option.bind_some]
             exact assign_zeros_none rest _ h stream
           · simp [hh]
+
+/-- If typed results of the right width cannot be assigned, the circuit rejects
+    any transcript that begins with them: one fails to decode or its range check. -/
+theorem assignTyped_none_readAllTyped (p : Prims) :
+    ∀ (outs : List (Var × Zkir.IrType × Option Range)) (env : Env) (vals : List Fr),
+      assignTyped p env outs vals = none → vals.length = typedWidth outs →
+      ∀ tail, readAllTyped p true env outs (vals ++ tail) = none
+  | [], env, [], h, _, _ => by simp [assignTyped] at h
+  | [], env, _ :: _, _, hlen, _ => by simp [typedWidth] at hlen
+  | (v, ty, range) :: rest, env, vals, h, hlen, tail => by
+      simp only [typedWidth, List.map_cons, List.sum_cons] at hlen
+      by_cases ht : ty = .wire .native
+      · subst ht
+        have hw : (Zkir.IrType.wire .native).encodedWidth = 1 := rfl
+        cases vals with
+        | nil => simp only [hw, List.length_nil] at hlen; omega
+        | cons x xs =>
+            simp only [hw, List.length_cons] at hlen
+            simp only [assignTyped, Option.bind_eq_bind] at h
+            simp only [readAllTyped, List.cons_append, Zkir.readVal, Zkir.readOne, ite_true,
+              Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+            have hlen' : xs.length = typedWidth rest := by simp [typedWidth]; omega
+            cases range with
+            | none => exact assignTyped_none_readAllTyped p rest _ xs h hlen' tail
+            | some r =>
+                simp only at h ⊢
+                by_cases hh : r.holds x
+                · simp only [hh, ite_true, Option.pure_def, Option.bind_some] at h ⊢
+                  exact assignTyped_none_readAllTyped p rest _ xs h hlen' tail
+                · simp [hh]
+      · rw [assignTyped_nonnative p env ht] at h
+        simp only [readAllTyped, Option.bind_eq_bind]
+        rw [readVal_active_nonnative p ht]
+        have hle : ty.encodedWidth ≤ vals.length := by omega
+        have hlen1 : ¬ vals.length < ty.encodedWidth := by omega
+        have hlen' : ¬ (vals ++ tail).length < ty.encodedWidth := by simp; omega
+        have htake : (vals ++ tail).take ty.encodedWidth = vals.take ty.encodedWidth :=
+          List.take_append_of_le_length hle
+        have hdrop : (vals ++ tail).drop ty.encodedWidth = vals.drop ty.encodedWidth ++ tail :=
+          List.drop_append_of_le_length hle
+        have hrest : (vals.drop ty.encodedWidth).length = typedWidth rest := by
+          simp [typedWidth]; omega
+        simp only [hlen1, ite_false] at h
+        simp only [hlen', ite_false, htake, hdrop]
+        cases hval : Zkir.decodeVal p ty (vals.take ty.encodedWidth) with
+        | none => rfl
+        | some val =>
+            simp only [hval, Option.bind_eq_bind, Option.bind_some] at h
+            simp only [Option.map_some, Option.bind_some]
+            cases range with
+            | none => exact assignTyped_none_readAllTyped p rest _ _ h hrest tail
+            | some r =>
+                cases val
+                all_goals first | rfl | skip
+                rename_i x
+                by_cases hh : r.holds x
+                · simp only [hh, ite_true, Option.pure_def, Option.bind_some] at h ⊢
+                  exact assignTyped_none_readAllTyped p rest _ _ h hrest tail
+                · simp [hh]
+
+/-- If typed ledger reads of the right width that read back cannot be assigned,
+    the circuit rejects any transcript that begins with them. -/
+theorem assignLedgerTyped_none_readLedgerTyped (p : Prims) :
+    ∀ (reads : List (Var × Zkir.IrType × List Var)) (env : Env) (vals : List Fr),
+      assignLedgerTyped p env reads vals = none → vals.length = ledgerTypedWidth reads →
+      ReadsBack p reads vals →
+      ∀ tail, readLedgerTyped p true env reads (vals ++ tail) = none
+  | [], env, [], h, _, _, _ => by simp [assignLedgerTyped] at h
+  | [], env, _ :: _, _, hlen, _, _ => by simp [ledgerTypedWidth] at hlen
+  | (v, ty, encVars) :: rest, env, vals, h, hlen, hrb, tail => by
+      simp only [ledgerTypedWidth, List.map_cons, List.sum_cons] at hlen
+      simp only [ReadsBack] at hrb
+      by_cases ht : ty = .wire .native
+      · subst ht
+        have hw : (Zkir.IrType.wire .native).encodedWidth = 1 := rfl
+        cases vals with
+        | nil => simp only [hw, List.length_nil] at hlen; omega
+        | cons x xs =>
+            simp only [hw, List.length_cons] at hlen
+            have hlen' : xs.length = ledgerTypedWidth rest := by simp [ledgerTypedWidth]; omega
+            have hrb' : ReadsBack p rest xs := by simpa [hw] using hrb.2
+            simp only [assignLedgerTyped] at h
+            simp only [readLedgerTyped, List.cons_append, Zkir.readVal, Zkir.readOne, ite_true,
+              Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+            have hb : (Zkir.IrType.wire .native == Zkir.IrType.native) = true := rfl
+            by_cases hev : encVars = [v]
+            · subst hev
+              simp only [hb, beq_self_eq_true, Bool.and_self, ite_true] at h ⊢
+              exact assignLedgerTyped_none_readLedgerTyped p rest _ xs h hlen' hrb' tail
+            · have hne : (encVars == [v]) = false := by simpa using hev
+              simp only [hne, Bool.false_eq_true, ite_false, hb, Bool.true_and] at h ⊢
+              simp only [Zkir.encodeVal, Option.bind_some, List.length_singleton]
+              split at h
+              · next hl =>
+                have hl' : encVars.length = 1 := by simpa using hl
+                simp only [hl', ite_true]
+                exact assignLedgerTyped_none_readLedgerTyped p rest _ xs h hlen' hrb' tail
+              · next hl =>
+                have hl' : ¬ encVars.length = 1 := by simpa using hl
+                simp [hl']
+      · have hb : (ty == Zkir.IrType.native) = false := by
+          cases ty with
+          | wire w => cases w <;> first | exact absurd rfl ht | rfl
+          | bytes n => rfl
+        have hasn : assignLedgerTyped p env ((v, ty, encVars) :: rest) vals =
+            if vals.length < ty.encodedWidth then none
+            else (do
+              let slice := vals.take ty.encodedWidth
+              let val ← Zkir.decodeVal p ty slice
+              let fs ← Zkir.encodeVal p val
+              if fs == slice && encVars.length == fs.length then
+                assignLedgerTyped p ((encVars.zip fs).foldl (fun e (w, f) => e.set w f) (env.setVal v val))
+                  rest (vals.drop ty.encodedWidth)
+              else none) := by
+          cases ty with
+          | wire w => cases w <;> first | exact absurd rfl ht | (cases vals <;> simp only [assignLedgerTyped])
+          | bytes n => cases vals <;> simp only [assignLedgerTyped]
+        rw [hasn] at h
+        simp only [readLedgerTyped, Option.bind_eq_bind]
+        rw [readVal_active_nonnative p ht]
+        have hle : ty.encodedWidth ≤ vals.length := by omega
+        have hlen1 : ¬ vals.length < ty.encodedWidth := by omega
+        have hlen' : ¬ (vals ++ tail).length < ty.encodedWidth := by simp; omega
+        have htake : (vals ++ tail).take ty.encodedWidth = vals.take ty.encodedWidth :=
+          List.take_append_of_le_length hle
+        have hdrop : (vals ++ tail).drop ty.encodedWidth = vals.drop ty.encodedWidth ++ tail :=
+          List.drop_append_of_le_length hle
+        have hrest : (vals.drop ty.encodedWidth).length = ledgerTypedWidth rest := by
+          simp [ledgerTypedWidth]; omega
+        simp only [hlen1, ite_false] at h
+        simp only [hlen', ite_false, htake, hdrop]
+        cases hval : Zkir.decodeVal p ty (vals.take ty.encodedWidth) with
+        | none => rfl
+        | some val =>
+            simp only [hval, Option.bind_eq_bind, Option.bind_some] at h
+            simp only [Option.map_some, Option.bind_some, hb, Bool.false_and, Bool.false_eq_true, ite_false]
+            cases hfs : Zkir.encodeVal p val with
+            | none => rfl
+            | some fs =>
+                have hfs' : fs = vals.take ty.encodedWidth := hrb.1 val fs hval hfs
+                simp only [hfs, Option.bind_eq_bind, Option.bind_some, hfs', beq_self_eq_true, Bool.true_and] at h ⊢
+                split at h
+                · next hl =>
+                  have hl' : encVars.length = (vals.take ty.encodedWidth).length := by simpa using hl
+                  simp only [hl', ite_true]
+                  exact assignLedgerTyped_none_readLedgerTyped p rest _ _ h hrest hrb.2 tail
+                · next hl =>
+                  have hl' : ¬ encVars.length = (vals.take ty.encodedWidth).length := by simpa using hl
+                  rw [ite_eq_right_iff.mpr fun h => absurd h hl']
 
 /-! ## One statement -/
 
@@ -332,6 +544,179 @@ theorem step_none (p : Prims) (O : Oracles ω σ) (s : State ω σ) (st : Stmt)
                             rw [hans]
                             simp [Stmt.exec, hx, hempty, hb, hg,
                               assign_zeros_readAll _ s.env env' ha' tq]
+  | bindVal v hint e =>
+      refine .inr (fun tp tq => ?_)
+      simp only [step] at h
+      cases hx : e.evalVal p s.env with
+      | none => simp [Stmt.exec, hx]
+      | some x => simp [hx] at h
+  | constrainEq a b =>
+      refine .inr (fun tp tq => ?_)
+      simp only [step] at h
+      cases ha : a.evalVal p s.env with
+      | none => simp [Stmt.exec, ha]
+      | some va =>
+          cases hb : b.evalVal p s.env with
+          | none => simp [Stmt.exec, ha, hb]
+          | some vb =>
+              by_cases he : va = vb
+              · simp [ha, hb, he] at h
+              · simp [Stmt.exec, ha, hb, he]
+  | unpack op inp outs =>
+      refine .inr (fun tp tq => ?_)
+      simp only [step] at h
+      cases hx : inp.evalVal p s.env with
+      | none => simp [Stmt.exec, hx]
+      | some x =>
+          cases hv : op.eval p x with
+          | none => simp [Stmt.exec, hx, hv]
+          | some vs =>
+              by_cases hl : outs.length = vs.length
+              · simp [hx, hv, hl] at h
+              · simp [Stmt.exec, hx, hv, hl]
+  | witnessTyped guard name args outs shape =>
+      simp only [step] at h
+      cases hx : guard.eval p s.env with
+      | none => exact .inr (fun tp tq => by simp [Stmt.exec, hx])
+      | some g =>
+          simp only [hx, Option.bind_eq_bind, Option.bind_some] at h
+          by_cases hempty : outs.isEmpty
+          · simp only [hempty, ite_true] at h
+            by_cases hg : g = 1
+            · simp only [hg, ite_true] at h
+              left
+              refine ⟨g, hx, .inl ⟨hempty, hg⟩, ?_⟩
+              cases hargs : encodeArgList p s.env args with
+              | none => exact .inl rfl
+              | some argVals =>
+                  refine .inr ⟨argVals, rfl, ?_⟩
+                  simp only [hargs, Option.bind_some] at h
+                  cases hw : O.witness name argVals s.private_ s.ledger with
+                  | none => exact .inl rfl
+                  | some res =>
+                      obtain ⟨vals, ps', ls'⟩ := res
+                      simp only [hw, Option.bind_some] at h
+                      refine .inr ⟨vals, ps', ls', rfl, ?_⟩
+                      have hlen : typedWidth outs = 0 := by
+                        cases outs with
+                        | nil => rfl
+                        | cons _ _ => simp at hempty
+                      by_cases hv : vals.isEmpty
+                      · simp [hv] at h
+                      · rw [hlen]
+                        cases vals with
+                        | nil => simp at hv
+                        | cons _ _ => simp
+            · simp [hg] at h
+          · simp only [hempty, Bool.false_eq_true, ite_false] at h
+            have hne : outs.isEmpty = false := by simpa using hempty
+            cases hb : asBool g with
+            | none => exact .inr (fun tp tq => by simp [Stmt.exec, hx, hempty, hb])
+            | some active =>
+                simp only [hb, Option.bind_some] at h
+                cases active with
+                | true =>
+                    simp only [ite_true] at h
+                    cases hargs : encodeArgList p s.env args with
+                    | none => exact .inl ⟨g, hx, .inr ⟨hne, hb⟩, .inl hargs⟩
+                    | some argVals =>
+                        simp only [hargs, Option.bind_some] at h
+                        cases hw : O.witness name argVals s.private_ s.ledger with
+                        | none => exact .inl ⟨g, hx, .inr ⟨hne, hb⟩, .inr ⟨argVals, hargs, .inl hw⟩⟩
+                        | some res =>
+                            obtain ⟨vals, ps', ls'⟩ := res
+                            simp only [hw, Option.bind_some] at h
+                            cases ha : assignTyped p s.env outs vals with
+                            | some env' => simp [ha] at h
+                            | none =>
+                                by_cases hlen : vals.length = typedWidth outs
+                                · refine .inr (fun tp tq => ?_)
+                                  have hans : answer p O s (.witnessTyped guard name args outs shape)
+                                      = (vals, []) := by
+                                    simp [answer, hx, hempty, hb, hargs, hw]
+                                  rw [hans]
+                                  simp [Stmt.exec, hx, hempty, hb,
+                                    assignTyped_none_readAllTyped p outs s.env vals ha hlen tp]
+                                · exact .inl ⟨g, hx, .inr ⟨hne, hb⟩,
+                                    .inr ⟨argVals, hargs, .inr ⟨vals, ps', ls', hw, hlen⟩⟩⟩
+                | false =>
+                    simp only [Bool.false_eq_true, ite_false] at h
+                    cases ha : readAllTyped p false s.env outs [] with
+                    | some r => simp [ha] at h
+                    | none =>
+                        refine .inr (fun tp tq => ?_)
+                        have hans : answer p O s (.witnessTyped guard name args outs shape)
+                            = ([], []) := by
+                          simp [answer, hx, hempty, hb]
+                        rw [hans]
+                        simp [Stmt.exec, hx, hempty, hb, readAllTyped_inactive p outs s.env tp, ha]
+  | ledgerTyped guard reads ops =>
+      simp only [step] at h
+      cases hx : guard.eval p s.env with
+      | none => exact .inr (fun tp tq => by simp [Stmt.exec, hx])
+      | some g =>
+          simp only [hx, Option.bind_eq_bind, Option.bind_some] at h
+          by_cases hempty : (reads.isEmpty && ops.isEmpty) = true
+          · simp [hempty] at h
+          · simp only [hempty, Bool.false_eq_true, ite_false] at h
+            have hne : (reads.isEmpty && ops.isEmpty) = false := by simpa using hempty
+            cases hb : asBool g with
+            | none => exact .inr (fun tp tq => by simp [Stmt.exec, hx, hempty, hb])
+            | some active =>
+                simp only [hb, Option.bind_some] at h
+                cases active with
+                | true =>
+                    simp only [ite_true] at h
+                    cases hreq : request p s.env ops with
+                    | none => exact .inl ⟨g, hx, hne, hb, .inl hreq⟩
+                    | some req =>
+                        simp only [hreq, Option.bind_some] at h
+                        cases hl : O.ledger req s.ledger with
+                        | none => exact .inl ⟨g, hx, hne, hb, .inr ⟨req, hreq, .inl hl⟩⟩
+                        | some res =>
+                            obtain ⟨vals, ls'⟩ := res
+                            simp only [hl, Option.bind_some] at h
+                            have hans : answer p O s (.ledgerTyped guard reads ops) = ([], vals) := by
+                              simp [answer, hx, hempty, hb, hreq, hl]
+                            cases ha : assignLedgerTyped p s.env reads vals with
+                            | none =>
+                                by_cases hok : vals.length = ledgerTypedWidth reads ∧ ReadsBack p reads vals
+                                · refine .inr (fun tp tq => ?_)
+                                  rw [hans]
+                                  have := assignLedgerTyped_none_readLedgerTyped p reads s.env vals ha hok.1
+                                    hok.2 tq
+                                  simp [Stmt.exec, hx, hempty, hb, this]
+                                · refine .inl ⟨g, hx, hne, hb, .inr ⟨req, hreq, .inr ⟨vals, ls', hl, ?_⟩⟩⟩
+                                  by_cases h1 : vals.length = ledgerTypedWidth reads
+                                  · exact .inr fun h2 => hok ⟨h1, h2⟩
+                                  · exact .inl h1
+                            | some env' =>
+                                simp only [ha, Option.bind_some] at h
+                                cases hg : ledgerGroups p env' true ops with
+                                | some gs => simp [hg] at h
+                                | none =>
+                                    refine .inr (fun tp tq => ?_)
+                                    rw [hans]
+                                    simp [Stmt.exec, hx, hempty, hb, hg,
+                                      assignLedgerTyped_readLedgerTyped p reads s.env vals env' ha tq]
+                | false =>
+                    simp only [Bool.false_eq_true, ite_false] at h
+                    have hans : answer p O s (.ledgerTyped guard reads ops) = ([], []) := by
+                      simp [answer, hx, hempty, hb]
+                    cases ha : readLedgerTyped p false s.env reads [] with
+                    | none =>
+                        refine .inr (fun tp tq => ?_)
+                        rw [hans]
+                        simp [Stmt.exec, hx, hempty, hb, readLedgerTyped_inactive p reads s.env tq, ha]
+                    | some r =>
+                        obtain ⟨env', rest⟩ := r
+                        simp only [ha, Option.bind_some] at h
+                        cases hg : ledgerGroups p env' false ops with
+                        | some gs => simp [hg] at h
+                        | none =>
+                            refine .inr (fun tp tq => ?_)
+                            rw [hans]
+                            simp [Stmt.exec, hx, hempty, hb, hg, readLedgerTyped_inactive p reads s.env tq, ha]
 
 /-! ## A whole body -/
 
@@ -377,7 +762,7 @@ inductive Failure (p : Prims) (O : Oracles ω σ) (c : Circuit) (inputs : List F
   /-- A witness or the ledger gave no usable answer at statement `st`, after
       the statements `pre` had completed. -/
   | trouble (env : Env) (pre : List Stmt) (st : Stmt) (post : List Stmt) (mid : State ω σ)
-      (henv : bindInputs (fun _ => 0) c.inputs inputs = some env)
+      (henv : bindInputs p (fun _ => .native 0) c.inputs inputs = some env)
       (hbody : c.body.toList = pre ++ st :: post)
       (hpre : steps p O pre { env, private_, ledger } = some mid)
       (h : Trouble p O mid st)
@@ -385,7 +770,7 @@ inductive Failure (p : Prims) (O : Oracles ω σ) (c : Circuit) (inputs : List F
       reads that begin with what the executor had recorded (`mid.priv`,
       `mid.pub`) followed by what the oracle then answered at statement `st`. -/
   | rejected (env : Env) (pre : List Stmt) (st : Stmt) (post : List Stmt) (mid : State ω σ)
-      (henv : bindInputs (fun _ => 0) c.inputs inputs = some env)
+      (henv : bindInputs p (fun _ => .native 0) c.inputs inputs = some env)
       (hbody : c.body.toList = pre ++ st :: post)
       (hpre : steps p O pre { env, private_, ledger } = some mid)
       (h : ∀ tp tq, c.run p inputs (mid.priv ++ (answer p O mid st).1 ++ tp)
@@ -393,7 +778,7 @@ inductive Failure (p : Prims) (O : Oracles ω σ) (c : Circuit) (inputs : List F
   /-- Every statement completed, and the circuit rejects everything that begins
       with the complete record: an output could not be evaluated. -/
   | outputs (env : Env) (s' : State ω σ)
-      (henv : bindInputs (fun _ => 0) c.inputs inputs = some env)
+      (henv : bindInputs p (fun _ => .native 0) c.inputs inputs = some env)
       (hbody : steps p O c.body.toList { env, private_, ledger } = some s')
       (h : ∀ tp tq, c.run p inputs (s'.priv ++ tp) (s'.pub ++ tq) = none)
 
@@ -405,7 +790,7 @@ theorem run_none (p : Prims) (O : Oracles ω σ) (c : Circuit) (inputs : List Fr
     (private_ : ω) (ledger : σ) (h : run p O c inputs private_ ledger = none) :
     Failure p O c inputs private_ ledger := by
   simp only [run] at h
-  cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+  cases henv : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => exact .inputs (fun priv pub => by simp [Circuit.run, henv])
   | some env =>
       simp only [henv, Option.bind_eq_bind, Option.bind_some] at h
@@ -426,7 +811,7 @@ theorem run_none (p : Prims) (O : Oracles ω σ) (c : Circuit) (inputs : List Fr
             rfl
       | some s' =>
           simp only [hs, Option.bind_some] at h
-          cases hout : Expr.evalList p s'.env c.outputs with
+          cases hout : evalOutputs p s'.env c.outputs with
           | some outputs => simp [hout] at h
           | none =>
               refine .outputs env s' henv hs (fun tp tq => ?_)

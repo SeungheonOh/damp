@@ -24,7 +24,7 @@ theorem Expr.asConst_eq {e : Expr} {k : Int} (h : e.asConst = some k) : e = .con
   cases e <;> simp_all [Expr.asConst]
 
 theorem negConst_eval (p : Prims) (env : Env) (k : Int) : (negConst k).eval p env = some (-(Fr.ofInt k)) := by
-  simp only [negConst, Expr.eval, Fr.ofInt_ofNat_val]
+  simp only [negConst, Expr.eval_const, Fr.ofInt_ofNat_val]
 
 /-- `subConst e k` evaluates when `e` does, to 0 exactly when `e` is `k`. -/
 theorem subConst_eval (p : Prims) (env : Env) (e : Expr) (k : Int) :
@@ -34,8 +34,8 @@ theorem subConst_eval (p : Prims) (env : Env) (e : Expr) (k : Int) :
   · rename_i hk
     cases e.eval p env <;> simp [hk]
   · cases he : e.eval p env with
-    | none => simp [Expr.eval, he]
-    | some x => simp [Expr.eval, he, negConst_eval, fr_add_neg_eq_zero]
+    | none => simp [he]
+    | some x => simp [he, negConst_eval, fr_add_neg_eq_zero]
 
 /-- `eqDiff a b` evaluates exactly when `a` and `b` do, to 0 exactly when they are equal. -/
 theorem eqDiff_zero (p : Prims) (env : Env) (a b : Expr) :
@@ -47,21 +47,21 @@ theorem eqDiff_zero (p : Prims) (env : Env) (a b : Expr) :
       have : b = .const k := Expr.asConst_eq hb
       subst this
       simp only [subConst_eval]
-      cases a.eval p env <;> simp [Expr.eval]
+      cases a.eval p env <;> simp
   | none =>
   cases ha' : a.asConst with
   | some k =>
       have : a = .const k := Expr.asConst_eq ha'
       subst this
       simp only [subConst_eval]
-      cases b.eval p env <;> simp [Expr.eval, eq_comm]
+      cases b.eval p env <;> simp [eq_comm]
   | none =>
     cases ha : a.eval p env with
-    | none => simp [Expr.eval, ha]
+    | none => simp [ha]
     | some x =>
         cases hb : b.eval p env with
-        | none => simp [Expr.eval, ha, hb]
-        | some y => simp [Expr.eval, ha, hb, fr_add_neg_eq_zero]
+        | none => simp [ha, hb]
+        | some y => simp [ha, hb, fr_add_neg_eq_zero]
 
 /-- A `constrain e zero` passes exactly when `e` evaluates to 0. -/
 theorem constrain_zero_bind (o : Option Fr) {α : Type} (s : α) :
@@ -75,11 +75,11 @@ theorem assertZero_cond (p : Prims) (env : Env) (a b : Expr) :
     ((eqDiff a b).eval p env).map (fun x => decide (x = 0)) = some true ↔ (Expr.eq a b).eval p env = some 1 := by
   rw [eqDiff_zero]
   cases ha : a.eval p env with
-  | none => simp [Expr.eval, ha]
+  | none => simp [ha]
   | some x =>
       cases hb : b.eval p env with
-      | none => simp [Expr.eval, ha, hb]
-      | some y => simp [Expr.eval, ha, hb, Fr.ofBool_eq_one]
+      | none => simp [ha, hb]
+      | some y => simp [ha, hb, Fr.ofBool_eq_one]
 
 theorem assertZero_ite {α : Type} (p : Prims) (env : Env) (a b : Expr) (s : α) :
     (if ((eqDiff a b).eval p env).map (fun x => decide (x = 0)) = some true then some s else none) =

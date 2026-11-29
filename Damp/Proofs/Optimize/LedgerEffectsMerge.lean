@@ -423,6 +423,16 @@ private theorem step2_mergeGo {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOr
       | none => rfl
       | some s₂ => simp only [Option.bind_some]; exact h12 s₁ h1 s₂ h2
 
+private theorem step1_mergeGo {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState)
+    (st : Stmt) (rest : List Stmt) (s : Exec.State ω LedgerState)
+    (h : ∀ s', Exec.step p (oracles H w) s st = some s' →
+      Exec.steps p (oracles H w) (mergeGo rest) s' = Exec.steps p (oracles H w) rest s') :
+    Exec.steps p (oracles H w) (st :: mergeGo rest) s = Exec.steps p (oracles H w) (st :: rest) s := by
+  simp only [Exec.steps, Option.bind_eq_bind]
+  cases hs : Exec.step p (oracles H w) s st with
+  | none => rfl
+  | some s' => exact h s' hs
+
 theorem mergeGo_steps {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState)
     (hw : WitnessesOK w) :
     ∀ (n : Nat) (ss : List Stmt) (s : Exec.State ω LedgerState),
@@ -460,12 +470,18 @@ theorem mergeGo_steps {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω 
           | some s' =>
               exact mergeGo_steps H p w hw n rest s' (by simp at hlen; omega)
                 (LedgerSink.step_preserves_wf H p w hw hs' hwf)
+      | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
+          simp only [mergeGo]
+          exact step1_mergeGo H p w _ rest s fun s' hs' =>
+            mergeGo_steps H p w hw n rest s' (by simp at hlen; omega)
+              (LedgerSink.step_preserves_wf H p w hw hs' hwf)
       | ledger g₁ rs₁ ops₁ =>
           cases rest with
           | nil => simp [mergeGo]
           | cons st₂ rest' =>
               cases st₂ with
-              | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+              | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _
+              | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
                   simp only [mergeGo]
                   refine step2_mergeGo H p w _ _ rest' s fun s₁ hs1 s₂ hs2 =>
                     mergeGo_steps H p w hw n rest' s₂ (by simp at hlen; omega)
@@ -512,7 +528,8 @@ private theorem mergeGo_ledgerProblem :
   | 0, _ :: _, hlen, _, _, _ => by simp at hlen
   | n + 1, st :: rest, hlen, hok, s, hmem => by
       cases st with
-      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+      | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _
+      | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
           simp only [mergeGo, List.mem_cons] at hmem
           rcases hmem with rfl | hmem
           · exact hok _ (List.mem_cons_self ..)
@@ -525,7 +542,8 @@ private theorem mergeGo_ledgerProblem :
               subst hmem; exact hok _ (List.mem_cons_self ..)
           | cons st₂ rest' =>
               cases st₂ with
-              | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ =>
+              | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _
+              | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
                   simp only [mergeGo, List.mem_cons] at hmem
                   rcases hmem with rfl | rfl | hmem
                   · exact hok _ (List.mem_cons_self ..)
@@ -562,7 +580,7 @@ end LedgerEffectsMerge
 theorem Circuit.ledgerEffectsMerge_soundLedger : Pass.SoundLedger Circuit.ledgerEffectsMerge := by
   refine ⟨fun H p w hw c inputs private_ σ hσ => ?_⟩
   simp only [Exec.run, Circuit.ledgerEffectsMerge, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some _ =>
       simp only [Option.bind_some]

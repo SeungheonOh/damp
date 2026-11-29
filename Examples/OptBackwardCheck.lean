@@ -16,7 +16,7 @@ private def c : Circuit where
     .constrain (.var 0) (.bits 8)
   ]
   result := .tuple []
-  outputs := [.var 0]
+  outputs := [(.var 0, .native)]
 
 #guard match c.backwardCheck.body.toList with
   | [.assert (.eq (.var 0) (.const 5)) "ok", .constrain (.var 0) (.bits 8)] => true
@@ -31,7 +31,7 @@ private def cGuardWitness : Circuit where
     .assert (.var 0) "g=1"
   ]
   result := .tuple []
-  outputs := [.var 1]
+  outputs := [(.var 1, .native)]
 
 #guard match cGuardWitness.backwardCheck.body.toList with
   | [.witness (.const 1) "w" [] [(1, none)] (.prim .field), .assert (.var 0) "g=1"] => true
@@ -46,7 +46,7 @@ private def cGuardLedger : Circuit where
     .constrain (.add (.var 0) (.const (-1))) .zero
   ]
   result := .tuple []
-  outputs := [.var 1]
+  outputs := [(.var 1, .native)]
 
 #guard match cGuardLedger.backwardCheck.body.toList with
   | [.ledger (.const 1) [1] [.ckpt], .constrain (.add (.var 0) (.const (-1))) .zero] => true
@@ -62,7 +62,7 @@ private def cGuardEqDef : Circuit where
     .constrain (.add (.var 0) (.const (-2))) .zero
   ]
   result := .tuple []
-  outputs := [.var 2]
+  outputs := [(.var 2, .native)]
 
 #guard match cGuardEqDef.backwardCheck.body.toList with
   | [.bind 1 .., .witness (.const 1) "w" [] [(2, none)] (.prim .field), .constrain ..] => true

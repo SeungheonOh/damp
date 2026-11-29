@@ -4,7 +4,7 @@ Soundness of `Circuit.boolNorm` (`Damp/Optimize/BoolNorm.lean`).
 * `BoolNorm.rw_eval`: normalizing boolean negations preserves `Expr.eval`
   (failures included) for every `Prims` when `Defs.Valid p D env` and `Bounds.Holds env f`.
 * `Circuit.boolNorm_sound : Pass.Sound Circuit.boolNorm`.
-* `Circuit.boolNorm_checkLedger`: witness and ledger statements are untouched.
+* `Circuit.boolNorm_checkLedger`: witness, ledger and typed statements are untouched.
 -/
 import Damp.Optimize.BoolNorm
 import Damp.Proofs.Optimize.Bounds
@@ -26,35 +26,35 @@ private theorem select_neg_neg_eval (p : Prims) {env : Env} {f : Bounds.UB} (hf 
     {c0 : Expr} (hbit : Bounds.isBit f c0 = true) :
     (Expr.select (.select c0 (.const 0) (.const 1)) (.const 0) (.const 1)).eval p env = c0.eval p env := by
   cases hc : c0.eval p env with
-  | none => simp [Expr.eval, hc]
+  | none => simp [hc]
   | some xc =>
       rcases Bounds.isBit_spec p hf hbit hc with rfl | rfl <;>
-        simp [Expr.eval, hc, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one]
+        simp [hc, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one]
 
 private theorem select_neg_eval (p : Prims) {env : Env} {f : Bounds.UB} (hf : Bounds.Holds env f)
     {c0 : Expr} (hbit : Bounds.isBit f c0 = true) (a b : Expr) :
     (Expr.select c0 b a).eval p env = (Expr.select (.select c0 (.const 0) (.const 1)) a b).eval p env := by
   cases hc : c0.eval p env with
-  | none => simp [Expr.eval, hc]
+  | none => simp [hc]
   | some xc =>
       rcases Bounds.isBit_spec p hf hbit hc with rfl | rfl <;>
         cases ha : a.eval p env <;> cases hb : b.eval p env <;>
-        simp [Expr.eval, hc, ha, hb, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one]
+        simp [hc, ha, hb, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one]
 
 private theorem eq_neg_neg_eval (p : Prims) {env : Env} {f : Bounds.UB} (hf : Bounds.Holds env f)
     {a0 b0 : Expr} (ha : Bounds.isBit f a0 = true) (hb : Bounds.isBit f b0 = true) :
     (Expr.eq a0 b0).eval p env =
       (Expr.eq (.select a0 (.const 0) (.const 1)) (.select b0 (.const 0) (.const 1))).eval p env := by
   cases hae : a0.eval p env <;> cases hbe : b0.eval p env
-  · simp [Expr.eval, hae, hbe]
-  · simp [Expr.eval, hae, hbe]
+  · simp [hae, hbe]
+  · simp [hae, hbe]
   · rename_i xa
     rcases Bounds.isBit_spec p hf ha hae with rfl | rfl <;>
-      simp [Expr.eval, hae, hbe, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one]
+      simp [hae, hbe, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one]
   · rename_i xa xb
     rcases Bounds.isBit_spec p hf ha hae with rfl | rfl <;>
       rcases Bounds.isBit_spec p hf hb hbe with rfl | rfl <;>
-      simp [Expr.eval, hae, hbe, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one,
+      simp [hae, hbe, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one,
         fr_one_ne_zero, fr_zero_ne_one]
 
 private theorem eq_neg_const_eval (p : Prims) {env : Env} {f : Bounds.UB} (hf : Bounds.Holds env f)
@@ -66,18 +66,18 @@ private theorem eq_neg_const_eval (p : Prims) {env : Env} {f : Bounds.UB} (hf : 
   by_cases hk1 : Fr.ofInt k = 1
   · simp only [hk1, ite_true]
     cases hc : c0.eval p env with
-    | none => simp [Expr.eval, hc]
+    | none => simp [hc]
     | some xc =>
         rcases Bounds.isBit_spec p hf hbit hc with rfl | rfl <;>
-          simp [Expr.eval, hc, hk1, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one,
+          simp [hc, hk1, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one,
             fr_one_ne_zero, fr_zero_ne_one]
   · by_cases hk0 : Fr.ofInt k = 0
     · simp only [hk0, ite_true, ite_false, fr_zero_ne_one]
       cases hc : c0.eval p env with
-      | none => simp [Expr.eval, hc]
+      | none => simp [hc]
       | some xc =>
           rcases Bounds.isBit_spec p hf hbit hc with rfl | rfl <;>
-            simp [Expr.eval, hc, hk0, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one,
+            simp [hc, hk0, Fr.ofInt_zero, Fr.ofInt_one, asBool_zero, asBool_one,
               fr_one_ne_zero, fr_zero_ne_one]
     · simp [hk1, hk0]
 
@@ -90,7 +90,7 @@ private theorem eq_const_neg_eval (p : Prims) {env : Env} {f : Bounds.UB} (hf : 
   have hcomm : (Expr.eq (.const k) (.select c0 (.const 0) (.const 1))).eval p env =
       (Expr.eq (.select c0 (.const 0) (.const 1)) (.const k)).eval p env := by
     cases (Expr.select c0 (.const 0) (.const 1)).eval p env <;>
-      simp [Expr.eval, eq_comm]
+      simp [eq_comm]
   rw [hcomm, ← eq_neg_const_eval p hf hbit k]
   by_cases hk1 : Fr.ofInt k = 1
   · simp [hk1]
@@ -108,7 +108,7 @@ theorem rwSelect_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB}
         (Expr.select c a b).eval p env := by
       have hc := Defs.resolve_eval hd c
       rw [hres] at hc
-      unfold Expr.eval; rw [hc]
+      rw [Expr.eval_select p env (.select c0 (.const 0) (.const 1)), Expr.eval_select p env c, hc]
     split
     · next hbit =>
       rw [← hce]
@@ -128,7 +128,7 @@ theorem rwEq_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB}
         (Expr.eq a b).eval p env := by
       have ha := Defs.resolve_eval hd a; rw [hares] at ha
       have hb := Defs.resolve_eval hd b; rw [hbres] at hb
-      unfold Expr.eval; rw [ha, hb]
+      rw [Expr.eval_eq, Expr.eval_eq p env a, ha, hb]
     split
     · next hbit =>
       simp only [Bool.and_eq_true] at hbit
@@ -140,7 +140,7 @@ theorem rwEq_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB}
         (Expr.eq a b).eval p env := by
       have ha := Defs.resolve_eval hd a; rw [hares] at ha
       have hb := Defs.resolve_eval hd b; rw [hbres] at hb
-      unfold Expr.eval; rw [ha, hb]
+      rw [Expr.eval_eq, Expr.eval_eq p env a, ha, hb]
     split
     · next hbit =>
       by_cases hk1 : Fr.ofInt k = 1
@@ -160,7 +160,7 @@ theorem rwEq_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB}
         (Expr.eq a b).eval p env := by
       have ha := Defs.resolve_eval hd a; rw [hares] at ha
       have hb := Defs.resolve_eval hd b; rw [hbres] at hb
-      unfold Expr.eval; rw [ha, hb]
+      rw [Expr.eval_eq, Expr.eval_eq p env a, ha, hb]
     split
     · next hbit =>
       by_cases hk1 : Fr.ofInt k = 1
@@ -181,23 +181,23 @@ mutual
 theorem rw_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB}
     (hd : Defs.Valid p D env) (hf : Bounds.Holds env f) :
     ∀ e : Expr, (rw D f e).eval p env = e.eval p env
-  | .var _ | .const _ | .invalid _ => rfl
-  | .add a b => by simp only [rw, Expr.eval, rw_eval p hd hf a, rw_eval p hd hf b]
-  | .mul a b => by simp only [rw, Expr.eval, rw_eval p hd hf a, rw_eval p hd hf b]
-  | .neg a => by simp only [rw, Expr.eval, rw_eval p hd hf a]
-  | .lt bits a b => by simp only [rw, Expr.eval, rw_eval p hd hf a, rw_eval p hd hf b]
+  | .var _ | .const _ | .invalid _ | .zop _ _ => rfl
+  | .add a b => by simp only [rw, Expr.eval_add, rw_eval p hd hf a, rw_eval p hd hf b]
+  | .mul a b => by simp only [rw, Expr.eval_mul, rw_eval p hd hf a, rw_eval p hd hf b]
+  | .neg a => by simp only [rw, Expr.eval_neg, rw_eval p hd hf a]
+  | .lt bits a b => by simp only [rw, Expr.eval_lt, rw_eval p hd hf a, rw_eval p hd hf b]
   | .eq a b => by
       simp only [rw]
       rw [rwEq_eval p hd hf]
-      simp only [Expr.eval, rw_eval p hd hf a, rw_eval p hd hf b]
+      simp only [Expr.eval_eq, rw_eval p hd hf a, rw_eval p hd hf b]
   | .select c a b => by
       simp only [rw]
       rw [rwSelect_eval p hd hf]
-      simp only [Expr.eval, rw_eval p hd hf c, rw_eval p hd hf a, rw_eval p hd hf b]
-  | .hash xs => by simp only [rw, Expr.eval, rwList_eval p hd hf xs]
-  | .phash h al xs => by simp only [rw, Expr.eval, rwList_eval p hd hf xs]
-  | .divmod q bits a => by simp only [rw, Expr.eval, rw_eval p hd hf a]
-  | .disclose a => by simp only [rw, Expr.eval, rw_eval p hd hf a]
+      simp only [Expr.eval_select, rw_eval p hd hf c, rw_eval p hd hf a, rw_eval p hd hf b]
+  | .hash xs => by simp only [rw, Expr.eval_hash, rwList_eval p hd hf xs]
+  | .phash h al xs => by simp only [rw, Expr.eval_phash, rwList_eval p hd hf xs]
+  | .divmod q bits a => by simp only [rw, Expr.eval_divmod, rw_eval p hd hf a]
+  | .disclose a => by simp only [rw, Expr.eval_disclose, rw_eval p hd hf a]
 theorem rwList_eval (p : Prims) {D : Defs} {env : Env} {f : Bounds.UB}
     (hd : Defs.Valid p D env) (hf : Bounds.Holds env f) :
     ∀ xs : List Expr, Expr.evalList p env (rwList D f xs) = Expr.evalList p env xs
@@ -223,8 +223,7 @@ theorem stmt_exec (p : Prims) {D : Defs} {f : Bounds.UB} {s : RunState}
   | bind v hint e => exact ⟨by simp [stmt, Stmt.exec, rw_eval p hd hf], fun s' h => ⟨hdv s' h, hb s' h⟩⟩
   | assert c msg => exact ⟨by simp [stmt, Stmt.exec, rw_eval p hd hf], fun s' h => ⟨hdv s' h, hb s' h⟩⟩
   | constrain e r => exact ⟨by simp [stmt, Stmt.exec, rw_eval p hd hf], fun s' h => ⟨hdv s' h, hb s' h⟩⟩
-  | witness => exact ⟨rfl, fun s' h => ⟨hdv s' h, hb s' h⟩⟩
-  | ledger => exact ⟨rfl, fun s' h => ⟨hdv s' h, hb s' h⟩⟩
+  | _ => exact ⟨rfl, fun s' h => ⟨hdv s' h, hb s' h⟩⟩
 
 theorem stmts_exec (p : Prims) : ∀ (D : Defs) (f : Bounds.UB) (l : List Stmt) (s : RunState),
     Defs.Valid p D s.env → Bounds.Holds s.env f → execAll p (stmts D f l).1 s = execAll p l s
@@ -258,8 +257,7 @@ theorem stmt_step {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {D : Defs}
   | bind v hint e => exact ⟨by simp [stmt, Exec.step, rw_eval p hd hf], fun s' h => ⟨hdv s' h, hb s' h⟩⟩
   | assert c msg => exact ⟨by simp [stmt, Exec.step, rw_eval p hd hf], fun s' h => ⟨hdv s' h, hb s' h⟩⟩
   | constrain e r => exact ⟨by simp [stmt, Exec.step, rw_eval p hd hf], fun s' h => ⟨hdv s' h, hb s' h⟩⟩
-  | witness => exact ⟨rfl, fun s' h => ⟨hdv s' h, hb s' h⟩⟩
-  | ledger => exact ⟨rfl, fun s' h => ⟨hdv s' h, hb s' h⟩⟩
+  | _ => exact ⟨rfl, fun s' h => ⟨hdv s' h, hb s' h⟩⟩
 
 theorem stmts_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
     ∀ (D : Defs) (f : Bounds.UB) (l : List Stmt) (s : Exec.State ω σ),
@@ -302,33 +300,37 @@ open Damp.Zkir (Prims)
 theorem Circuit.boolNorm_run (p : Prims) (c : Circuit) (inputs priv pub : List Fr) :
     c.boolNorm.run p inputs priv pub = c.run p inputs priv pub := by
   simp only [Circuit.run, Circuit.boolNorm, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
+      have h0 := Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb
       simp only [Option.bind_some]
-      rw [BoolNorm.stmts_exec p [] [] _ _ (Defs.valid_nil p _) (Bounds.holds_nil _)]
+      rw [BoolNorm.stmts_exec p [] _ _ _ (Defs.valid_nil p _) h0]
       cases h : execAll p c.body.toList { env := env0, priv, pub } with
       | none => rfl
       | some s' =>
           simp only [Option.bind_some]
-          have hfin := BoolNorm.stmts_final_exec p [] [] _ _ _ (Defs.valid_nil p _) (Bounds.holds_nil _) h
-          rw [BoolNorm.evalList_rw p hfin.1 hfin.2]
+          have hfin := BoolNorm.stmts_final_exec p [] _ _ _ _ (Defs.valid_nil p _) h0 h
+          rw [Circuit.mapNativeOutputs,
+            evalOutputs_mapNativeOutputs p _ _ (BoolNorm.rw_eval p hfin.1 hfin.2)]
 
 theorem Circuit.boolNorm_exec {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (c : Circuit)
     (inputs : List Fr) (private_ : ω) (ledger : σ) :
     Exec.run p O c.boolNorm inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
   simp only [Exec.run, Circuit.boolNorm, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
+      have h0 := Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb
       simp only [Option.bind_some]
-      rw [BoolNorm.stmts_steps p O [] [] _ _ (Defs.valid_nil p _) (Bounds.holds_nil _)]
+      rw [BoolNorm.stmts_steps p O [] _ _ _ (Defs.valid_nil p _) h0]
       cases h : Exec.steps p O c.body.toList { env := env0, private_, ledger } with
       | none => rfl
       | some s' =>
           simp only [Option.bind_some]
-          have hfin := BoolNorm.stmts_final_steps p O [] [] _ _ _ (Defs.valid_nil p _) (Bounds.holds_nil _) h
-          rw [BoolNorm.evalList_rw p hfin.1 hfin.2]
+          have hfin := BoolNorm.stmts_final_steps p O [] _ _ _ _ (Defs.valid_nil p _) h0 h
+          rw [Circuit.mapNativeOutputs,
+            evalOutputs_mapNativeOutputs p _ _ (BoolNorm.rw_eval p hfin.1 hfin.2)]
 
 /-- `Circuit.boolNorm` is sound for every choice of hash functions and oracles. -/
 theorem Circuit.boolNorm_sound : Pass.Sound Circuit.boolNorm :=
@@ -339,6 +341,6 @@ theorem Circuit.boolNorm_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) 
     c.boolNorm.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.boolNorm, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact BoolNorm.stmts_ledgerProblem [] [] _ h
+  exact BoolNorm.stmts_ledgerProblem [] _ _ h
 
 end Damp.IR

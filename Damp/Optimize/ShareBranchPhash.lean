@@ -217,12 +217,13 @@ def branchSlotsOk (D : Defs) (f : Bounds.UB) (GZ : GuardZero) (c : Expr) (al : L
             (Bounds.fits f w b || isGuardZero D GZ c false b)
         | none => false
 
-/-- Check whether `pair` is valid on `stmts`, returning the rewritten statements at `i` and `j`. -/
-def validatePair (pair : BranchPair) (stmts : List Stmt) : Option (Stmt × Stmt) := do
+/-- Check whether `pair` is valid on `stmts` (with the bounds `f0` known before the first
+    statement), returning the rewritten statements at `i` and `j`. -/
+def validatePair (f0 : Bounds.UB) (pair : BranchPair) (stmts : List Stmt) : Option (Stmt × Stmt) := do
   if !(pair.i < pair.j && pair.j < stmts.length) then none
   else
-    let (Di, fi, GZi, si) ← stateAt [] [] [] pair.i stmts
-    let (Dj, _, _, sj) ← stateAt [] [] [] pair.j stmts
+    let (Di, fi, GZi, si) ← stateAt [] f0 [] pair.i stmts
+    let (Dj, _, _, sj) ← stateAt [] f0 [] pair.j stmts
     let ki ← classifyGuarded si
     let kj ← classifyGuarded sj
     if !((Di.resolve ki.guard == Di.resolve pair.c) && Bounds.isBit fi pair.c) then none
@@ -239,9 +240,7 @@ def validatePair (pair : BranchPair) (stmts : List Stmt) : Option (Stmt × Stmt)
       let si' := rwGuardedStmt oldi newE si
       let sj' := rwGuardedStmt oldj newE sj
       -- Ensure any ledger statement still has no ledger problem after rewrite.
-      let okLedger := fun s => match s with
-        | .ledger _ reads ops => (IR.ledgerProblem reads ops).isNone
-        | _ => true
+      let okLedger := fun s : Stmt => s.ledgerProblem.isNone
       if okLedger si' && okLedger sj' then some (si', sj') else none
 
 /-- Replace element `idx` in `xs` with `v`. -/
@@ -252,8 +251,8 @@ def setAt (xs : List Stmt) (idx : Nat) (v : Stmt) : List Stmt :=
   | _, [] => []
 
 /-- Apply a single verified `BranchPair` to `stmts` (re-verifying all soundness checks). -/
-def applyPair (pair : BranchPair) (stmts : List Stmt) : List Stmt :=
-  match validatePair pair stmts with
+def applyPair (f0 : Bounds.UB) (pair : BranchPair) (stmts : List Stmt) : List Stmt :=
+  match validatePair f0 pair stmts with
   | some (si', sj') => setAt (setAt stmts pair.i si') pair.j sj'
   | none => stmts
 
@@ -291,31 +290,31 @@ def dedupOccs : List Occ → List Occ
       then rest else o :: rest
 
 /-- Check if `o2` is a valid 1-to-1 complementary partner for `o1`. -/
-def canPair (stmts : List Stmt) (o1 o2 : Occ) : Option BranchPair :=
+def canPair (f0 : Bounds.UB) (stmts : List Stmt) (o1 o2 : Occ) : Option BranchPair :=
   if !(o1.idx < o2.idx && o1.h == o2.h && o1.al == o2.al) then none
   else
     let p : BranchPair :=
       { i := o1.idx, j := o2.idx, c := o1.g, h := o1.h, al := o1.al,
         as := o1.args, bs := o2.args }
     let vars := p.c.vars ++ Expr.varsList p.as ++ Expr.varsList p.bs
-    if vars.all (fun v => o1.inScope.contains v) && (validatePair p stmts).isSome then
+    if vars.all (fun v => o1.inScope.contains v) && (validatePair f0 p stmts).isSome then
       some p
     else none
 
 /-- Pair occurrences 1-to-1 (consuming matched partner index+hash). -/
-def pairOccs (stmts : List Stmt) : Nat → List Occ → List BranchPair
+def pairOccs (f0 : Bounds.UB) (stmts : List Stmt) : Nat → List Occ → List BranchPair
   | 0, _ => []
   | _, [] => []
   | fuel + 1, o1 :: rest =>
       let rec findPartner : List Occ → List Occ → Option (BranchPair × List Occ)
         | [], _ => none
         | o2 :: tail, acc =>
-            match canPair stmts o1 o2 with
+            match canPair f0 stmts o1 o2 with
             | some p => some (p, acc.reverse ++ tail)
             | none => findPartner tail (o2 :: acc)
       match findPartner rest [] with
-      | some (p, rest') => p :: pairOccs stmts fuel rest'
-      | none => pairOccs stmts fuel rest
+      | some (p, rest') => p :: pairOccs f0 stmts fuel rest'
+      | none => pairOccs f0 stmts fuel rest
 
 end ShareBranchPhash
 
@@ -323,9 +322,10 @@ end ShareBranchPhash
 def Circuit.shareBranchPhash (c : Circuit) : Circuit :=
   let stmts := c.body.toList
   let initVars := c.inputs.map (·.var)
-  let occs := ShareBranchPhash.dedupOccs (ShareBranchPhash.collectOccs [] [] [] initVars 0 stmts)
-  let pairs := ShareBranchPhash.pairOccs stmts occs.length occs
-  let body' := pairs.foldl (fun acc p => ShareBranchPhash.applyPair p acc) stmts
+  let f0 := Bounds.init c.inputs []
+  let occs := ShareBranchPhash.dedupOccs (ShareBranchPhash.collectOccs [] f0 [] initVars 0 stmts)
+  let pairs := ShareBranchPhash.pairOccs f0 stmts occs.length occs
+  let body' := pairs.foldl (fun acc p => ShareBranchPhash.applyPair f0 p acc) stmts
   { c with body := body'.toArray }
 
 end Damp.IR

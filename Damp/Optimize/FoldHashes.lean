@@ -86,6 +86,8 @@ def Expr.foldK (p : Prims) (hashes : Bool) : Expr → Expr
   | .const c => .const c
   | .invalid msg => .invalid msg
   | .disclose e => .disclose (e.foldK p hashes)
+  -- Folding keeps the typed value (`Expr.evalVal`), so the arguments are folded too.
+  | .zop op args => .zop op (Expr.foldKList p hashes args)
 def Expr.foldKList (p : Prims) (hashes : Bool) : List Expr → List Expr
   | [] => []
   | x :: xs => x.foldK p hashes :: Expr.foldKList p hashes xs

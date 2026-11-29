@@ -10,7 +10,9 @@ produces for *every* `p`. A pass that computes a hash at compile time
 * A sound pass is sound for every `p` (`Pass.Sound.soundFor`).
 * Passes sound for `p` compose (`Pass.SoundFor.comp`, `runPasses_soundFor`).
 * The generic vehicle `Circuit.mapExprs` is sound for `p` when the rewrite
-  preserves `Expr.eval` at `p` (`Circuit.mapExprs_soundFor`).
+  preserves `Expr.eval` at `p` (`Circuit.mapExprs_soundFor`); a rewrite chosen
+  from the circuit's `typedVars` has to do so only where every other variable
+  is native (`Circuit.mapExprs_soundForOn`).
 -/
 import Damp.Proofs.Optimize.Algebra
 
@@ -68,94 +70,76 @@ theorem EvalPreservingAt.eq (hf : EvalPreservingAt p f) : ∀ (env : Env) (e : E
 
 theorem EvalPreserving.at (hf : EvalPreserving f) (p : Prims) : EvalPreservingAt p f := fun env e => hf p env e
 
-theorem Expr.keepLeaves_evalAt (hf : EvalPreservingAt p f) : EvalPreservingAt p (Expr.keepLeaves f) := by
-  intro env e
-  cases e <;> first | rfl | exact hf env _
+theorem EvalPreservingAt.on (hf : EvalPreservingAt p f) (typed : List Var) : EvalPreservingOn p typed f :=
+  fun env _ e => hf env e
+
+theorem Expr.keepLeaves_evalAt (hf : EvalPreservingAt p f) : EvalPreservingAt p (Expr.keepLeaves f) :=
+  fun env => Expr.keepLeaves_eval_of (hf env)
 
 theorem evalList_mapAt (hf : EvalPreservingAt p f) (env : Env) :
-    ∀ xs : List Expr, Expr.evalList p env (xs.map f) = Expr.evalList p env xs
-  | [] => rfl
-  | x :: xs => by
-      simp only [List.map_cons, Expr.evalList, hf env x, evalList_mapAt hf env xs]
+    ∀ xs : List Expr, Expr.evalList p env (xs.map f) = Expr.evalList p env xs :=
+  evalList_map_of (hf env)
 
 theorem request_mapAt (hf : EvalPreservingAt p f) (env : Env) :
-    ∀ ops : List (Impact.Op Expr), Exec.request p env (ops.map (·.map f)) = Exec.request p env ops
-  | [] => rfl
-  | op :: ops => by
-      simp only [List.map_cons, Exec.request]
-      rw [Exec.Op.mapM_map f (Expr.eval p env) (Expr.eval p env) (hf env) op, request_mapAt hf env ops]
+    ∀ ops : List (Impact.Op Expr), Exec.request p env (ops.map (·.map f)) = Exec.request p env ops :=
+  request_map_of (hf env)
 
 theorem ledgerGroups_mapAt (hf : EvalPreservingAt p f) (hc : ∀ k, f (.const k) = .const k) (env : Env)
     (active : Bool) :
-    ∀ ops : List (Impact.Op Expr), ledgerGroups p env active (ops.map (·.map f)) = ledgerGroups p env active ops
-  | [] => rfl
-  | op :: ops => by
-      simp only [List.map_cons, ledgerGroups]
-      rw [Op.encode_map f hc, evalList_mapAt hf, ledgerGroups_mapAt hf hc env active ops]
+    ∀ ops : List (Impact.Op Expr), ledgerGroups p env active (ops.map (·.map f)) = ledgerGroups p env active ops :=
+  ledgerGroups_map_of (hf env) hc active
+
+variable {typed : List Var}
 
 theorem Stmt.mapExprs_execAt (hf : EvalPreservingAt p f) (hc : ∀ k, f (.const k) = .const k)
-    (s : RunState) (st : Stmt) : (st.mapExprs f).exec p s = st.exec p s := by
-  cases st with
-  | bind v hint e => simp only [Stmt.mapExprs, Stmt.exec, hf.eq]
-  | assert c msg => simp only [Stmt.mapExprs, Stmt.exec, hf.eq]
-  | constrain e r => simp only [Stmt.mapExprs, Stmt.exec, hf.eq]
-  | witness guard name args outs shape => simp only [Stmt.mapExprs, Stmt.exec, hf.eq]
-  | ledger guard reads ops =>
-      rw [Stmt.mapExprs_ledger]
-      split
-      · have he : (ops.map (·.map f)).isEmpty = ops.isEmpty := by cases ops <;> rfl
-        simp only [Stmt.exec, hf.eq, he, ledgerGroups_mapAt hf hc]
-      · simp only [Stmt.exec, hf.eq]
+    (s : RunState) (hn : Env.NativesExcept s.env typed) (st : Stmt)
+    (hsub : ∀ v ∈ st.typedDefs, v ∈ typed) : (st.mapExprs f).exec p s = st.exec p s :=
+  Stmt.mapExprs_exec (hf.on typed) hc s hn st hsub
 
 theorem Stmt.mapExprs_stepAt (hf : EvalPreservingAt p f) (hc : ∀ k, f (.const k) = .const k)
-    {ω σ : Type} (O : Exec.Oracles ω σ) (s : Exec.State ω σ) (st : Stmt) :
-    Exec.step p O s (st.mapExprs f) = Exec.step p O s st := by
-  cases st with
-  | bind v hint e => simp only [Stmt.mapExprs, Exec.step, hf.eq]
-  | assert c msg => simp only [Stmt.mapExprs, Exec.step, hf.eq]
-  | constrain e r => simp only [Stmt.mapExprs, Exec.step, hf.eq]
-  | witness guard name args outs shape =>
-      simp only [Stmt.mapExprs, Exec.step, hf.eq, evalList_mapAt hf]
-  | ledger guard reads ops =>
-      rw [Stmt.mapExprs_ledger]
-      split
-      · have he : (ops.map (·.map f)).isEmpty = ops.isEmpty := by cases ops <;> rfl
-        simp only [Exec.step, hf.eq, he, ledgerGroups_mapAt hf hc, request_mapAt hf]
-      · simp only [Exec.step, hf.eq]
+    {ω σ : Type} (O : Exec.Oracles ω σ) (s : Exec.State ω σ) (hn : Env.NativesExcept s.env typed)
+    (st : Stmt) (hsub : ∀ v ∈ st.typedDefs, v ∈ typed) :
+    Exec.step p O s (st.mapExprs f) = Exec.step p O s st :=
+  Stmt.mapExprs_step (hf.on typed) hc O s hn st hsub
 
 theorem execAll_mapExprsAt (hf : EvalPreservingAt p f) (hc : ∀ k, f (.const k) = .const k) :
-    ∀ (stmts : List Stmt) (s : RunState), execAll p (stmts.map (Stmt.mapExprs f)) s = execAll p stmts s
-  | [], _ => rfl
-  | st :: rest, s => by
-      simp only [List.map_cons, execAll, Stmt.mapExprs_execAt hf hc, execAll_mapExprsAt hf hc rest]
+    ∀ (stmts : List Stmt) (s : RunState), Env.NativesExcept s.env typed →
+      (∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ typed) →
+      execAll p (stmts.map (Stmt.mapExprs f)) s = execAll p stmts s :=
+  execAll_mapExprs (hf.on typed) hc
 
 theorem steps_mapExprsAt (hf : EvalPreservingAt p f) (hc : ∀ k, f (.const k) = .const k)
     {ω σ : Type} (O : Exec.Oracles ω σ) :
-    ∀ (stmts : List Stmt) (s : Exec.State ω σ), Exec.steps p O (stmts.map (Stmt.mapExprs f)) s = Exec.steps p O stmts s
-  | [], _ => rfl
-  | st :: rest, s => by
-      simp only [List.map_cons, Exec.steps, Stmt.mapExprs_stepAt hf hc, steps_mapExprsAt hf hc O rest]
+    ∀ (stmts : List Stmt) (s : Exec.State ω σ), Env.NativesExcept s.env typed →
+      (∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ typed) →
+      Exec.steps p O (stmts.map (Stmt.mapExprs f)) s = Exec.steps p O stmts s :=
+  steps_mapExprs (hf.on typed) hc O
 
 /-- Rewriting every expression with a function that preserves evaluation at
     `p` does not change a run at `p` at all. -/
 theorem Circuit.mapExprs_runAt (hf : EvalPreservingAt p f) (c : Circuit) (inputs priv pub : List Fr) :
-    (c.mapExprs f).run p inputs priv pub = c.run p inputs priv pub := by
-  have hk := Expr.keepLeaves_evalAt hf
-  simp only [Circuit.run, Circuit.mapExprs, Array.toList_map,
-    execAll_mapExprsAt hk (fun k => Expr.keepLeaves_const k), evalList_mapAt hk]
+    (c.mapExprs f).run p inputs priv pub = c.run p inputs priv pub :=
+  Circuit.mapExprs_runOn (hf.on _) inputs priv pub
 
 /-- ... nor what the executor does at `p`. -/
 theorem Circuit.mapExprs_execAt (hf : EvalPreservingAt p f) {ω σ : Type} (O : Exec.Oracles ω σ)
     (c : Circuit) (inputs : List Fr) (private_ : ω) (ledger : σ) :
-    Exec.run p O (c.mapExprs f) inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
-  have hk := Expr.keepLeaves_evalAt hf
-  simp only [Exec.run, Circuit.mapExprs, Array.toList_map,
-    steps_mapExprsAt hk (fun k => Expr.keepLeaves_const k) O, evalList_mapAt hk]
+    Exec.run p O (c.mapExprs f) inputs private_ ledger = Exec.run p O c inputs private_ ledger :=
+  Circuit.mapExprs_execOn (hf.on _) O inputs private_ ledger
 
 /-- The generic vehicle at `p`. -/
 theorem Circuit.mapExprs_soundFor (hf : EvalPreservingAt p f) : Pass.SoundFor p (Circuit.mapExprs f) :=
   ⟨fun c inputs priv pub => by rw [Circuit.mapExprs_runAt hf],
    fun O c inputs private_ ledger => by rw [Circuit.mapExprs_execAt hf]⟩
+
+/-- The generic vehicle at `p`, with the rewrite chosen from the circuit's
+    `typedVars`: it has to preserve `Expr.eval` at `p` only where every other
+    variable is native. -/
+theorem Circuit.mapExprs_soundForOn {F : List Var → Expr → Expr}
+    (hF : ∀ typed, EvalPreservingOn p typed (F typed)) :
+    Pass.SoundFor p fun c => c.mapExprs (F c.typedVars) :=
+  ⟨fun c inputs priv pub => by rw [Circuit.mapExprs_runOn (hF _)],
+   fun O c inputs private_ ledger => by rw [Circuit.mapExprs_execOn (hF _)]⟩
 
 end VehicleAt
 

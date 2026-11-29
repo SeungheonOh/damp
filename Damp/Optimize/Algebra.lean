@@ -7,6 +7,10 @@ guards and operands) and the outputs with `Expr.algebra`, which preserves
 `Expr.eval` exactly, failures included (`Expr.algebra_eval` in
 `Damp/Proofs/Optimize/Algebra.lean`). Nothing else changes: no statement is
 added, dropped or reordered, so every oracle question stays where it was.
+The rewrite preserves the native value only, so what is evaluated as a typed
+value (the body of a `bindVal`, the sides of a `constrainEq`, the input of an
+`unpack`, the arguments of a typed witness, an output that is not native) is
+kept as it is.
 
 ## The generic vehicle
 
@@ -54,6 +58,10 @@ fewer distinct instructions (`Algebra.dagCost`, which counts shared
 subexpressions once, as the emitter does); otherwise the expression is left
 exactly as it was. So the pass never makes an expression bigger, and does not
 reshuffle expressions it cannot shrink.
+
+`total` is asked with the circuit's `typedVars`: a variable that may hold a
+value that is not native has no native value, so it can fail like any other
+atom. A `zop` is an atom, kept as it is.
 -/
 import Damp.Optimize.Simplify
 import Damp.IR.LedgerCheck
@@ -68,7 +76,7 @@ def Expr.keepLeaves (g : Expr → Expr) : Expr → Expr
   | .const k => .const k
   | e => g e
 
-/-- Rewrite every expression of a statement. On a ledger statement the
+/-- Rewrite every native expression of a statement. On a ledger statement the
     rewritten instructions are kept only when `ledgerProblem` accepts them. -/
 def Stmt.mapExprs (g : Expr → Expr) : Stmt → Stmt
   | .bind v hint e => .bind v hint (g e)
@@ -78,11 +86,18 @@ def Stmt.mapExprs (g : Expr → Expr) : Stmt → Stmt
   | .ledger guard reads ops =>
       let ops' := ops.map (·.map g)
       .ledger (g guard) reads (if (IR.ledgerProblem reads ops').isNone then ops' else ops)
+  | .bindVal v hint e => .bindVal v hint e
+  | .constrainEq a b => .constrainEq a b
+  | .unpack op input outs => .unpack op input outs
+  | .witnessTyped guard name args outs shape => .witnessTyped (g guard) name args outs shape
+  | .ledgerTyped guard reads ops =>
+      let ops' := ops.map (·.map g)
+      .ledgerTyped (g guard) reads (if (IR.ledgerTypedProblem reads ops').isNone then ops' else ops)
 
-/-- Rewrite every expression of a circuit: statements and outputs. -/
+/-- Rewrite every native expression of a circuit: statements and outputs. -/
 def Circuit.mapExprs (g : Expr → Expr) (c : Circuit) : Circuit :=
   { c with body := c.body.map (Stmt.mapExprs (Expr.keepLeaves g)),
-           outputs := c.outputs.map (Expr.keepLeaves g) }
+           outputs := c.mapNativeOutputs (Expr.keepLeaves g) }
 
 namespace Algebra
 
@@ -96,7 +111,7 @@ def cost : Expr → Nat
   | .add a b | .mul a b | .lt _ a b | .eq a b => cost a + cost b + 1
   | .neg a | .divmod _ _ a => cost a + 1
   | .select c a b => cost c + cost a + cost b + 1
-  | .hash xs | .phash _ _ xs => costList xs + 1
+  | .hash xs | .phash _ _ xs | .zop _ xs => costList xs + 1
 def costList : List Expr → Nat
   | [] => 0
   | x :: xs => cost x + costList xs
@@ -116,6 +131,7 @@ def nodes : Expr → List Expr
   | .select c a b => .select c a b :: (nodes c ++ nodes a ++ nodes b)
   | .hash xs => .hash xs :: nodesList xs
   | .phash h al xs => .phash h al xs :: nodesList xs
+  | .zop op xs => .zop op xs :: nodesList xs
 def nodesList : List Expr → List Expr
   | [] => []
   | x :: xs => nodes x ++ nodesList xs
@@ -149,7 +165,7 @@ def combine (acc : List (Fr × Expr)) : List (Fr × Expr) → List (Fr × Expr)
   | t :: ts => combine (insertTerm t acc) ts
 
 /-- A term worth keeping: coefficient not 0, or an atom that can fail. -/
-def keepTerm (t : Fr × Expr) : Bool := !(t.1 == 0 && t.2.total [])
+def keepTerm (typed : List Var) (t : Fr × Expr) : Bool := !(t.1 == 0 && t.2.total [] typed)
 
 /-- `c·a` as an expression. -/
 def term (t : Fr × Expr) : Expr :=
@@ -168,12 +184,13 @@ def mkSum (ts : List (Fr × Expr)) (k : Fr) : Expr :=
   else .add (sumTerms ts) (canon k)
 
 /-- Rebuild a linear form as an expression. -/
-def Lin.rebuild (L : Lin) : Expr := mkSum ((combine [] L.ts).filter keepTerm) L.k
+def Lin.rebuild (typed : List Var) (L : Lin) : Expr :=
+  mkSum ((combine [] L.ts).filter (keepTerm typed)) L.k
 
 /-- A linear form with the expression it came from (atoms rewritten), the
     rebuilt form if it is strictly smaller, else that expression. -/
-def fin (q : Lin × Expr) : Expr :=
-  let r := q.1.rebuild
+def fin (typed : List Var) (q : Lin × Expr) : Expr :=
+  let r := q.1.rebuild typed
   if cost r < cost q.2 then r else q.2
 
 /-- A subexpression that is not linear: its own linear form. -/
@@ -183,11 +200,11 @@ def linAdd (qa qb : Lin × Expr) : Lin × Expr := (qa.1.add qb.1, .add qa.2 qb.2
 def linNeg (qa : Lin × Expr) : Lin × Expr := (qa.1.scale (-1), .neg qa.2)
 
 /-- A product is linear when one side is a constant. -/
-def linMul (a b : Expr) (qa qb : Lin × Expr) : Lin × Expr :=
+def linMul (typed : List Var) (a b : Expr) (qa qb : Lin × Expr) : Lin × Expr :=
   match a, b with
   | .const k, _ => (qb.1.scale (Fr.ofInt k), .mul (.const k) qb.2)
   | _, .const k => (qa.1.scale (Fr.ofInt k), .mul qa.2 (.const k))
-  | _, _ => atomOf (.mul (fin qa) (fin qb))
+  | _, _ => atomOf (.mul (fin typed qa) (fin typed qb))
 
 /-! ## Comparisons and conditionals -/
 
@@ -224,55 +241,59 @@ def mkEqA (a b : Expr) : Expr :=
   | _, _ => .eq a b
 
 /-- `select c a b` when the else branch might restate the condition. -/
-def selElse (c a b : Expr) : Expr :=
+def selElse (typed : List Var) (c a b : Expr) : Expr :=
   match b with
-  | .select c' b1 d => if c' == c && b1.total [] then .select c a d else .select c a b
+  | .select c' b1 d => if c' == c && b1.total [] typed then .select c a d else .select c a b
   | _ => .select c a b
 
 /-- A conditional of rewritten operands. -/
-def mkSelectA (c a b : Expr) : Expr :=
+def mkSelectA (typed : List Var) (c a b : Expr) : Expr :=
   if a == c && b == .const 0 && c.isBool [] then c
   else if a == .const 1 && b == c && c.isBool [] then c
   else
     match a with
-    | .select c' a1 b1 => if c' == c && b1.total [] then selElse c a1 b else selElse c a b
-    | _ => selElse c a b
+    | .select c' a1 b1 =>
+        if c' == c && b1.total [] typed then selElse typed c a1 b else selElse typed c a b
+    | _ => selElse typed c a b
 
 /-! ## The rewrite -/
 
 mutual
 /-- The linear form of an expression, and the expression with its atoms
     rewritten but its own linear shape kept. -/
-def algL : Expr → Lin × Expr
+def algL (typed : List Var) : Expr → Lin × Expr
   | .var v => atomOf (.var v)
   | .const k => (Lin.const (Fr.ofInt k), .const k)
   | .invalid m => atomOf (.invalid m)
-  | .add a b => linAdd (algL a) (algL b)
-  | .neg a => linNeg (algL a)
-  | .mul a b => linMul a b (algL a) (algL b)
-  | .lt n a b => atomOf (.lt n (fin (algL a)) (fin (algL b)))
-  | .eq a b => atomOf (mkEqA (fin (algL a)) (fin (algL b)))
-  | .select c a b => atomOf (mkSelectA (fin (algL c)) (fin (algL a)) (fin (algL b)))
-  | .divmod q n a => atomOf (.divmod q n (fin (algL a)))
-  | .hash xs => atomOf (.hash (algList xs))
-  | .phash h al xs => atomOf (.phash h al (algList xs))
-  | .disclose e => atomOf (.disclose (fin (algL e)))
-def algList : List Expr → List Expr
+  | .add a b => linAdd (algL typed a) (algL typed b)
+  | .neg a => linNeg (algL typed a)
+  | .mul a b => linMul typed a b (algL typed a) (algL typed b)
+  | .lt n a b => atomOf (.lt n (fin typed (algL typed a)) (fin typed (algL typed b)))
+  | .eq a b => atomOf (mkEqA (fin typed (algL typed a)) (fin typed (algL typed b)))
+  | .select c a b =>
+      atomOf (mkSelectA typed (fin typed (algL typed c)) (fin typed (algL typed a)) (fin typed (algL typed b)))
+  | .divmod q n a => atomOf (.divmod q n (fin typed (algL typed a)))
+  | .hash xs => atomOf (.hash (algList typed xs))
+  | .phash h al xs => atomOf (.phash h al (algList typed xs))
+  | .disclose e => atomOf (.disclose (fin typed (algL typed e)))
+  | .zop op args => atomOf (.zop op args)
+def algList (typed : List Var) : List Expr → List Expr
   | [] => []
-  | x :: xs => fin (algL x) :: algList xs
+  | x :: xs => fin typed (algL typed x) :: algList typed xs
 end
 
 end Algebra
 
-/-- Rewrite an expression (see the header), bottom up. -/
-def Expr.alg (e : Expr) : Expr := Algebra.fin (Algebra.algL e)
+/-- Rewrite an expression (see the header), bottom up. `typed` lists the
+    variables that may hold a value that is not native. -/
+def Expr.alg (typed : List Var := []) (e : Expr) : Expr := Algebra.fin typed (Algebra.algL typed e)
 
 /-- `Expr.alg`, used only when it makes the expression strictly smaller. -/
-def Expr.algebra (e : Expr) : Expr :=
-  let e' := e.alg
+def Expr.algebra (typed : List Var := []) (e : Expr) : Expr :=
+  let e' := e.alg typed
   if Algebra.dagCost e' < Algebra.dagCost e then e' else e
 
 /-- The pass: `Expr.algebra` on every expression of the circuit. -/
-def Circuit.algebra : Circuit → Circuit := Circuit.mapExprs Expr.algebra
+def Circuit.algebra (c : Circuit) : Circuit := c.mapExprs (Expr.algebra c.typedVars)
 
 end Damp.IR

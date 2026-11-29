@@ -12,7 +12,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 def observe (c : Circuit) (inputs : List Fr) : Option (List Nat) :=
   (c.run Crypto.prims inputs [] []).map fun o => o.outputs.map (·.val)
@@ -21,7 +21,7 @@ def observe (c : Circuit) (inputs : List Fr) : Option (List Nat) :=
 private def dblNeg := mk 1
   [.constrain (.var 0) .bool]
   [.select (.select (.var 0) (.const 0) (.const 1)) (.const 0) (.const 1)]
-#guard (Circuit.boolNorm dblNeg).outputs == [.var 0]
+#guard (Circuit.boolNorm dblNeg).outputs.map Prod.fst == [.var 0]
 #guard observe (Circuit.boolNorm dblNeg) [0] == some [0]
 #guard observe (Circuit.boolNorm dblNeg) [1] == some [1]
 #guard observe (Circuit.boolNorm dblNeg) [2] == none
@@ -30,7 +30,7 @@ private def dblNeg := mk 1
 private def selNeg := mk 3
   [.constrain (.var 0) .bool]
   [.select (.select (.var 0) (.const 0) (.const 1)) (.var 1) (.var 2)]
-#guard (Circuit.boolNorm selNeg).outputs == [.select (.var 0) (.var 2) (.var 1)]
+#guard (Circuit.boolNorm selNeg).outputs.map Prod.fst == [.select (.var 0) (.var 2) (.var 1)]
 #guard observe (Circuit.boolNorm selNeg) [0, 10, 20] == observe selNeg [0, 10, 20]
 #guard observe (Circuit.boolNorm selNeg) [1, 10, 20] == observe selNeg [1, 10, 20]
 
@@ -39,7 +39,7 @@ private def eqNegNeg := mk 2
   []
   [.eq (.select (.eq (.var 0) (.const 0)) (.const 0) (.const 1))
        (.select (.eq (.var 1) (.const 0)) (.const 0) (.const 1))]
-#guard (Circuit.boolNorm eqNegNeg).outputs == [.eq (.eq (.var 0) (.const 0)) (.eq (.var 1) (.const 0))]
+#guard (Circuit.boolNorm eqNegNeg).outputs.map Prod.fst == [.eq (.eq (.var 0) (.const 0)) (.eq (.var 1) (.const 0))]
 #guard observe (Circuit.boolNorm eqNegNeg) [0, 0] == observe eqNegNeg [0, 0]
 #guard observe (Circuit.boolNorm eqNegNeg) [0, 5] == observe eqNegNeg [0, 5]
 #guard observe (Circuit.boolNorm eqNegNeg) [3, 5] == observe eqNegNeg [3, 5]
@@ -49,7 +49,7 @@ private def eqNegOne := mk 1
   [.constrain (.var 0) .bool]
   [.eq (.select (.var 0) (.const 0) (.const 1)) (.const 1),
    .eq (.const 0) (.select (.var 0) (.const 0) (.const 1))]
-#guard (Circuit.boolNorm eqNegOne).outputs == [.eq (.var 0) (.const 0), .eq (.var 0) (.const 1)]
+#guard (Circuit.boolNorm eqNegOne).outputs.map Prod.fst == [.eq (.var 0) (.const 0), .eq (.var 0) (.const 1)]
 #guard observe (Circuit.boolNorm eqNegOne) [0] == observe eqNegOne [0]
 #guard observe (Circuit.boolNorm eqNegOne) [1] == observe eqNegOne [1]
 
@@ -67,7 +67,7 @@ private def boundNeg := mk 3
   [.select (.var 1) (.var 1) (.var 2),
    .select (.var 1) (.const 0) (.const 1),
    .eq (.var 1) (.const 1)]
-#guard (Circuit.boolNorm boundNeg).outputs ==
+#guard (Circuit.boolNorm boundNeg).outputs.map Prod.fst ==
   [.select (.var 0) (.var 2) (.var 1), .var 0, .eq (.var 0) (.const 0)]
 #guard observe (Circuit.boolNorm boundNeg) [0, 10, 20] == observe boundNeg [0, 10, 20]
 #guard observe (Circuit.boolNorm boundNeg) [1, 10, 20] == observe boundNeg [1, 10, 20]

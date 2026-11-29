@@ -2,7 +2,7 @@
 Soundness of forward substitution (`Damp/Optimize/Forward.lean`).
 
 The invariant (`Forward.AllHold`): every remembered binding `v := e` has, in
-the current environment, `e` evaluating to the value of `v`. Then substituting
+the current environment, `e` evaluating (`Expr.evalVal`) to the value of `v`. Then substituting
 the remembered bindings into an expression does not change its value or its
 failure (`Forward.subst_eval`, from `Expr.subst_eval` of the simplifier). Every
 statement is kept and binds exactly what it bound before, so the original and
@@ -25,19 +25,20 @@ import Damp.Optimize.Forward
 import Damp.Proofs.Optimize.Algebra
 import Damp.Proofs.Optimize.Choose
 import Damp.Proofs.Optimize.Bounds
-import Damp.Proofs.Prune
+import Damp.Proofs.Optimize.Bounds2
+import Damp.Proofs.Optimize.SimplifyExecutor
 
 set_option linter.unusedSimpArgs false
 
 namespace Damp.IR
 namespace Forward
-open Damp.Zkir (Prims)
+open Damp.Zkir (Prims IrType Value)
 
 section Inv
 variable (p : Prims)
 
 /-- Every remembered binding holds in `env`. -/
-def AllHold (env : Env) (m : Map) : Prop := ∀ v e, (v, e) ∈ m → e.eval p env = some (env v)
+def AllHold (env : Env) (m : Map) : Prop := ∀ v e, (v, e) ∈ m → e.evalVal p env = some (env v)
 
 variable {p}
 
@@ -58,12 +59,17 @@ theorem lookup_mem : ∀ {m : Map} {v : Var} {e : Expr}, m.lookup v = some e →
 theorem AllHold.known {env : Env} {m : Map} (h : AllHold p env m) : KnownHolds p env env m := by
   intro v
   cases hl : m.lookup v with
-  | none => simp [Expr.subst, hl, Expr.eval]
+  | none => simp [Expr.subst, hl, Expr.evalVal]
   | some e =>
       simp only [Expr.subst, hl, Option.getD_some]
       exact h v e (lookup_mem hl)
 
 /-- Substituting remembered bindings that hold changes no value and no failure. -/
+theorem subst_evalVal {env : Env} {m : Map} (h : AllHold p env m) (e : Expr) :
+    (e.subst m).evalVal p env = e.evalVal p env :=
+  Expr.subst_evalVal p env env m h.known e
+
+/-- `subst_evalVal`, for the native value. -/
 theorem subst_eval {env : Env} {m : Map} (h : AllHold p env m) (e : Expr) :
     (e.subst m).eval p env = e.eval p env :=
   Expr.subst_eval p env env m h.known e
@@ -91,17 +97,42 @@ theorem AllHold.kill {env env' : Env} {m : Map} {L : List Var} (h : AllHold p en
     have : e.vars.any L.contains = true := List.any_eq_true.mpr ⟨u, hu', List.contains_iff_mem.mpr huL⟩
     rw [this] at hc
     simp at hc
-  rw [Emit.eval_congr p e (fun u hu' => hu u (hvars u hu')), h v e hm, hu v hv]
+  rw [Expr.evalVal_congr_vars p e (fun u hu' => hu u (hvars u hu')), h v e hm, hu v hv]
+
+/-- Nothing is forgotten when no variable changes. -/
+theorem AllHold.same {env env' : Env} {m : Map} (h : AllHold p env m)
+    (hu : ∀ w, w ∉ ([] : List Var) → env' w = env w) : AllHold p env' m := by
+  have : env' = env := funext fun w => hu w (List.not_mem_nil)
+  exact this ▸ h
+
+/-- A substituted output list evaluates as the original. -/
+theorem evalOutputs_subst {env : Env} {m : Map} (h : AllHold p env m) :
+    ∀ outs : List (Expr × IrType),
+      evalOutputs p env (outs.map fun o => (o.1.subst m, o.2)) = evalOutputs p env outs
+  | [] => rfl
+  | (e, .wire .native) :: rest => by
+      simp only [List.map_cons, evalOutputs, subst_eval h e, evalOutputs_subst h rest]
+  | (e, .wire .bool) :: rest | (e, .wire .byte) :: rest | (e, .wire (.point _)) :: rest
+  | (e, .wire .jubjubScalar) :: rest | (e, .wire (.foreignField _ _)) :: rest
+  | (e, .bytes _) :: rest => by
+      simp only [List.map_cons, evalOutputs, subst_evalVal h e, evalOutputs_subst h rest]
+
+theorem evalVal_of_eval {e : Expr} {env : Env} {x : Fr} (h : e.eval p env = some x) :
+    e.evalVal p env = some (.native x) := by
+  simp only [Expr.eval] at h
+  cases hv : e.evalVal p env with
+  | none => rw [hv] at h; cases h
+  | some v => rw [hv] at h; cases v <;> simp_all
 
 /-- After `bind v _ e'` with value `x`, what is remembered holds. -/
-theorem AllHold.bind {env : Env} {m : Map} {v : Var} {e' : Expr} {x : Fr} (h : AllHold p env m)
-    (hx : e'.eval p env = some x) (b : Bool) :
-    AllHold p (env.set v x)
+theorem AllHold.bind {env : Env} {m : Map} {v : Var} {e' : Expr} {x : Value} (h : AllHold p env m)
+    (hx : e'.evalVal p env = some x) (b : Bool) :
+    AllHold p (env.setVal v x)
       (if b && !(e'.vars.contains v) then (v, e') :: Forward.kill m [v] else Forward.kill m [v]) := by
-  have hu : ∀ w, w ∉ [v] → env.set v x w = env w := by
+  have hu : ∀ w, w ∉ [v] → env.setVal v x w = env w := by
     intro w hw
     simp only [List.mem_singleton] at hw
-    simp [Env.set, hw]
+    exact Env.setVal_ne _ hw x
   have hk := h.kill hu
   split
   · next hc =>
@@ -115,12 +146,11 @@ theorem AllHold.bind {env : Env} {m : Map} {v : Var} {e' : Expr} {x : Fr} (h : A
     rcases List.mem_cons.mp hmem with heq | hmem
     · simp only [Prod.mk.injEq] at heq
       obtain ⟨rfl, rfl⟩ := heq
-      have hag : Emit.Agree f.vars (env.set w x) env := by
+      have hag : ∀ u ∈ f.vars, (env.setVal w x) u = env u := by
         intro u hu'
         have : u ≠ w := fun h' => hnv (h' ▸ hu')
-        simp [Env.set, this]
-      rw [Emit.eval_congr p f hag, hx]
-      simp [Env.set]
+        exact Env.setVal_ne _ this x
+      rw [Expr.evalVal_congr_vars p f hag, hx, Env.setVal_self]
     · exact hk w f hmem
   · exact hk
 
@@ -193,47 +223,10 @@ variable (p : Prims) (elig : Var → Expr → Bool)
 theorem stmt_exec {m : Map} {s : RunState} (h : AllHold p s.env m) (st : Stmt) :
     (stmt elig m st).1.exec p s = st.exec p s ∧
       ∀ s', st.exec p s = some s' → AllHold p s'.env (stmt elig m st).2 := by
-  cases st with
-  | bind v hint e =>
-      refine ⟨by simp only [stmt, Stmt.exec, subst_eval h], ?_⟩
-      intro s' hs
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-        Option.some.injEq] at hs
-      obtain ⟨x, hx, rfl⟩ := hs
-      exact h.bind (by rw [subst_eval h]; exact hx) _
-  | assert c msg =>
-      refine ⟨by simp only [stmt, Stmt.exec, subst_eval h], ?_⟩
-      intro s' hs
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
-      obtain ⟨x, _, b, _, hs⟩ := hs
-      cases b
-      · simp at hs
-      · simp only [ite_true, Option.pure_def, Option.some.injEq] at hs
-        subst hs; exact h
-  | constrain e r =>
-      refine ⟨by simp only [stmt, Stmt.exec, subst_eval h], ?_⟩
-      intro s' hs
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
-      obtain ⟨x, _, hs⟩ := hs
-      split at hs
-      · simp only [Option.pure_def, Option.some.injEq] at hs; subst hs; exact h
-      · cases hs
-  | witness g name args outs shape =>
-      refine ⟨by simp only [stmt, Stmt.exec, subst_eval h], ?_⟩
-      intro s' hs
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
-      obtain ⟨gx, _, hs⟩ := hs
-      split at hs
-      · simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-        exact h.kill (fun _ _ => rfl)
-      · simp only [Option.bind_eq_some_iff] at hs
-        obtain ⟨act, _, ⟨r, pv⟩, hrd, hs⟩ := hs
-        simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-        exact h.kill (readAll_unchanged hrd)
-  | ledger g reads ops =>
-      have hk : AllHold p s.env (kill m reads) := h.kill (fun _ _ => rfl)
-      constructor
-      · rw [stmt_ledger]
+  refine ⟨?_, fun s' hs => ?_⟩
+  · cases st with
+    | ledger g reads ops =>
+        rw [stmt_ledger]
         simp only [Stmt.exec, Option.bind_eq_bind, subst_eval h, newOps_isEmpty]
         apply bind_congr'; intro gx _
         split
@@ -243,19 +236,16 @@ theorem stmt_exec {m : Map} {s : RunState} (h : AllHold p s.env m) (st : Stmt) :
         have hu := readAll_unchanged hrd
         rw [reads_vars] at hu
         (try dsimp only); rw [newOps_groups (h.kill hu)]
-      · intro s' hs
-        rw [stmt_ledger]
-        simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
-        obtain ⟨gx, _, hs⟩ := hs
-        split at hs
-        · simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-          exact hk
-        · simp only [Option.bind_eq_some_iff] at hs
-          obtain ⟨act, _, ⟨r, pv⟩, hrd, gs, _, hs⟩ := hs
-          simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-          have hu := readAll_unchanged hrd
-          rw [reads_vars] at hu
-          exact h.kill hu
+    | _ => simp only [stmt, Stmt.exec, subst_eval h, subst_evalVal h]
+  · have hf := Bounds2.exec_frame p st hs
+    cases st with
+    | bind v hint e =>
+        simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+          Option.some.injEq] at hs
+        obtain ⟨x, hx, rfl⟩ := hs
+        exact h.bind (by rw [subst_evalVal h]; exact evalVal_of_eval hx) _
+    | ledger g reads ops => rw [stmt_ledger]; exact h.kill hf
+    | _ => first | exact h.kill hf | exact h.same hf
 
 theorem go_exec : ∀ (m : Map) (l : List Stmt) (s : RunState), AllHold p s.env m →
     execAll p (go elig m l).1 s = execAll p l s ∧
@@ -285,62 +275,11 @@ variable {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (elig : Var → Exp
 theorem stmt_step {m : Map} {s : Exec.State ω σ} (h : AllHold p s.env m) (st : Stmt) :
     Exec.step p O s (stmt elig m st).1 = Exec.step p O s st ∧
       ∀ s', Exec.step p O s st = some s' → AllHold p s'.env (stmt elig m st).2 := by
-  cases st with
-  | bind v hint e =>
-      refine ⟨by simp only [stmt, Exec.step, subst_eval h], ?_⟩
-      intro s' hs
-      simp only [Exec.step, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-        Option.some.injEq] at hs
-      obtain ⟨x, hx, rfl⟩ := hs
-      exact h.bind (by rw [subst_eval h]; exact hx) _
-  | assert c msg =>
-      refine ⟨by simp only [stmt, Exec.step, subst_eval h], ?_⟩
-      intro s' hs
-      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
-      obtain ⟨x, _, b, _, hs⟩ := hs
-      cases b
-      · simp at hs
-      · simp only [ite_true, Option.pure_def, Option.some.injEq] at hs
-        subst hs; exact h
-  | constrain e r =>
-      refine ⟨by simp only [stmt, Exec.step, subst_eval h], ?_⟩
-      intro s' hs
-      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
-      obtain ⟨x, _, hs⟩ := hs
-      split at hs
-      · simp only [Option.pure_def, Option.some.injEq] at hs; subst hs; exact h
-      · cases hs
-  | witness g name args outs shape =>
-      refine ⟨by simp only [stmt, Exec.step, subst_eval h, evalList_map_subst h], ?_⟩
-      intro s' hs
-      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
-      obtain ⟨gx, _, hs⟩ := hs
-      split at hs
-      · have he : s'.env = s.env := by
-          split at hs
-          · simp only [Option.bind_eq_some_iff] at hs
-            obtain ⟨_, _, ⟨vals, pv⟩, _, hs⟩ := hs
-            split at hs
-            · simp only [Option.pure_def, Option.some.injEq] at hs; subst hs; rfl
-            · cases hs
-          · simp only [Option.pure_def, Option.some.injEq] at hs; subst hs; rfl
-        rw [he]
-        exact h.kill (fun _ _ => rfl)
-      · simp only [Option.bind_eq_some_iff] at hs
-        obtain ⟨act, _, hs⟩ := hs
-        split at hs
-        · simp only [Option.bind_eq_some_iff] at hs
-          obtain ⟨_, _, ⟨vals, pv⟩, _, r, hasg, hs⟩ := hs
-          simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-          exact h.kill (Bounds.assign_post hasg).1
-        · simp only [Option.bind_eq_some_iff] at hs
-          obtain ⟨r, hasg, hs⟩ := hs
-          simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-          exact h.kill (Bounds.assign_post hasg).1
-  | ledger g reads ops =>
-      have hk : AllHold p s.env (kill m reads) := h.kill (fun _ _ => rfl)
-      constructor
-      · rw [stmt_ledger]
+  refine ⟨?_, fun s' hs => ?_⟩
+  · cases st with
+    | ledger g reads ops =>
+        have hk : AllHold p s.env (kill m reads) := h.kill (fun _ _ => rfl)
+        rw [stmt_ledger]
         simp only [Exec.step, Option.bind_eq_bind, subst_eval h, newOps_isEmpty, newOps_request hk]
         apply bind_congr'; intro gx _
         split
@@ -357,28 +296,17 @@ theorem stmt_step {m : Map} {s : Exec.State ω σ} (h : AllHold p s.env m) (st :
           have hu := (Bounds.assign_post hasg).1
           rw [reads_vars] at hu
           (try dsimp only); rw [newOps_groups (h.kill hu)]
-      · intro s' hs
-        rw [stmt_ledger]
-        simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
-        obtain ⟨gx, _, hs⟩ := hs
-        split at hs
-        · simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-          exact hk
-        · simp only [Option.bind_eq_some_iff] at hs
-          obtain ⟨act, _, hs⟩ := hs
-          split at hs
-          · simp only [Option.bind_eq_some_iff] at hs
-            obtain ⟨_, _, ⟨vals, lg⟩, _, r, hasg, gs, _, hs⟩ := hs
-            simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-            have hu := (Bounds.assign_post hasg).1
-            rw [reads_vars] at hu
-            exact h.kill hu
-          · simp only [Option.bind_eq_some_iff] at hs
-            obtain ⟨r, hasg, gs, _, hs⟩ := hs
-            simp only [Option.pure_def, Option.some.injEq] at hs; subst hs
-            have hu := (Bounds.assign_post hasg).1
-            rw [reads_vars] at hu
-            exact h.kill hu
+    | _ => simp only [stmt, Exec.step, subst_eval h, subst_evalVal h, evalList_map_subst h,
+        Exec.encodeArgList_subst p h.known]
+  · have hf := Bounds2.step_frame p O st hs
+    cases st with
+    | bind v hint e =>
+        simp only [Exec.step, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+          Option.some.injEq] at hs
+        obtain ⟨x, hx, rfl⟩ := hs
+        exact h.bind (by rw [subst_evalVal h]; exact evalVal_of_eval hx) _
+    | ledger g reads ops => rw [stmt_ledger]; exact h.kill hf
+    | _ => first | exact h.kill hf | exact h.same hf
 
 theorem go_steps : ∀ (m : Map) (l : List Stmt) (s : Exec.State ω σ), AllHold p s.env m →
     Exec.steps p O (go elig m l).1 s = Exec.steps p O l s ∧
@@ -409,7 +337,7 @@ theorem stmt_ledgerProblem (elig : Var → Expr → Bool) (m : Map) (st : Stmt) 
       split
       · next h' => exact Option.isNone_iff_eq_none.mp h'
       · exact h
-  | _ => rfl
+  | _ => first | rfl | exact h
 
 theorem go_ledgerProblem (elig : Var → Expr → Bool) : ∀ (m : Map) (l : List Stmt),
     (∀ s ∈ l, s.ledgerProblem = none) → ∀ x ∈ (go elig m l).1, x.ledgerProblem = none
@@ -423,14 +351,14 @@ theorem go_ledgerProblem (elig : Var → Expr → Bool) : ∀ (m : Map) (l : Lis
 
 end Forward
 
-open Damp.Zkir (Prims)
+open Damp.Zkir (Prims IrType Value)
 
 /-- Forward substitution changes no run at all, whatever the eligibility test. -/
 theorem Circuit.forwardWith_run (elig : Var → Expr → Bool) (p : Prims) (c : Circuit)
     (inputs priv pub : List Fr) :
     (c.forwardWith elig).run p inputs priv pub = c.run p inputs priv pub := by
   simp only [Circuit.run, Circuit.forwardWith, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -441,7 +369,7 @@ theorem Circuit.forwardWith_run (elig : Var → Expr → Bool) (p : Prims) (c : 
       | none => rfl
       | some s' =>
           simp only [Option.bind_some]
-          rw [Forward.evalList_map_subst (h2 s' h)]
+          rw [Forward.evalOutputs_subst (h2 s' h)]
 
 /-- The executor runs the rewritten circuit exactly as the original, whatever
     the eligibility test. -/
@@ -449,7 +377,7 @@ theorem Circuit.forwardWith_exec (elig : Var → Expr → Bool) {ω σ : Type} (
     (O : Exec.Oracles ω σ) (c : Circuit) (inputs : List Fr) (private_ : ω) (ledger : σ) :
     Exec.run p O (c.forwardWith elig) inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
   simp only [Exec.run, Circuit.forwardWith, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -460,7 +388,7 @@ theorem Circuit.forwardWith_exec (elig : Var → Expr → Bool) {ω σ : Type} (
       | none => rfl
       | some s' =>
           simp only [Option.bind_some]
-          rw [Forward.evalList_map_subst (h2 s' h)]
+          rw [Forward.evalOutputs_subst (h2 s' h)]
 
 /-- Forward substitution keeps a circuit's ledger statements well formed. -/
 theorem Circuit.forwardWith_checkLedger (elig : Var → Expr → Bool) (c : Circuit)

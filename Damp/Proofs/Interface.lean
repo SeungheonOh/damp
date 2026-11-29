@@ -124,7 +124,7 @@ theorem Expr.eval_sel (c a b : Expr) : (Expr.sel c a b).eval p env = (Expr.selec
   unfold Expr.sel
   split
   · rename_i s
-    simp only [Expr.eval]
+    simp only [IR.Expr.eval_select, IR.Expr.eval_const]
     cases s.eval p env with
     | none => rfl
     | some sv =>
@@ -138,7 +138,7 @@ theorem Expr.eval_sel (c a b : Expr) : (Expr.sel c a b).eval p env = (Expr.selec
 theorem Expr.eval_select {c a b : Expr} {u : Bool} {x y : Fr} (hc : c.eval p env = some (Fr.ofBool u))
     (ha : a.eval p env = some x) (hb : b.eval p env = some y) :
     (Expr.select c a b).eval p env = some (if u then x else y) := by
-  simp [Expr.eval, hc, ha, hb, asBool_ofBool]
+  simp [hc, ha, hb, asBool_ofBool]
 
 /-- `Expr.sel` on a Boolean condition picks its first branch on true. -/
 theorem Expr.eval_sel' {c a b : Expr} {u : Bool} {x y : Fr} (hc : c.eval p env = some (Fr.ofBool u))
@@ -243,7 +243,7 @@ theorem Uint.add_is {m k x y : Nat} {a : Uint m} {b : Uint k} (hcap : m + k ≤ 
     (ha : Uint.Is p env a x) (hb : Uint.Is p env b y) : Uint.Is p env (a + b) (x + y) := by
   refine ⟨Nat.add_le_add ha.1 hb.1, ?_⟩
   rw [Uint.add_expr, Uint.capped_eval hcap]
-  simp [Expr.eval, ha.2, hb.2, Fr.ofNat_add]
+  simp [ha.2, hb.2, Fr.ofNat_add]
 
 /-- Past Compact's limit, `a + b` has no value. -/
 theorem Uint.add_too_large {m k : Nat} (a : Uint m) (b : Uint k) (h : ¬ m + k ≤ Uint.maxBound) :
@@ -255,7 +255,7 @@ theorem Uint.mul_is {m k x y : Nat} {a : Uint m} {b : Uint k} (hcap : m * k ≤ 
     (ha : Uint.Is p env a x) (hb : Uint.Is p env b y) : Uint.Is p env (a * b) (x * y) := by
   refine ⟨Nat.mul_le_mul ha.1 hb.1, ?_⟩
   rw [Uint.mul_expr, Uint.capped_eval hcap]
-  simp [Expr.eval, ha.2, hb.2, Fr.ofNat_mul]
+  simp [ha.2, hb.2, Fr.ofNat_mul]
 
 /-- Past Compact's limit, `a * b` has no value. -/
 theorem Uint.mul_too_large {m k : Nat} (a : Uint m) (b : Uint k) (h : ¬ m * k ≤ Uint.maxBound) :
@@ -311,20 +311,20 @@ theorem Uint.lt_is {m k x y : Nat} {a : Uint m} {b : Uint k} (hm : m < 2 ^ 254) 
   have fy := fitsBits_of_le hb.1 hk (Nat.le_max_right _ _) hw
   have hxM := Nat.lt_of_le_of_lt ha.1 (Nat.lt_trans hm Fr.two_pow_254_lt_modulus)
   have hyM := Nat.lt_of_le_of_lt hb.1 (Nat.lt_trans hk Fr.two_pow_254_lt_modulus)
-  simp [Boolean.Is, Uint.lt, Expr.eval, ha.2, hb.2, fx, fy, Fr.val_ofNat_of_lt hxM, Fr.val_ofNat_of_lt hyM]
+  simp [Boolean.Is, Uint.lt, ha.2, hb.2, fx, fy, Fr.val_ofNat_of_lt hxM, Fr.val_ofNat_of_lt hyM]
 
 /-- With a bound of bit length 255 or more, `lt` has no value: no width is legal. -/
 theorem Uint.lt_too_wide {m k : Nat} (a : Uint m) (b : Uint k) (h : 255 ≤ max (bitLen m) (bitLen k)) :
     (a.lt b).expr.eval p env = none := by
   have hw : ¬ max (bitLen m) (bitLen k) < 255 := by omega
-  simp only [Uint.lt, Expr.eval]
+  simp only [Uint.lt, IR.Expr.eval_lt]
   cases a.expr.eval p env <;> cases b.expr.eval p env <;> simp [Zkir.fitsBits, Zkir.frBits, hw]
 
 /-- `a.eq b` is equality of the numbers, once both bounds are below the modulus. -/
 theorem Uint.eq_is {m k x y : Nat} {a : Uint m} {b : Uint k} (hm : m < Fr.modulus) (hk : k < Fr.modulus)
     (ha : Uint.Is p env a x) (hb : Uint.Is p env b y) : Boolean.Is p env (a.eq b) (decide (x = y)) := by
   have e := Fr.ofNat_inj (Nat.lt_of_le_of_lt ha.1 hm) (Nat.lt_of_le_of_lt hb.1 hk)
-  simp [Boolean.Is, Uint.eq, Expr.eval, ha.2, hb.2, e]
+  simp [Boolean.Is, Uint.eq, ha.2, hb.2, e]
 
 /-! ## `Boolean` -/
 
@@ -363,7 +363,7 @@ theorem Boolean.or_is {a b : Boolean} {u v : Bool} (ha : Boolean.Is p env a u) (
 theorem Boolean.eq_is {a b : Boolean} {u v : Bool} (ha : Boolean.Is p env a u) (hb : Boolean.Is p env b v) :
     Boolean.Is p env (a.eq b) (u == v) := by
   unfold Boolean.Is Boolean.eq at *
-  simp only [Expr.eval, ha, hb]
+  simp only [IR.Expr.eval_eq, ha, hb]
   cases u <;> cases v <;> rfl
 
 /-- `toField` on `Boolean` is 0 or 1. -/
@@ -511,33 +511,33 @@ theorem Field.add_is {a b : Field} {x y : Fr} (ha : Field.Is p env a x) (hb : Fi
     have hy : (0 : Fr) = y := Option.some.inj hb
     subst hy
     rw [Fr.add_zero]; exact ha
-  next => simp [Expr.eval, ha, hb]
+  next => simp [ha, hb]
 
 /-- `*` on `Field` is field multiplication. -/
 theorem Field.mul_is {a b : Field} {x y : Fr} (ha : Field.Is p env a x) (hb : Field.Is p env b y) :
     Field.Is p env (a * b) (x * y) := by
   unfold Field.Is at *
   show (Expr.mul a.expr b.expr).eval p env = _
-  simp [Expr.eval, ha, hb]
+  simp [ha, hb]
 
 /-- Negation on `Field`. -/
 theorem Field.neg_is {a : Field} {x : Fr} (ha : Field.Is p env a x) : Field.Is p env (-a) (-x) := by
   unfold Field.Is at *
   show (Expr.neg a.expr).eval p env = _
-  simp [Expr.eval, ha]
+  simp [ha]
 
 /-- `-` on `Field` is field subtraction. -/
 theorem Field.sub_is {a b : Field} {x y : Fr} (ha : Field.Is p env a x) (hb : Field.Is p env b y) :
     Field.Is p env (a - b) (x - y) := by
   unfold Field.Is at *
   show (Expr.add a.expr (.neg b.expr)).eval p env = _
-  simp [Expr.eval, ha, hb]; rfl
+  simp [ha, hb]; rfl
 
 /-- `eq` on `Field` is equality of field elements. -/
 theorem Field.eq_is {a b : Field} {x y : Fr} (ha : Field.Is p env a x) (hb : Field.Is p env b y) :
     Boolean.Is p env (a.eq b) (decide (x = y)) := by
   unfold Field.Is at *
-  simp [Boolean.Is, Field.eq, Expr.eval, ha, hb]
+  simp [Boolean.Is, Field.eq, ha, hb]
 
 /-! ## Statements
 
@@ -718,17 +718,23 @@ theorem boolRange_holds (x : Fr) : Range.bool.holds x = true ↔ ∃ b, x = Fr.o
     · exact Or.inl rfl
     · exact Or.inr rfl
 
-/-- A variable holding a value that passed the `Uint m` range check is a `Uint m`. -/
-theorem uint_of_holds {m : Nat} (hm : m < 2 ^ 254) {v : Var} (h : (uintRange m).holds (env v) = true) :
-    Uint.Is p env (⟨.var v⟩ : Uint m) (env v).val := by
-  rw [uintRange_holds hm] at h
-  exact ⟨of_decide_eq_true h, by show some (env v) = _; rw [Fr.ofNat_val]⟩
+/-- A variable holding the field element `x` evaluates to it. -/
+theorem eval_var_native {v : Var} {x : Fr} (hv : env v = .native x) :
+    (Expr.var v).eval p env = some x := by
+  rw [IR.Expr.eval_var, hv]; rfl
 
-/-- A variable holding a value that passed the `Boolean` range check is a `Boolean`. -/
-theorem boolean_of_holds {v : Var} (h : Range.bool.holds (env v) = true) :
+/-- A variable holding a field element that passed the `Uint m` range check is a `Uint m`. -/
+theorem uint_of_holds {m : Nat} (hm : m < 2 ^ 254) {v : Var} {x : Fr} (hv : env v = .native x)
+    (h : (uintRange m).holds x = true) :
+    Uint.Is p env (⟨.var v⟩ : Uint m) x.val := by
+  rw [uintRange_holds hm] at h
+  exact ⟨of_decide_eq_true h, by rw [Fr.ofNat_val]; exact eval_var_native hv⟩
+
+/-- A variable holding a field element that passed the `Boolean` range check is a `Boolean`. -/
+theorem boolean_of_holds {v : Var} {x : Fr} (hv : env v = .native x) (h : Range.bool.holds x = true) :
     ∃ b, Boolean.Is p env (⟨.var v⟩ : Boolean) b := by
   obtain ⟨b, hb⟩ := (boolRange_holds _).1 h
-  exact ⟨b, by show some (env v) = _; rw [hb]⟩
+  exact ⟨b, by subst hb; exact eval_var_native hv⟩
 
 /-! ### `require` -/
 
@@ -778,10 +784,10 @@ theorem Uint.sub_correct {m k x y : Nat} {a : Uint m} {b : Uint k} {g : Expr} {g
   have hxM : x < Fr.modulus := Nat.lt_of_le_of_lt ha.1 (Nat.lt_trans hm Fr.two_pow_254_lt_modulus)
   cases gb
   · exact ⟨Nat.zero_le _, guardedExpr_eval hg (v := Fr.ofNat x + -Fr.ofNat y)
-      (by simp [Expr.eval, ha.2, hb.2])⟩
+      (by simp [ha.2, hb.2])⟩
   · have hyx : y ≤ x := by simpa using hok
     refine ⟨Nat.le_trans (Nat.sub_le x y) ha.1, ?_⟩
-    rw [guardedExpr_eval hg (v := Fr.ofNat x + -Fr.ofNat y) (by simp [Expr.eval, ha.2, hb.2])]
+    rw [guardedExpr_eval hg (v := Fr.ofNat x + -Fr.ofNat y) (by simp [ha.2, hb.2])]
     simp [Fr.ofNat_add_neg hyx hxM]
 
 /-- `a.sub b` at the top level: succeeds exactly when `y ≤ x`, and then means `x - y`. -/
@@ -931,11 +937,11 @@ theorem Field.toUint_too_wide {k : Nat} {a : Field} {v : Fr} {g : Expr} {gb : Bo
 /-! ### Witnesses -/
 
 /-- A witness statement reading one value checked against `r`: when it succeeds, the
-    variable holds a value that passed `r` (the value 0 if the guard was false). -/
+    variable holds a field element that passed `r` (the value 0 if the guard was false). -/
 theorem exec_witness_single {g : Expr} {name : String} {args : List Expr} {v : Var} {r : Range}
     {shape : Shape} {st st' : RunState}
     (h : Stmt.exec p st (.witness g name args [(v, some r)] shape) = some st') :
-    r.holds (st'.env v) = true := by
+    ∃ x, st'.env v = .native x ∧ r.holds x = true := by
   simp only [Stmt.exec, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
   cases hg : g.eval p st.env with
   | none => simp [hg] at h
@@ -950,7 +956,7 @@ theorem exec_witness_single {g : Expr} {name : String} {args : List Expr} {v : V
         by_cases hx : r.holds x = true
         · simp [hg, ha, readAll, ho, hx] at h
           subst h
-          simp [Env.set, hx]
+          exact ⟨x, by simp, hx⟩
         · simp [hg, ha, readAll, ho, hx] at h
 
 /-- `Value.ranges (Uint m)` is the single range `uintRange m`. -/
@@ -993,15 +999,17 @@ theorem askWitness_boolean_run (name : String) (args : List Expr) (s : Build) :
 theorem askWitness_uint_correct {m : Nat} (hm : m < 2 ^ 254) {g : Expr} {name : String} {args : List Expr}
     {v : Var} {shape : Shape} {st st' : RunState}
     (h : Stmt.exec p st (.witness g name args [(v, some (uintRange m))] shape) = some st') :
-    Uint.Is p st'.env (⟨.var v⟩ : Uint m) (st'.env v).val :=
-  uint_of_holds hm (exec_witness_single h)
+    ∃ x, st'.env v = .native x ∧ Uint.Is p st'.env (⟨.var v⟩ : Uint m) x.val := by
+  obtain ⟨x, hv, hx⟩ := exec_witness_single h
+  exact ⟨x, hv, uint_of_holds hm hv hx⟩
 
 /-- When the witness statement for a `Boolean` succeeds, its result is a `Boolean`. -/
 theorem askWitness_boolean_correct {g : Expr} {name : String} {args : List Expr}
     {v : Var} {shape : Shape} {st st' : RunState}
     (h : Stmt.exec p st (.witness g name args [(v, some .bool)] shape) = some st') :
-    ∃ b, Boolean.Is p st'.env (⟨.var v⟩ : Boolean) b :=
-  boolean_of_holds (exec_witness_single h)
+    ∃ b, Boolean.Is p st'.env (⟨.var v⟩ : Boolean) b := by
+  obtain ⟨x, hv, hx⟩ := exec_witness_single h
+  exact boolean_of_holds hv hx
 
 /-! ### Circuit inputs (`mkCircuit`) -/
 
@@ -1017,10 +1025,25 @@ theorem mkCircuit_body {φ : Type} [CircuitFn φ] (name : String) (names : List 
   obtain ⟨sig, st⟩ := q
   exact ⟨st.stmts.toList, by simp [inputChecks]⟩
 
-/-- When the input checks succeed they change nothing, and every checked input is in range. -/
+/-- When the range check of a variable succeeds it changes nothing, and the variable holds a
+    field element in range. -/
+theorem exec_constrain_var {st st' : RunState} {v : Var} {r : Range}
+    (h : Stmt.exec p st (.constrain (.var v) r) = some st') :
+    st' = st ∧ ∃ x, st.env v = .native x ∧ r.holds x = true := by
+  cases hv : st.env v with
+  | native x =>
+    rw [exec_constrain r (eval_var_native hv)] at h
+    by_cases hx : r.holds x = true
+    · simp only [hx, ↓reduceIte, Option.some.injEq] at h
+      exact ⟨h.symm, x, rfl, hx⟩
+    · simp [hx] at h
+  | _ => simp [Stmt.exec, hv] at h
+
+/-- When the input checks succeed they change nothing, and every checked input holds a field
+    element in range. -/
 theorem execAll_inputChecks (ins : List Input) {st st' : RunState}
     (h : execAll p (inputChecks ins) st = some st') :
-    st' = st ∧ ∀ i ∈ ins, ∀ r, i.range = some r → r.holds (st.env i.var) = true := by
+    st' = st ∧ ∀ i ∈ ins, ∀ r, i.range = some r → ∃ x, st.env i.var = .native x ∧ r.holds x = true := by
   induction ins with
   | nil =>
     simp only [inputChecks, List.filterMap_nil, execAll, Option.some.injEq] at h
@@ -1037,21 +1060,21 @@ theorem execAll_inputChecks (ins : List Input) {st st' : RunState}
     | some r =>
       have h' : execAll p (Stmt.constrain (.var i.var) r :: inputChecks is) st = some st' := by
         simpa [inputChecks, hr] using h
-      simp only [execAll, exec_constrain r (show (Expr.var i.var).eval p st.env = some (st.env i.var) from rfl)] at h'
-      by_cases hx : r.holds (st.env i.var) = true
-      · simp only [hx, ↓reduceIte] at h'
-        obtain ⟨e, hall⟩ := ih h'
-        refine ⟨e, fun j hj r' hjr => ?_⟩
-        rcases List.mem_cons.1 hj with rfl | hj
-        · rw [hr] at hjr; cases hjr; exact hx
-        · exact hall j hj r' hjr
-      · simp [hx] at h'
+      simp only [execAll, Option.bind_eq_bind, Option.bind_eq_some_iff] at h'
+      obtain ⟨s₁, hs₁, h'⟩ := h'
+      obtain ⟨rfl, x, hv, hx⟩ := exec_constrain_var hs₁
+      obtain ⟨e, hall⟩ := ih h'
+      refine ⟨e, fun j hj r' hjr => ?_⟩
+      rcases List.mem_cons.1 hj with rfl | hj
+      · rw [hr] at hjr; cases hjr; exact ⟨x, hv, hx⟩
+      · exact hall j hj r' hjr
 
-/-- If the body of `mkCircuit` runs, every circuit input passed its range check
-    (evaluated in the environment the body starts from). -/
+/-- If the body of `mkCircuit` runs, every checked circuit input holds a field element that
+    passed its range check (evaluated in the environment the body starts from). -/
 theorem mkCircuit_inputs_hold {φ : Type} [CircuitFn φ] (name : String) (names : List String) (f : φ)
     {st st' : RunState} (h : execAll p (mkCircuit name names f).body.toList st = some st') :
-    ∀ i ∈ (mkCircuit name names f).inputs, ∀ r, i.range = some r → r.holds (st.env i.var) = true := by
+    ∀ i ∈ (mkCircuit name names f).inputs, ∀ r, i.range = some r →
+      ∃ x, st.env i.var = .native x ∧ r.holds x = true := by
   obtain ⟨rest, hb⟩ := mkCircuit_body name names f
   rw [hb, execAll_append] at h
   cases hc : execAll p (inputChecks (mkCircuit name names f).inputs) st with
@@ -1078,15 +1101,15 @@ theorem mkCircuit_boolean_first {φ : Type} [CircuitFn φ] (name : String) (name
 
 /-- In a circuit whose first argument is a `Uint m`, once the body runs, the value the
     function receives (`Value.ofExprs [.var 0]`) is a `Uint m` in the environment the
-    body starts from. -/
+    body starts from: variable 0 holds a field element, and the argument means its number. -/
 theorem mkCircuit_uint_arg {m : Nat} (hm : m ≤ Uint.maxBound) {φ : Type} [CircuitFn φ] (name : String)
     (names : List String) (f : Uint m → φ) {st st' : RunState}
     (h : execAll p (mkCircuit name names f).body.toList st = some st') :
-    Uint.Is p st.env (Value.ofExprs [.var 0] : Uint m) (st.env 0).val := by
+    ∃ x, st.env 0 = .native x ∧ Uint.Is p st.env (Value.ofExprs [.var 0] : Uint m) x.val := by
   obtain ⟨rest, hi⟩ := mkCircuit_uint_first name names f
-  have := mkCircuit_inputs_hold name names f h _ (by rw [hi]; exact List.mem_cons_self ..) _ rfl
-  have hv := uint_of_holds (p := p) (Uint.lt_of_le_maxBound hm) this
-  exact ⟨hv.1, by show (Uint.capped m _).eval p st.env = _; rw [Uint.capped_eval hm]; exact hv.2⟩
+  obtain ⟨x, hx, this⟩ := mkCircuit_inputs_hold name names f h _ (by rw [hi]; exact List.mem_cons_self ..) _ rfl
+  have hv := uint_of_holds (p := p) (Uint.lt_of_le_maxBound hm) hx this
+  exact ⟨x, hx, hv.1, by show (Uint.capped m _).eval p st.env = _; rw [Uint.capped_eval hm]; exact hv.2⟩
 
 /-- A circuit whose first argument is a `Uint m` past Compact's limit records an error, so
     it is not emitted, whether or not the argument is used. -/
@@ -1108,8 +1131,8 @@ theorem mkCircuit_boolean_arg {φ : Type} [CircuitFn φ] (name : String) (names 
     (f : Boolean → φ) {st st' : RunState} (h : execAll p (mkCircuit name names f).body.toList st = some st') :
     ∃ b, Boolean.Is p st.env (⟨.var 0⟩ : Boolean) b := by
   obtain ⟨rest, hi⟩ := mkCircuit_boolean_first name names f
-  have := mkCircuit_inputs_hold name names f h _ (by rw [hi]; exact List.mem_cons_self ..) _ rfl
-  exact boolean_of_holds this
+  obtain ⟨x, hx, this⟩ := mkCircuit_inputs_hold name names f h _ (by rw [hi]; exact List.mem_cons_self ..) _ rfl
+  exact boolean_of_holds hx this
 
 /-! ## Equality of whole values (`valueEq`, `Bytes.eq`) -/
 
@@ -1134,7 +1157,7 @@ theorem evalList_zipWith_eq : ∀ (es fs : List Expr) (xs ys : List Fr),
     obtain ⟨x, xs', he, hes, rfl⟩ := evalList_cons.1 hx
     obtain ⟨y, ys', hf, hfs, rfl⟩ := evalList_cons.1 hy
     have ih := evalList_zipWith_eq es fs xs' ys' hes hfs
-    simp [Expr.evalList, Expr.eval, he, hf, ih]
+    simp [Expr.evalList, he, hf, ih]
 
 /-- Folding Boolean expressions with `select acc e 0` is their conjunction. -/
 theorem eval_foldl_and : ∀ (es : List Expr) (acc : Expr) (b : Bool) (bs : List Bool),

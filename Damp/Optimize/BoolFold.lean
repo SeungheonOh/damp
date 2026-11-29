@@ -284,7 +284,8 @@ def matchGuardedNotZero (D : Defs) (f : Bounds.UB) (e : Expr) : Option Expr :=
 
 /-- Rewrite one statement, collapsing boolean-01 constraints, lowering `or_eq` assertions,
     and normalizing expressions. Witness statements are untouched; ledger statements
-    normalize guard and non-popeq ops if the result stays ledger-well-formed. -/
+    normalize guard and non-popeq ops if the result stays ledger-well-formed. Typed
+    statements are kept as they are. -/
 def stmt (D : Defs) (f : Bounds.UB) (st : Stmt) : Stmt × Defs × Bounds.UB :=
   match st with
   | .constrain e .zero =>
@@ -318,6 +319,8 @@ def stmt (D : Defs) (f : Bounds.UB) (st : Stmt) : Stmt × Defs × Bounds.UB :=
       (st', D.after st, (Bounds.stmt f st).2)
   | .witness g name args outs shape =>
       (.witness (rw D f g) name (args.map (rw D f)) outs shape, D.after st, (Bounds.stmt f st).2)
+  | .bindVal .. | .constrainEq .. | .unpack .. | .witnessTyped .. | .ledgerTyped .. =>
+      (st, D.after st, (Bounds.stmt f st).2)
 
 /-- Rewrite a list of statements, returning final `Defs` and `Bounds.UB`. -/
 def stmts (D : Defs) (f : Bounds.UB) : List Stmt → List Stmt × Defs × Bounds.UB
@@ -331,7 +334,7 @@ end BoolFold
 
 /-- Collapse boolean 0/1 checks and fold known-bit comparisons (`--O3`, `Pass.Sound`). -/
 def Circuit.boolFold (c : Circuit) : Circuit :=
-  let (body', Dend, fend) := BoolFold.stmts [] [] c.body.toList
-  { c with body := body'.toArray, outputs := c.outputs.map (BoolFold.rw Dend fend) }
+  let (body', Dend, fend) := BoolFold.stmts [] (Bounds.init c.inputs []) c.body.toList
+  { c with body := body'.toArray, outputs := c.mapNativeOutputs (BoolFold.rw Dend fend) }
 
 end Damp.IR

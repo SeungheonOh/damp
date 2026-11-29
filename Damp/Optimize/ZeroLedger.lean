@@ -80,11 +80,11 @@ end ZeroLedger
 /-- Replace persistent hashes and total operands inside zero-guarded `.ledger`
     statements with `.const 0` and alignment checks (`--O3`). -/
 def Circuit.zeroLedgerPhash (c : Circuit) : Circuit :=
-  { c with body := (ZeroLedger.zeroLedgerPhashGo [] [] c.body.toList).toArray }
+  { c with body := (ZeroLedger.zeroLedgerPhashGo [] (Bounds.init c.inputs []) c.body.toList).toArray }
 
 /-- Eliminate zero-guarded empty-read `.ledger` statements whose operands are total
     (`--O3 --ledger-opt`). -/
 def Circuit.deadZeroLedger (c : Circuit) : Circuit :=
-  { c with body := (ZeroLedger.deadZeroLedgerGo [] [] c.body.toList).toArray }
+  { c with body := (ZeroLedger.deadZeroLedgerGo [] (Bounds.init c.inputs []) c.body.toList).toArray }
 
 end Damp.IR

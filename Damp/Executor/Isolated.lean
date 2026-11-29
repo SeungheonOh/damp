@@ -53,6 +53,24 @@ def step (p : Prims) (O : IsoOracles ω σ) (s : State ω σ) : Stmt → Option 
         else
           let env ← assign s.env outs (outs.map fun _ => 0)
           pure { s with env }
+  | .witnessTyped guard name args outs _ => do
+      let g ← guard.eval p s.env
+      if outs.isEmpty then
+        if g = 1 then
+          let argVals ← encodeArgList p s.env args
+          let (vals, private_) ← O.witness name argVals s.private_
+          if vals.isEmpty then pure { s with private_ } else none
+        else pure s
+      else
+        let active ← asBool g
+        if active then
+          let argVals ← encodeArgList p s.env args
+          let (vals, private_) ← O.witness name argVals s.private_
+          let env ← assignTyped p s.env outs vals
+          pure { s with env, private_, priv := s.priv ++ vals }
+        else
+          let (env, _) ← readAllTyped p false s.env outs []
+          pure { s with env }
   | stmt => Exec.step p O.lift s stmt
 
 def steps (p : Prims) (O : IsoOracles ω σ) : List Stmt → State ω σ → Option (State ω σ)
@@ -63,9 +81,9 @@ def steps (p : Prims) (O : IsoOracles ω σ) : List Stmt → State ω σ → Opt
 
 def run (p : Prims) (O : IsoOracles ω σ) (c : Circuit) (inputs : List Fr) (private_ : ω) (ledger : σ) :
     Option (Result ω σ) := do
-  let env ← bindInputs (fun _ => 0) c.inputs inputs
+  let env ← bindInputs p (fun _ => .native 0) c.inputs inputs
   let s ← steps p O c.body.toList { env, private_, ledger }
-  let outputs ← Expr.evalList p s.env c.outputs
+  let outputs ← evalOutputs p s.env c.outputs
   pure { outputs, priv := s.priv, pub := s.pub, groups := s.groups,
          private_ := s.private_, ledger := s.ledger }
 
@@ -98,6 +116,35 @@ theorem step_lift (p : Prims) (O : IsoOracles ω σ) (s : State ω σ) (stmt : S
           simp only [Option.bind_some]
           split
           · cases Expr.evalList p s.env args with
+            | none => rfl
+            | some a =>
+              simp only [Option.bind_some]
+              cases O.witness name a s.private_ with
+              | none => rfl
+              | some r => obtain ⟨r, w'⟩ := r; rfl
+          · rfl
+  | witnessTyped guard name args outs shape =>
+    simp only [Exec.step, Iso.step, IsoOracles.lift, liftWitness]
+    cases guard.eval p s.env with
+    | none => rfl
+    | some g =>
+      simp only [Option.bind_eq_bind, Option.bind_some]
+      split
+      · split
+        · cases encodeArgList p s.env args with
+          | none => rfl
+          | some a =>
+            simp only [Option.bind_some]
+            cases O.witness name a s.private_ with
+            | none => rfl
+            | some r => obtain ⟨r, w'⟩ := r; rfl
+        · rfl
+      · cases asBool g with
+        | none => rfl
+        | some b =>
+          simp only [Option.bind_some]
+          split
+          · cases encodeArgList p s.env args with
             | none => rfl
             | some a =>
               simp only [Option.bind_some]

@@ -36,16 +36,16 @@ theorem charge_apply : CircuitFnSpec.apply charge (argVars 0 3) =
 
 theorem charge_runs (q pr bal : Fr) (hq : q.val ≤ 255) (hpr : pr.val ≤ 255) (hbal : bal.val ≤ 65535) :
     Runs p (charge (Value.ofExprs [.var 0, .var 1]) (Value.ofExprs [.var 2])) { next := 3 }
-      { env := fun v => [q, pr, bal].getD v 0, priv := [], pub := [] } (q.val * pr.val ≤ bal.val)
+      { env := fun v => .native ([q, pr, bal].getD v 0), priv := [], pub := [] } (q.val * pr.val ≤ bal.val)
       (fun r env => Value.Is p env r [Fr.ofNat (bal.val - q.val * pr.val)]) := by
   have u255 : (255 : Nat) < 2 ^ 254 := by decide
   have u65535 : (65535 : Nat) < 2 ^ 254 := by decide
-  have hQ := arg_uint_means (p := p) (m := 255) (by decide) (k := 3) (env := fun v => [q, pr, bal].getD v 0)
-    (v := 0) (by decide) (by rw [uintRange_holds u255]; simpa using hq)
-  have hP := arg_uint_means (p := p) (m := 255) (by decide) (k := 3) (env := fun v => [q, pr, bal].getD v 0)
-    (v := 1) (by decide) (by rw [uintRange_holds u255]; simpa using hpr)
-  have hB := arg_uint_means (p := p) (m := 65535) (by decide) (k := 3) (env := fun v => [q, pr, bal].getD v 0)
-    (v := 2) (by decide) (by rw [uintRange_holds u65535]; simpa using hbal)
+  have hQ := arg_uint_means (p := p) (m := 255) (by decide) (k := 3) (env := fun v => .native ([q, pr, bal].getD v 0))
+    (v := 0) (by decide) rfl (by rw [uintRange_holds u255]; simpa using hq)
+  have hP := arg_uint_means (p := p) (m := 255) (by decide) (k := 3) (env := fun v => .native ([q, pr, bal].getD v 0))
+    (v := 1) (by decide) rfl (by rw [uintRange_holds u255]; simpa using hpr)
+  have hB := arg_uint_means (p := p) (m := 65535) (by decide) (k := 3) (env := fun v => .native ([q, pr, bal].getD v 0))
+    (v := 2) (by decide) rfl (by rw [uintRange_holds u65535]; simpa using hbal)
   simp only [List.getD_cons_zero, List.getD_cons_succ] at hQ hP hB
   -- `const cost := o.qty * o.price`
   refine Runs.bind' (Runs.val_uint "cost" ((hQ.and hP).imp fun e h => Uint.mul_means (by decide) h.1 h.2))
@@ -102,17 +102,17 @@ theorem settle_ranges : CircuitFnSpec.ranges (Uint16 → Uint16 → Boolean → 
 
 theorem settle_runs (a b : Fr) (u : Bool) (ha : a.val ≤ 65535) (hb : b.val ≤ 65535) :
     Runs p (settle (Value.ofExprs [.var 0]) (Value.ofExprs [.var 1]) (Value.ofExprs [.var 2])) { next := 3 }
-      { env := fun v => [a, b, Fr.ofBool u].getD v 0, priv := [], pub := [] } (u = true → b.val ≤ a.val)
+      { env := fun v => .native ([a, b, Fr.ofBool u].getD v 0), priv := [], pub := [] } (u = true → b.val ≤ a.val)
       (fun r env => Value.Is p env r [Fr.ofNat (if u then a.val - b.val else a.val)]) := by
   have u65535 : (65535 : Nat) < 2 ^ 254 := by decide
-  have hA := arg_uint_means (p := p) (m := 65535) (by decide) (k := 3) (env := fun v => [a, b, Fr.ofBool u].getD v 0)
-    (v := 0) (by decide) (by rw [uintRange_holds u65535]; simpa using ha)
-  have hB := arg_uint_means (p := p) (m := 65535) (by decide) (k := 3) (env := fun v => [a, b, Fr.ofBool u].getD v 0)
-    (v := 1) (by decide) (by rw [uintRange_holds u65535]; simpa using hb)
-  have hC := arg_boolean_means (p := p) (k := 3) (env := fun v => [a, b, Fr.ofBool u].getD v 0) (v := 2)
+  have hA := arg_uint_means (p := p) (m := 65535) (by decide) (k := 3) (env := fun v => .native ([a, b, Fr.ofBool u].getD v 0))
+    (v := 0) (by decide) rfl (by rw [uintRange_holds u65535]; simpa using ha)
+  have hB := arg_uint_means (p := p) (m := 65535) (by decide) (k := 3) (env := fun v => .native ([a, b, Fr.ofBool u].getD v 0))
+    (v := 1) (by decide) rfl (by rw [uintRange_holds u65535]; simpa using hb)
+  have hC := arg_boolean_means (p := p) (k := 3) (env := fun v => .native ([a, b, Fr.ofBool u].getD v 0)) (v := 2)
     (by decide) (b := u) rfl
   simp only [List.getD_cons_zero, List.getD_cons_succ] at hA hB
-  have hg : GuardIs p { next := 3 } { env := fun v => [a, b, Fr.ofBool u].getD v 0, priv := [], pub := [] } true :=
+  have hg : GuardIs p { next := 3 } { env := fun v => .native ([a, b, Fr.ofBool u].getD v 0), priv := [], pub := [] } true :=
     fun _ _ => guard_one_is
   refine Runs.conseq (Runs.cond (gb := true) hg hC (Grows.sub _ _) (Grows.pure' _)
     (fun s' st' ctx => Runs.sub ctx.2.2.2.2.2 (ctx.transfer hA) (ctx.transfer hB))

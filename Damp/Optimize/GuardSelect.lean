@@ -223,8 +223,8 @@ def simpStmts (D : Defs) (f : Bounds.UB) (GZ : GuardZero) : List Stmt → List S
 
 /-- Guard-implied conditional simplification (`guardSimp`). -/
 def guardSimp (c : Circuit) : Circuit :=
-  let (body', Dend, fend, GZend) := simpStmts [] [] [] c.body.toList
-  { c with body := body'.toArray, outputs := c.outputs.map (rwGuard Dend fend GZend) }
+  let (body', Dend, fend, GZend) := simpStmts [] (Bounds.init c.inputs []) [] c.body.toList
+  { c with body := body'.toArray, outputs := c.mapNativeOutputs (rwGuard Dend fend GZend) }
 
 /-! ## Sub-pass B: `mergeGuardedEq` -/
 
@@ -423,13 +423,19 @@ def mergeGo : Nat → Defs → Bounds.UB → List Stmt → List Stmt
 
 /-- Complementary guarded equality merging (`mergeGuardedEq`). -/
 def mergeGuardedEq (c : Circuit) : Circuit :=
-  { c with body := (mergeGo c.body.size [] [] c.body.toList).toArray }
+  { c with body := (mergeGo c.body.size [] (Bounds.init c.inputs []) c.body.toList).toArray }
 
 /-- Variables read by a statement. -/
 def stmtReadVars : Stmt → List Var
   | .bind _ _ e | .assert e _ | .constrain e _ => e.vars
   | .witness g _ args _ _ => g.vars ++ (args.flatMap Expr.vars)
   | .ledger g _ ops =>
+      g.vars ++ (ops.flatMap fun op =>
+        ((op.mapM (m := StateM (List Var)) fun e => do modify (· ++ e.vars); pure e).run []).2)
+  | .bindVal _ _ e | .unpack _ e _ => e.vars
+  | .constrainEq a b => a.vars ++ b.vars
+  | .witnessTyped g _ args _ _ => g.vars ++ (args.flatMap Expr.vars)
+  | .ledgerTyped g _ ops =>
       g.vars ++ (ops.flatMap fun op =>
         ((op.mapM (m := StateM (List Var)) fun e => do modify (· ++ e.vars); pure e).run []).2)
 
@@ -441,7 +447,7 @@ private def recordUsedVar (acc : List Var × List Var) (v : Var) : List Var × L
 /-- Variables referenced more than once in `c.body` or `c.outputs`. -/
 def multiUsedVars (c : Circuit) : List Var :=
   let s1 := c.body.foldl (fun acc st => (stmtReadVars st).foldl recordUsedVar acc) ([], [])
-  let s2 := c.outputs.foldl (fun acc e => e.vars.foldl recordUsedVar acc) s1
+  let s2 := c.outputs.foldl (fun acc e => e.1.vars.foldl recordUsedVar acc) s1
   s2.2
 
 def isMulMulti (D : Defs) (multi : List Var) (s : Stmt) (d : Expr) : Bool :=
@@ -452,9 +458,9 @@ def isMulMulti (D : Defs) (multi : List Var) (s : Stmt) (d : Expr) : Bool :=
       | _ => false
   | _ => false
 
-/-- Whether `e` contains any hash node (`.hash` or `.phash`). -/
+/-- Whether `e` contains any hash node (`.hash` or `.phash`); an opaque `.zop` counts as one. -/
 def hasHashExpr : Expr → Bool
-  | .hash _ | .phash .. => true
+  | .hash _ | .phash .. | .zop .. => true
   | .neg a | .disclose a | .divmod _ _ a => hasHashExpr a
   | .add a b | .mul a b | .lt _ a b | .eq a b => hasHashExpr a || hasHashExpr b
   | .select c a b => hasHashExpr c || hasHashExpr a || hasHashExpr b
@@ -500,7 +506,7 @@ def simpGuardedGo (skipHash : Bool) (multi : List Var) : Defs → Bounds.UB → 
 /-- Simplify remaining unmerged guarded equalities (`simpGuardedEq`). -/
 def simpGuardedEq (skipHash : Bool) (c : Circuit) : Circuit :=
   let multi := multiUsedVars c
-  { c with body := (simpGuardedGo skipHash multi [] [] c.body.toList).toArray }
+  { c with body := (simpGuardedGo skipHash multi [] (Bounds.init c.inputs []) c.body.toList).toArray }
 
 end GuardSelect
 

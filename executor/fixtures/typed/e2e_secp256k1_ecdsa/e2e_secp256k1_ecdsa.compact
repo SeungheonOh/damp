@@ -1,0 +1,27 @@
+pragma language_version >= 0.28.0;
+import CompactStandardLibrary;
+
+// secp256k1 ECDSA verification + Ethereum address fixtures.
+export ledger pk: Secp256k1Point;
+export ledger ok: Boolean;
+export ledger addr: Bytes<20>;
+
+export circuit verifyArg(msgHash: Bytes<32>, sig: Secp256k1EcdsaSignature, key: Secp256k1Point): Boolean {
+  const r = secp256k1EcdsaVerify(msgHash, sig, key);
+  ok = disclose(r);
+  return r;
+}
+
+export circuit verifyLedger(msgHash: Bytes<32>, sig: Secp256k1EcdsaSignature): [] {
+  assert(secp256k1EcdsaVerify(msgHash, sig, pk), "bad ecdsa signature");
+}
+
+export circuit setKey(key: Secp256k1Point): [] {
+  pk = disclose(key);
+}
+
+export circuit ethAddress(key: Secp256k1Point): Bytes<20> {
+  const a = secp256k1EthereumAddress(key);
+  addr = disclose(a);
+  return a;
+}

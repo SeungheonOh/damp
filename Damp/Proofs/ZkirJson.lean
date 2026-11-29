@@ -251,14 +251,77 @@ theorem getNat?_nat (n : Nat) : Json.getNat? (n : Json) = .ok n := rfl
 
 /-- What `IrType.toJson` prints, as a string. -/
 def _root_.Damp.Zkir.IrType.str : IrType → String
-  | .native => "Scalar<BLS12-381>"
-  | .bytes32 => "Bytes<32>"
-  | .jubjubPoint => "Point<Jubjub>"
-  | .jubjubScalar => "Scalar<Jubjub>"
+  | .wire w => w.zkirName
+  | .bytes n => s!"Bytes<{n}>"
 
 theorem IrType.toJson_eq (t : IrType) : t.toJson = .str t.str := by cases t <;> rfl
 
-theorem parseType_str (t : IrType) : parseType t.str = .ok t := by cases t <;> rfl
+private theorem parseWireType_zkirName (w : WireTy) : parseWireType w.zkirName = some w := by
+  cases w with
+  | native => rfl
+  | bool => rfl
+  | byte => rfl
+  | jubjubScalar => rfl
+  | point c => cases c with
+    | jubjub => rfl
+    | foreign fc => cases fc <;> rfl
+  | foreignField fc k => cases fc <;> cases k <;> rfl
+
+private theorem parseBytesType_bytes (n : Nat) : parseBytesType (IrType.bytes n).str = some n := by
+  have hstr : (IrType.bytes n).str.toList =
+      ['B', 'y', 't', 'e', 's', '<'] ++ (Nat.toDigits 10 n ++ ['>']) := by
+    change ("Bytes<" ++ toString n ++ ">").toList = _
+    have h1 : ("Bytes<" : String).toList = ['B', 'y', 't', 'e', 's', '<'] := by decide
+    have h2 : (">" : String).toList = ['>'] := by decide
+    simp [String.toList_append, h1, h2, Nat.toString_eq_repr, Nat.toList_repr]
+  have htake : (['B', 'y', 't', 'e', 's', '<'] ++ (Nat.toDigits 10 n ++ ['>'])).take 6 =
+      ['B', 'y', 't', 'e', 's', '<'] := by simp
+  have hdrop : (['B', 'y', 't', 'e', 's', '<'] ++ (Nat.toDigits 10 n ++ ['>'])).drop 6 =
+      Nat.toDigits 10 n ++ ['>'] := by simp
+  have hne : (Nat.toDigits 10 n ++ ['>']).isEmpty = false := by simp
+  have hlast : (['B', 'y', 't', 'e', 's', '<'] ++ (Nat.toDigits 10 n ++ ['>'])).getLast? = some '>' := by
+    rw [List.getLast?_append]
+    simp
+  have hdl : (Nat.toDigits 10 n ++ ['>']).dropLast = Nat.toDigits 10 n := by simp
+  have htonat : (String.ofList (Nat.toDigits 10 n)).toNat? = some n := by
+    rw [← Nat.repr_eq_ofList_toDigits]
+    exact Nat.toNat?_repr n
+  have hds : toString n = String.ofList (Nat.toDigits 10 n) := by
+    rw [← Nat.repr_eq_ofList_toDigits]; rfl
+  unfold parseBytesType
+  dsimp only
+  rw [hstr, htake, hdrop, hne, hlast, hdl]
+  simp [htonat, hds]
+
+private theorem parseWireType_eq_some {s : String} {w : WireTy} (h : parseWireType s = some w) :
+    s = w.zkirName := by
+  unfold parseWireType at h
+  split at h <;> cases h <;> rfl
+
+private theorem parseWireType_bytes_none (n : Nat) : parseWireType (IrType.bytes n).str = none := by
+  have h1 : (IrType.bytes n).str.toList.take 6 = ['B', 'y', 't', 'e', 's', '<'] := by
+    change ("Bytes<" ++ toString n ++ ">").toList.take 6 = _
+    have hb : ("Bytes<" : String).toList = ['B', 'y', 't', 'e', 's', '<'] := by decide
+    simp [String.toList_append, hb]
+  cases hw : parseWireType (IrType.bytes n).str with
+  | none => rfl
+  | some w =>
+      have h2 := parseWireType_eq_some hw
+      rw [h2] at h1
+      cases w with
+      | native => exact absurd h1 (by decide)
+      | bool => exact absurd h1 (by decide)
+      | byte => exact absurd h1 (by decide)
+      | jubjubScalar => exact absurd h1 (by decide)
+      | point c => cases c with
+        | jubjub => exact absurd h1 (by decide)
+        | foreign fc => cases fc <;> exact absurd h1 (by decide)
+      | foreignField fc k => cases fc <;> cases k <;> exact absurd h1 (by decide)
+
+theorem parseType_str (t : IrType) : parseType t.str = .ok t := by
+  cases t with
+  | wire w => simp [parseType, IrType.str, parseWireType_zkirName, pure, Except.pure]
+  | bytes n => simp [parseType, parseWireType_bytes_none, parseBytesType_bytes, pure, Except.pure]
 
 theorem parseAtom_toJson (a : AlignAtom) : parseAtom a.toJson = .ok a := by
   cases a <;>
@@ -287,6 +350,21 @@ theorem mapM_parseIdent : ∀ l : List Ident,
       rw [List.map_cons, List.mapM_cons, mapM_parseIdent l]
       simp [asStr, parseIdent_toString, bind, Except.bind, pure, Except.pure]
 
+theorem parseImmStr_imm (v : Int) (h : (Operand.imm v).OK) :
+    parseImmStr (Operand.str (.imm v)) = .ok v := by
+  simp [parseImmStr, parseOperandStr_str (.imm v) h, bind, Except.bind, pure, Except.pure]
+
+theorem immToJson_eq (v : Int) : immToJson v = .str (Operand.str (.imm v)) := rfl
+
+theorem mapM_parseImm : ∀ l : List Int, (∀ v ∈ l, (Operand.imm v).OK) →
+    ((l.map immToJson).mapM fun x => do parseImmStr (← asStr x)) = .ok l
+  | [], _ => rfl
+  | v :: l, h => by
+      have hv := parseImmStr_imm v (h v (by simp))
+      have hl := mapM_parseImm l (fun u hu => h u (by simp [hu]))
+      rw [List.map_cons, List.mapM_cons, hl]
+      simp [immToJson_eq, asStr, hv, bind, Except.bind, pure, Except.pure]
+
 /-! ## Instructions
 
 `Instr.toJson` is written with private helpers; `Instr.json` is the same
@@ -296,6 +374,7 @@ def jobj (op : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("op", Json.str op) :: fields)
 def jops (l : List Operand) : Json := .arr (l.map Operand.toJson).toArray
 def jids (l : List Ident) : Json := .arr (l.map fun i => Json.str i.toString).toArray
+def jenc (l : List Int) : Json := .arr (l.map immToJson).toArray
 def jguard : Option Operand → Json
   | none => .null
   | some g => g.toJson
@@ -323,6 +402,12 @@ def _root_.Damp.Zkir.Instr.json : Instr → Json
   | .persistentHash o al is =>
       jobj "persistent_hash"
         [("output", o), ("alignment", .arr (al.map AlignAtom.toJson).toArray), ("inputs", jops is)]
+  | .keccak256 o al is =>
+      jobj "keccak256"
+        [("output", o), ("alignment", .arr (al.map AlignAtom.toJson).toArray), ("inputs", jops is)]
+  | .sha512 o al is =>
+      jobj "sha512"
+        [("output", o), ("alignment", .arr (al.map AlignAtom.toJson).toArray), ("inputs", jops is)]
   | .testEq o a b => jobj "test_eq" [("output", o), ("a", a.toJson), ("b", b.toJson)]
   | .add o a b => jobj "add" [("output", o), ("a", a.toJson), ("b", b.toJson)]
   | .mul o a b => jobj "mul" [("output", o), ("a", a.toJson), ("b", b.toJson)]
@@ -338,12 +423,35 @@ def _root_.Damp.Zkir.Instr.json : Instr → Json
   | .bytesIntoNatives os b => jobj "bytes_into_natives" [("outputs", jids os), ("bytes", b.toJson)]
   | .bytesFromNatives o is len =>
       jobj "bytes_from_natives" [("output", o), ("inputs", jops is), ("len", len)]
+  | .toBytes o i => jobj "to_bytes" [("output", o), ("input", i.toJson)]
+  | .fromBytes t o b => jobj "from_bytes" [("type", t.toJson), ("output", o), ("bytes", b.toJson)]
+  | .intoBytes32 o i => jobj "into_bytes32" [("output", o), ("input", i.toJson)]
+  | .fromBytes32 t o b => jobj "from_bytes32" [("type", t.toJson), ("output", o), ("bytes", b.toJson)]
+  | .reverseBytes o b => jobj "reverse_bytes" [("output", o), ("bytes", b.toJson)]
+  | .bytes32IntoLowHigh (x, y) b =>
+      jobj "bytes32_into_low_high" [("outputs", jids [x, y]), ("bytes", b.toJson)]
+  | .bytes32FromLowHigh o (x, y) =>
+      jobj "bytes32_from_low_high" [("output", o), ("inputs", jops [x, y])]
+  | .slice o b start len =>
+      jobj "slice" [("output", o), ("bytes", b.toJson), ("start", start), ("len", len)]
+  | .nth o b idx => jobj "nth" [("output", o), ("bytes", b.toJson), ("index", idx)]
+  | .concat o is => jobj "concat" [("output", o), ("inputs", jops is)]
+  | .loadConstant t enc o =>
+      jobj "load_constant" [("type", t.toJson), ("encoding", jenc enc), ("output", o)]
+  | .and o is => jobj "and" [("output", o), ("inputs", jops is)]
+  | .or o is => jobj "or" [("output", o), ("inputs", jops is)]
+  | .xor o is => jobj "xor" [("output", o), ("inputs", jops is)]
+  | .reverse o b => jobj "reverse" [("output", o), ("bytes", b.toJson)]
 
 theorem Instr.toJson_eq_json (i : Instr) : i.toJson = i.json := by
   cases i <;> rfl
 
 /-- Every immediate an instruction reads is one the loader accepts. -/
-def _root_.Damp.Zkir.Instr.OK (i : Instr) : Prop := ∀ o ∈ i.uses, o.OK
+def _root_.Damp.Zkir.Instr.OK (i : Instr) : Prop :=
+  (∀ o ∈ i.uses, o.OK) ∧
+  match i with
+  | .loadConstant _ enc _ => ∀ v ∈ enc, (Operand.imm v).OK
+  | _ => True
 
 theorem guard_jguard (l : List (String × Json)) (hd : (l.map Prod.fst).Nodup) (g : Option Operand)
     (hg : ∀ o ∈ g.toList, o.OK) (hl : l.lookup "guard" = some (jguard g)) :
@@ -362,11 +470,11 @@ theorem ok_map' {ε α β : Type} (a : α) (f : α → β) : (f <$> (Except.ok a
 
 /-- The rewrites that read a printed instruction back. -/
 local macro "instr_simp" : tactic =>
-  `(tactic| simp (disch := simp_all) only [Instr.json, jobj, jops, jids, parseInstr, getStr, getField,
+  `(tactic| simp (disch := simp_all) only [Instr.json, jobj, jops, jids, jenc, parseInstr, getStr, getField,
       getObjVal?_mkObj, List.lookup, operand, operands, ident, idents, getArr, getNat, getNat?_nat, guard,
       jguard, IrType.toJson_eq, parseType_str, Operand.toJson_eq, parseOperandStr_str, mapM_parseOperand,
-      mapM_parseIdent, parseIdent_toString, mapM_parseAtom, List.toList_toArray, ok_bind', pure_ok', ok_map',
-      beq_self_eq_true, String.reduceBEq])
+      mapM_parseIdent, mapM_parseImm, parseIdent_toString, mapM_parseAtom, List.toList_toArray,
+      ok_bind', pure_ok', ok_map', beq_self_eq_true, String.reduceBEq])
 
 set_option maxHeartbeats 4000000 in
 /-- **An instruction reads back as itself.** -/
@@ -376,11 +484,20 @@ theorem parseInstr_toJson (i : Instr) (h : i.OK) : parseInstr i.toJson = .ok i :
   cases i
   all_goals simp only [Instr.uses, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,
       Option.toList] at h
-  case publicInput t o g => cases g <;> (try simp only [List.not_mem_nil, List.mem_cons, or_false, forall_eq] at h) <;>
+  case publicInput t o g =>
+      have hg := h.1
+      cases g <;> (try simp only [List.not_mem_nil, List.mem_cons, or_false, forall_eq] at hg) <;>
+        instr_simp
+  case privateInput t o g =>
+      have hg := h.1
+      cases g <;> (try simp only [List.not_mem_nil, List.mem_cons, or_false, forall_eq] at hg) <;>
+        instr_simp
+  case loadConstant t enc o =>
+      have henc := h.2
       instr_simp
-  case privateInput t o g => cases g <;> (try simp only [List.not_mem_nil, List.mem_cons, or_false, forall_eq] at h) <;>
-      instr_simp
-  all_goals instr_simp
+  all_goals
+      (try exact absurd (by decide : True) (fun _ => False.elim))
+      (have hu := h.1; instr_simp)
 
 /-! ## Circuits -/
 
@@ -438,12 +555,21 @@ theorem IrSource.ofJson_toJson (src : IrSource) (h : src.OK) : IrSource.ofJson s
 -- where `IrSource.checkProducer` uses them.
 
 theorem IrSource.ok_of_okB (s : IrSource) (h : s.okB = true) : s.OK := by
-  intro i hi o ho
-  simp only [IrSource.okB, Array.all_eq_true_iff_forall_mem, List.all_eq_true] at h
-  have := h i (Array.mem_toList_iff.mp hi) o ho
-  cases o with
-  | var _ => trivial
-  | imm v => simpa [Operand.okB, Operand.OK] using this
+  intro i hi
+  simp only [IrSource.okB, Array.all_eq_true_iff_forall_mem, Bool.and_eq_true, List.all_eq_true] at h
+  have hi' := h i (Array.mem_toList_iff.mp hi)
+  refine ⟨?_, ?_⟩
+  · intro o ho
+    have := hi'.1 o ho
+    cases o with
+    | var _ => trivial
+    | imm v => simpa [Operand.okB, Operand.OK] using this
+  · cases i with
+    | loadConstant _ enc _ =>
+        intro v hv
+        have he := List.all_eq_true.mp hi'.2 v hv
+        simpa [Operand.OK] using he
+    | _ => trivial
 
 theorem IrSource.ofJson_toJson_of_okB (src : IrSource) (h : src.okB = true) :
     IrSource.ofJson src.toJson = .ok src :=
@@ -480,7 +606,7 @@ such a circuit written directly in the IR is reported where it is declared
 
 /-- `assert (x == p)`, with `p` the field modulus. -/
 def bigConst : IR.Circuit :=
-  { name := "big", args := [], inputs := [⟨"x", 0, none⟩],
+  { name := "big", args := [], inputs := [{ name := "x", var := 0, range := none }],
     body := #[.assert (.eq (.var 0) (.const (Fr.modulus : Int))) "m"],
     result := .tuple [], outputs := [] }
 

@@ -37,11 +37,13 @@ private theorem eval_select_step (p : Prims) (env : Env) (c a b : Expr) :
       (c.eval p env).bind fun cv =>
         (a.eval p env).bind fun av =>
           (b.eval p env).bind fun bv =>
-            (asBool cv).bind fun cb => pure (if cb then av else bv) := rfl
+            (asBool cv).bind fun cb => pure (if cb then av else bv) := by
+  rw [Expr.eval_select]; rfl
 
 private theorem eval_mul_step (p : Prims) (env : Env) (a b : Expr) :
     (Expr.mul a b).eval p env =
-      (a.eval p env).bind fun x => (b.eval p env).bind fun y => pure (x * y) := rfl
+      (a.eval p env).bind fun x => (b.eval p env).bind fun y => pure (x * y) := by
+  rw [Expr.eval_mul]; rfl
 
 private theorem split_idx : ∀ (i : Nat) (stmts : List Stmt) (si : Stmt),
     i < stmts.length → stmts[i]? = some si →
@@ -247,17 +249,17 @@ private theorem rwHashesExpr_const (old new : Expr) (k : Int) :
 private theorem rwHashesExpr_eval (p : Prims) (env : Env) {old new : Expr}
     (h : new.eval p env = old.eval p env) :
     ∀ e : Expr, (rwHashesExpr old new e).eval p env = e.eval p env
-  | .var _ | .const _ | .invalid _ | .lt .. | .select .. | .phash .. | .divmod .. => rfl
+  | .var _ | .const _ | .invalid _ | .lt .. | .select .. | .phash .. | .divmod .. | .zop .. => rfl
   | .hash xs => by
       unfold rwHashesExpr
       split
       · next heq => rw [eq_of_beq heq]; exact h
       · rfl
-  | .add a b => by simp only [rwHashesExpr, Expr.eval, rwHashesExpr_eval p env h a, rwHashesExpr_eval p env h b]
-  | .mul a b => by simp only [rwHashesExpr, Expr.eval, rwHashesExpr_eval p env h a, rwHashesExpr_eval p env h b]
-  | .eq a b => by simp only [rwHashesExpr, Expr.eval, rwHashesExpr_eval p env h a, rwHashesExpr_eval p env h b]
-  | .neg a => by simp only [rwHashesExpr, Expr.eval, rwHashesExpr_eval p env h a]
-  | .disclose a => by simp only [rwHashesExpr, Expr.eval, rwHashesExpr_eval p env h a]
+  | .add a b => by simp only [rwHashesExpr, Expr.eval_add, rwHashesExpr_eval p env h a, rwHashesExpr_eval p env h b]
+  | .mul a b => by simp only [rwHashesExpr, Expr.eval_mul, rwHashesExpr_eval p env h a, rwHashesExpr_eval p env h b]
+  | .eq a b => by simp only [rwHashesExpr, Expr.eval_eq, rwHashesExpr_eval p env h a, rwHashesExpr_eval p env h b]
+  | .neg a => by simp only [rwHashesExpr, Expr.eval_neg, rwHashesExpr_eval p env h a]
+  | .disclose a => by simp only [rwHashesExpr, Expr.eval_disclose, rwHashesExpr_eval p env h a]
 
 private theorem option_bind_isSome_pair {α β γ : Type} (x : Option α) (y : Option β) (k : α → β → γ) :
     (Option.bind x fun a => Option.bind y fun b => pure (k a b)).isSome = (x.isSome && y.isSome) := by
@@ -266,30 +268,30 @@ private theorem option_bind_isSome_pair {α β γ : Type} (x : Option α) (y : O
 private theorem rwHashesExpr_isSome (p : Prims) (env : Env) {old new : Expr}
     (h : (new.eval p env).isSome = (old.eval p env).isSome) :
     ∀ e : Expr, ((rwHashesExpr old new e).eval p env).isSome = (e.eval p env).isSome
-  | .var _ | .const _ | .invalid _ | .lt .. | .select .. | .phash .. | .divmod .. => rfl
+  | .var _ | .const _ | .invalid _ | .lt .. | .select .. | .phash .. | .divmod .. | .zop .. => rfl
   | .hash xs => by
       unfold rwHashesExpr
       split
       · next heq => rw [eq_of_beq heq]; exact h
       · rfl
   | .add a b => by
-      simp only [rwHashesExpr, Expr.eval, Option.bind_eq_bind]
+      simp only [rwHashesExpr, Expr.eval_add, Option.bind_eq_bind]
       rw [option_bind_isSome_pair, option_bind_isSome_pair,
         rwHashesExpr_isSome p env h a, rwHashesExpr_isSome p env h b]
   | .mul a b => by
-      simp only [rwHashesExpr, Expr.eval, Option.bind_eq_bind]
+      simp only [rwHashesExpr, Expr.eval_mul, Option.bind_eq_bind]
       rw [option_bind_isSome_pair, option_bind_isSome_pair,
         rwHashesExpr_isSome p env h a, rwHashesExpr_isSome p env h b]
   | .eq a b => by
-      simp only [rwHashesExpr, Expr.eval, Option.bind_eq_bind]
+      simp only [rwHashesExpr, Expr.eval_eq, Option.bind_eq_bind]
       rw [option_bind_isSome_pair, option_bind_isSome_pair,
         rwHashesExpr_isSome p env h a, rwHashesExpr_isSome p env h b]
   | .neg a => by
-      simp only [rwHashesExpr, Expr.eval]
+      simp only [rwHashesExpr, Expr.eval_neg]
       cases h1 : (rwHashesExpr old new a).eval p env <;> cases h2 : a.eval p env <;>
         have ih := rwHashesExpr_isSome p env h a <;> simp_all
   | .disclose a => by
-      simp only [rwHashesExpr, Expr.eval]
+      simp only [rwHashesExpr, Expr.eval_disclose]
       exact rwHashesExpr_isSome p env h a
 
 private theorem select_isSome_arm_true (p : Prims) (env : Env) {g a1 a2 b : Expr}
@@ -357,7 +359,9 @@ private theorem classifyGuarded_toStmt {s : Stmt} {ki : GuardedKind}
       cases e with
       | select g a b => simp [classifyGuarded] at h; subst h; rfl
       | _ => simp [classifyGuarded] at h
-  | witness _ _ _ _ _ => simp [classifyGuarded] at h
+  | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _
+  | ledgerTyped _ _ _ =>
+      simp [classifyGuarded] at h
 
 private def expectedPos (pos : Bool) : GuardedKind → Bool
   | .bindSel .. => pos
@@ -597,16 +601,16 @@ private theorem compGuards_eval (p : Prims) {Dj : Defs} {env : Env} (hDj : Defs.
     · have he := isNot_eval p hDj h21
       rcases hvb with rfl | rfl
       · refine ⟨1, ?_, Or.inr rfl, by cases pos1 <;> simp [fr_one_ne_zero, fr_one_ne_zero.symm]⟩
-        rw [he]; simp [Expr.eval, hg1, asBool_zero, Fr.ofInt_one]
+        rw [he]; simp [hg1, asBool_zero, Fr.ofInt_one]
       · refine ⟨0, ?_, Or.inl rfl, by cases pos1 <;> simp [fr_one_ne_zero, fr_one_ne_zero.symm]⟩
-        rw [he]; simp [Expr.eval, hg1, asBool_one, Fr.ofInt_zero]
+        rw [he]; simp [hg1, asBool_one, Fr.ofInt_zero]
     · have he := isNot_eval p hDj h12
       rw [hg1] at he
       cases hg2 : g2.eval p env with
-      | none => simp [Expr.eval, hg2] at he
+      | none => simp [hg2] at he
       | some gv2 =>
-          simp only [Expr.eval, hg2, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind,
-            Option.bind_some] at he
+          simp only [Expr.eval_select, Expr.eval_const, hg2, Fr.ofInt_zero, Fr.ofInt_one,
+            Option.bind_eq_bind, Option.bind_some] at he
           cases hb2 : asBool gv2 with
           | none => simp [hb2] at he
           | some cb2 =>
@@ -678,6 +682,7 @@ private theorem same_refl : ∀ e : Expr, e.same e = true
   | .divmod _ _ a => by simp [Expr.same, same_refl a]
   | .invalid _ => by simp [Expr.same]
   | .disclose a => by simp [Expr.same, same_refl a]
+  | .zop _ xs => by simp [Expr.same, sameList_refl xs]
 private theorem sameList_refl : ∀ xs : List Expr, Expr.sameList xs xs = true
   | [] => rfl
   | x :: xs => by simp [Expr.sameList, same_refl x, sameList_refl xs]
@@ -717,7 +722,7 @@ private theorem thashMergeable_eval (p : Prims) {env : Env} {f : Bounds.UB} (hf 
   dsimp only
   rw [hsh]
   rcases hvb with rfl | rfl <;> cases pos1 <;>
-    simp [Expr.eval, hg, havs, hbvs, asBool_zero, asBool_one, Option.bind_eq_bind,
+    simp [hg, havs, hbvs, asBool_zero, asBool_one, Option.bind_eq_bind,
       fr_one_ne_zero, fr_one_ne_zero.symm]
 
 private theorem if_neg_none_eq_some {α : Type} {b : Bool} {f : Unit → Option α} {x : α}
@@ -726,12 +731,12 @@ private theorem if_neg_none_eq_some {α : Type} {b : Bool} {f : Unit → Option 
   · simp only [hb, Bool.not_true, Bool.false_eq_true, ite_false] at h; exact ⟨hb, h⟩
   · simp [hb] at h
 
-private theorem validatePair_spec {pair : ThashPair} {stmts : List Stmt} {si' sj' : Stmt}
-    (hval : validatePair pair stmts = some (si', sj')) :
+private theorem validatePair_spec {f0 : Bounds.UB} {pair : ThashPair} {stmts : List Stmt} {si' sj' : Stmt}
+    (hval : validatePair f0 pair stmts = some (si', sj')) :
     ∃ Di fi si Dj fj sj ki kj,
       pair.i < pair.j ∧ pair.j < stmts.length ∧
-      stateAt [] [] pair.i stmts = some (Di, fi, si) ∧
-      stateAt [] [] pair.j stmts = some (Dj, fj, sj) ∧
+      stateAt [] f0 pair.i stmts = some (Di, fi, si) ∧
+      stateAt [] f0 pair.j stmts = some (Dj, fj, sj) ∧
       classifyGuarded si = some ki ∧
       classifyGuarded sj = some kj ∧
       ki.guardPol.1 = pair.g ∧
@@ -775,22 +780,17 @@ private theorem validatePair_spec {pair : ThashPair} {stmts : List Stmt} {si' sj
       have h := h1.2.symm
       rw [← htsj] at h
       cases kj <;> first | exact h | rfl
-    have ok_prob : ∀ st : Stmt,
-        (match st with | .ledger _ rs ops => (IR.ledgerProblem rs ops).isNone | _ => true) = true →
-        st.ledgerProblem = none := by
-      intro st hst
-      cases st with
-      | ledger g rs ops =>
-          simpa only [Stmt.ledgerProblem, Option.isNone_iff_eq_none] using hst
-      | _ => rfl
+    have ok_prob : ∀ st : Stmt, st.ledgerProblem.isNone = true → st.ledgerProblem = none :=
+      fun _ => Option.isNone_iff_eq_none.mp
     exact ⟨Di, fi, si, Dj, fj, sj, ki, kj, hlt.1, hlt.2, hsi, hsj, hki, hkj,
       h1.1.1, hp1, hp2, h2.1, h2.2, h3, h4, h5, rfl, rfl, ok_prob _ hok.1, ok_prob _ hok.2⟩
   · simp [hlt] at hval
 
-private theorem applyPair_exec (p : Prims) (pair : ThashPair) (stmts : List Stmt) (s : RunState) :
-    execAll p (applyPair pair stmts) s = execAll p stmts s := by
+private theorem applyPair_exec (p : Prims) (f0 : Bounds.UB) (pair : ThashPair) (stmts : List Stmt)
+    (s : RunState) (hf0 : Bounds.Holds s.env f0) :
+    execAll p (applyPair f0 pair stmts) s = execAll p stmts s := by
   unfold applyPair
-  cases hval : validatePair pair stmts with
+  cases hval : validatePair f0 pair stmts with
   | none => rfl
   | some p' =>
       obtain ⟨si', sj'⟩ := p'
@@ -798,8 +798,8 @@ private theorem applyPair_exec (p : Prims) (pair : ThashPair) (stmts : List Stmt
       obtain ⟨Di, fi, si, Dj, fj, sj, ki, kj, hlt1, hlt2, hsi, hsj, hki, hkj,
         hgi_eq, hpos1_eq, hpos2_eq, hbit, htot, hcomp_cond, hnb_cond, hmerg_cond,
         hsi', hsj', _, _⟩ := validatePair_spec hval
-      obtain ⟨_, hi_eq⟩ := stateAt_split [] [] pair.i stmts hsi
-      obtain ⟨_, hj_eq⟩ := stateAt_split [] [] pair.j stmts hsj
+      obtain ⟨_, hi_eq⟩ := stateAt_split [] f0 pair.i stmts hsi
+      obtain ⟨_, hj_eq⟩ := stateAt_split [] f0 pair.j stmts hsj
       obtain ⟨hL, htake_j⟩ := list_take_drop_split pair.i pair.j stmts si sj hlt1 hlt2 hi_eq hj_eq
       have hR := setAt_setAt_split pair.i pair.j stmts si si' sj sj' hlt1 hlt2 hi_eq hj_eq
       rw [hR]
@@ -811,8 +811,8 @@ private theorem applyPair_exec (p : Prims) (pair : ThashPair) (stmts : List Stmt
       | some si_st =>
           simp only [Option.bind_some]
           have hpre_i : execAll p (stmts.take pair.i) s = some si_st := hpre
-          obtain ⟨_, hfi⟩ := stateAt_execAll p [] [] pair.i stmts hsi
-            (Defs.valid_nil p _) (Bounds.holds_nil _) hpre_i
+          obtain ⟨_, hfi⟩ := stateAt_execAll p [] f0 pair.i stmts hsi
+            (Defs.valid_nil p _) hf0 hpre_i
           obtain ⟨vg, hvg⟩ := Bounds.totalB_eval p hfi pair.g htot
           have hvb := Bounds.isBit_spec p hfi hbit hvg
           have hnb := noBindsInRange_mem hlt1 hlt2 hi_eq hj_eq hnb_cond
@@ -862,8 +862,8 @@ private theorem applyPair_exec (p : Prims) (pair : ThashPair) (stmts : List Stmt
                   have hpre_j : execAll p (stmts.take pair.j) s = some sj_st := by
                     rw [htake_j, execAll_append, execAll_append, hpre]
                     simp [execAll, hsi_r, hmid]
-                  obtain ⟨hDj, _⟩ := stateAt_execAll p [] [] pair.j stmts hsj
-                    (Defs.valid_nil p _) (Bounds.holds_nil _) hpre_j
+                  obtain ⟨hDj, _⟩ := stateAt_execAll p [] f0 pair.j stmts hsj
+                    (Defs.valid_nil p _) hf0 hpre_j
                   have hag_mid : ∀ v ∈ pair.g.vars ++ Expr.varsList pair.as ++ Expr.varsList pair.bs,
                       sj_st.env v = si_st.env v := by
                     have h12 : execAll p ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) si_st =
@@ -895,10 +895,11 @@ private theorem applyPair_exec (p : Prims) (pair : ThashPair) (stmts : List Stmt
                   rw [hsj_eq]
 
 private theorem applyPair_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
-    (pair : ThashPair) (stmts : List Stmt) (s : Exec.State ω σ) :
-    Exec.steps p O (applyPair pair stmts) s = Exec.steps p O stmts s := by
+    (f0 : Bounds.UB) (pair : ThashPair) (stmts : List Stmt) (s : Exec.State ω σ)
+    (hf0 : Bounds.Holds s.env f0) :
+    Exec.steps p O (applyPair f0 pair stmts) s = Exec.steps p O stmts s := by
   unfold applyPair
-  cases hval : validatePair pair stmts with
+  cases hval : validatePair f0 pair stmts with
   | none => rfl
   | some p' =>
       obtain ⟨si', sj'⟩ := p'
@@ -906,8 +907,8 @@ private theorem applyPair_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω 
       obtain ⟨Di, fi, si, Dj, fj, sj, ki, kj, hlt1, hlt2, hsi, hsj, hki, hkj,
         hgi_eq, hpos1_eq, hpos2_eq, hbit, htot, hcomp_cond, hnb_cond, hmerg_cond,
         hsi', hsj', _, _⟩ := validatePair_spec hval
-      obtain ⟨_, hi_eq⟩ := stateAt_split [] [] pair.i stmts hsi
-      obtain ⟨_, hj_eq⟩ := stateAt_split [] [] pair.j stmts hsj
+      obtain ⟨_, hi_eq⟩ := stateAt_split [] f0 pair.i stmts hsi
+      obtain ⟨_, hj_eq⟩ := stateAt_split [] f0 pair.j stmts hsj
       obtain ⟨hL, htake_j⟩ := list_take_drop_split pair.i pair.j stmts si sj hlt1 hlt2 hi_eq hj_eq
       have hR := setAt_setAt_split pair.i pair.j stmts si si' sj sj' hlt1 hlt2 hi_eq hj_eq
       rw [hR]
@@ -918,8 +919,8 @@ private theorem applyPair_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω 
       | none => rfl
       | some si_st =>
           simp only [Option.bind_some]
-          obtain ⟨_, hfi⟩ := stateAt_steps p O [] [] pair.i stmts hsi
-            (Defs.valid_nil p _) (Bounds.holds_nil _) hpre
+          obtain ⟨_, hfi⟩ := stateAt_steps p O [] f0 pair.i stmts hsi
+            (Defs.valid_nil p _) hf0 hpre
           obtain ⟨vg, hvg⟩ := Bounds.totalB_eval p hfi pair.g htot
           have hvb := Bounds.isBit_spec p hfi hbit hvg
           have hnb := noBindsInRange_mem hlt1 hlt2 hi_eq hj_eq hnb_cond
@@ -968,8 +969,8 @@ private theorem applyPair_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω 
                   have hpre_j : Exec.steps p O (stmts.take pair.j) s = some sj_st := by
                     rw [htake_j, steps_append, steps_append, hpre]
                     simp [Exec.steps, hsi_r, hmid]
-                  obtain ⟨hDj, _⟩ := stateAt_steps p O [] [] pair.j stmts hsj
-                    (Defs.valid_nil p _) (Bounds.holds_nil _) hpre_j
+                  obtain ⟨hDj, _⟩ := stateAt_steps p O [] f0 pair.j stmts hsj
+                    (Defs.valid_nil p _) hf0 hpre_j
                   have hag_mid : ∀ v ∈ pair.g.vars ++ Expr.varsList pair.as ++ Expr.varsList pair.bs,
                       sj_st.env v = si_st.env v := by
                     have h12 : Exec.steps p O ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) si_st =
@@ -1000,19 +1001,19 @@ private theorem applyPair_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω 
                       rw [hnew_ok, hbs_ok]
                   rw [hsj_eq]
 
-private theorem applyPair_ledgerProblem (pair : ThashPair) (stmts : List Stmt)
+private theorem applyPair_ledgerProblem (f0 : Bounds.UB) (pair : ThashPair) (stmts : List Stmt)
     (h : ∀ s ∈ stmts, s.ledgerProblem = none) :
-    ∀ s ∈ applyPair pair stmts, s.ledgerProblem = none := by
+    ∀ s ∈ applyPair f0 pair stmts, s.ledgerProblem = none := by
   unfold applyPair
-  cases hval : validatePair pair stmts with
+  cases hval : validatePair f0 pair stmts with
   | none => exact h
   | some p' =>
       obtain ⟨si', sj'⟩ := p'
       dsimp only
       obtain ⟨_, _, si, _, _, sj, _, _, hlt1, hlt2, hsi, hsj, _, _,
         _, _, _, _, _, _, _, _, hsi', hsj', hok1, hok2⟩ := validatePair_spec hval
-      obtain ⟨_, hi_eq⟩ := stateAt_split [] [] pair.i stmts hsi
-      obtain ⟨_, hj_eq⟩ := stateAt_split [] [] pair.j stmts hsj
+      obtain ⟨_, hi_eq⟩ := stateAt_split [] f0 pair.i stmts hsi
+      obtain ⟨_, hj_eq⟩ := stateAt_split [] f0 pair.j stmts hsj
       obtain ⟨hL, _⟩ := list_take_drop_split pair.i pair.j stmts si sj hlt1 hlt2 hi_eq hj_eq
       have hR := setAt_setAt_split pair.i pair.j stmts si si' sj sj' hlt1 hlt2 hi_eq hj_eq
       rw [hR]
@@ -1026,36 +1027,47 @@ private theorem applyPair_ledgerProblem (pair : ThashPair) (stmts : List Stmt)
       · exact hok2
       · exact h s (by rw [hL]; simp [hq])
 
-private theorem foldl_applyPair_exec (p : Prims) : ∀ (ps : List ThashPair) (stmts : List Stmt) (s : RunState),
-    execAll p (ps.foldl (fun acc pr => applyPair pr acc) stmts) s = execAll p stmts s
-  | [], _, _ => rfl
-  | pr :: ps, stmts, s => by
+private theorem foldl_applyPair_exec (p : Prims) (f0 : Bounds.UB) :
+    ∀ (ps : List ThashPair) (stmts : List Stmt) (s : RunState), Bounds.Holds s.env f0 →
+    execAll p (ps.foldl (fun acc pr => applyPair f0 pr acc) stmts) s = execAll p stmts s
+  | [], _, _, _ => rfl
+  | pr :: ps, stmts, s, hf0 => by
       simp only [List.foldl_cons]
-      rw [foldl_applyPair_exec p ps, applyPair_exec p pr]
+      rw [foldl_applyPair_exec p f0 ps _ s hf0, applyPair_exec p f0 pr _ s hf0]
 
-private theorem foldl_applyPair_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
-    ∀ (ps : List ThashPair) (stmts : List Stmt) (s : Exec.State ω σ),
-      Exec.steps p O (ps.foldl (fun acc pr => applyPair pr acc) stmts) s = Exec.steps p O stmts s
-  | [], _, _ => rfl
-  | pr :: ps, stmts, s => by
+private theorem foldl_applyPair_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (f0 : Bounds.UB) :
+    ∀ (ps : List ThashPair) (stmts : List Stmt) (s : Exec.State ω σ), Bounds.Holds s.env f0 →
+      Exec.steps p O (ps.foldl (fun acc pr => applyPair f0 pr acc) stmts) s = Exec.steps p O stmts s
+  | [], _, _, _ => rfl
+  | pr :: ps, stmts, s, hf0 => by
       simp only [List.foldl_cons]
-      rw [foldl_applyPair_steps p O ps, applyPair_steps p O pr]
+      rw [foldl_applyPair_steps p O f0 ps _ s hf0, applyPair_steps p O f0 pr _ s hf0]
 
-private theorem foldl_applyPair_ledgerProblem : ∀ (ps : List ThashPair) (stmts : List Stmt),
+private theorem foldl_applyPair_ledgerProblem (f0 : Bounds.UB) : ∀ (ps : List ThashPair) (stmts : List Stmt),
     (∀ s ∈ stmts, s.ledgerProblem = none) →
-    ∀ s ∈ ps.foldl (fun acc pr => applyPair pr acc) stmts, s.ledgerProblem = none
+    ∀ s ∈ ps.foldl (fun acc pr => applyPair f0 pr acc) stmts, s.ledgerProblem = none
   | [], _, h => h
   | pr :: ps, stmts, h => by
       simp only [List.foldl_cons]
-      exact foldl_applyPair_ledgerProblem ps _ (applyPair_ledgerProblem pr stmts h)
+      exact foldl_applyPair_ledgerProblem f0 ps _ (applyPair_ledgerProblem f0 pr stmts h)
 
 theorem shareBranchThash_sound : Pass.Sound shareBranchThash :=
   ⟨fun p c i pr pu => by
-    unfold Circuit.run shareBranchThash
-    simp only [foldl_applyPair_exec],
+    simp only [Circuit.run, shareBranchThash, List.toList_toArray, Option.bind_eq_bind]
+    cases hb : bindInputs p (fun _ => .native 0) c.inputs i with
+    | none => rfl
+    | some env0 =>
+        simp only [Option.bind_some]
+        rw [foldl_applyPair_exec p _ _ _ _
+          (Bounds.init_holds p c.inputs [] _ i (Bounds.holds_nil _) hb)],
    fun p O c i w l => by
-    unfold Exec.run shareBranchThash
-    simp only [foldl_applyPair_steps]⟩
+    simp only [Exec.run, shareBranchThash, List.toList_toArray, Option.bind_eq_bind]
+    cases hb : bindInputs p (fun _ => .native 0) c.inputs i with
+    | none => rfl
+    | some env0 =>
+        simp only [Option.bind_some]
+        rw [foldl_applyPair_steps p O _ _ _ _
+          (Bounds.init_holds p c.inputs [] _ i (Bounds.holds_nil _) hb)]⟩
 
 /-! ## Sub-pass B: `shareBranchCheck` -/
 
@@ -1113,7 +1125,7 @@ private theorem classifyLtCheck_spec_at (p : Prims) {Dt : Defs} {env_s : Env} {f
                           (Expr.eval_congr_vars p g0 (fun v hv => hag v (by simp [hv]))).trans hvg
                         have hvat : x.eval p env_t = some va :=
                           (Expr.eval_congr_vars p x (fun v hv => hag v (by simp [hv]))).trans hva
-                        simp only [checkOk_assert, ← hevc, Expr.eval, ← hevl, eq_of_beq hy0,
+                        simp only [checkOk_assert, ← hevc, Expr.eval_lt, Expr.eval_select, Expr.eval_const, ← hevl, eq_of_beq hy0,
                           Option.bind_eq_bind]
                         rcases hvb with rfl | rfl
                         · simp [Fr.ofInt_zero, hvgt, hvat, asBool_zero,
@@ -1143,7 +1155,7 @@ private theorem classifyLtCheck_spec_at (p : Prims) {Dt : Defs} {env_s : Env} {f
                             (Expr.eval_congr_vars p g0 (fun v hv => hag v (by simp [hv]))).trans hvg
                           have hvat : y.eval p env_t = some va :=
                             (Expr.eval_congr_vars p y (fun v hv => hag v (by simp [hv]))).trans hva
-                          simp only [checkOk_assert, ← hevc, Expr.eval, ← hevl, eq_of_beq hx0,
+                          simp only [checkOk_assert, ← hevc, Expr.eval_lt, Expr.eval_select, Expr.eval_const, ← hevl, eq_of_beq hx0,
                             Option.bind_eq_bind]
                           rcases hvb with rfl | rfl
                           · simp only [Fr.ofInt_zero, hvgt, hvat, asBool_zero,
@@ -1195,13 +1207,13 @@ private theorem compChecks_spec (p : Prims) {D : Defs} {env : Env}
     subst heq
     rcases hcmp with h21 | h12
     · have he := isNot_eval p hd h21
-      simp only [Expr.eval, hg2, hg1, Fr.ofInt_zero, Fr.ofInt_one,
+      simp only [Expr.eval_select, Expr.eval_const, hg2, hg1, Fr.ofInt_zero, Fr.ofInt_one,
         Option.bind_eq_bind, Option.bind_some] at he
       rcases hvb1 with rfl | rfl <;> cases pos1 <;>
         simp [asBool_zero, asBool_one] at he <;>
         subst he <;> simp [fr_one_ne_zero, fr_one_ne_zero.symm]
     · have he := isNot_eval p hd h12
-      simp only [Expr.eval, hg1, hg2, Fr.ofInt_zero, Fr.ofInt_one,
+      simp only [Expr.eval_select, Expr.eval_const, hg1, hg2, Fr.ofInt_zero, Fr.ofInt_one,
         Option.bind_eq_bind, Option.bind_some] at he
       rcases hvb2 with rfl | rfl <;> cases pos1 <;>
         simp [asBool_zero, asBool_one] at he <;>
@@ -1215,7 +1227,7 @@ private theorem eval_condBody_eq (p : Prims) {env : Env} {g tArm fArm : Expr} {v
   · simp only [hsame, ite_true]
     have := eq_of_beq hsame; subst this
     rcases hvb with rfl | rfl <;>
-      simp only [Expr.eval, hg, asBool_zero, asBool_one, Option.bind_eq_bind, Option.bind_some,
+      simp only [Expr.eval_select, hg, asBool_zero, asBool_one, Option.bind_eq_bind, Option.bind_some,
         ite_true, Bool.false_eq_true, ite_false]
     · cases tArm.eval p env <;> rfl
     · cases tArm.eval p env <;> rfl
@@ -1262,18 +1274,18 @@ private theorem mergeLtPairAt_spec (p : Prims) {D Dt : Defs} {env_s : Env} {f : 
       (Expr.lt bits1 (.select g1 (if pos1 then a1 else a2) (if pos1 then a2 else a1))
         (.const k1)).eval p env_s := by
       cases pos1
-      · simp only [Bool.false_eq_true, ite_false] at hbody ⊢; simp only [Expr.eval, hbody]
-      · simp only [ite_true] at hbody ⊢; simp only [Expr.eval, hbody]
+      · simp only [Bool.false_eq_true, ite_false] at hbody ⊢; simp only [Expr.eval_lt, hbody]
+      · simp only [ite_true] at hbody ⊢; simp only [Expr.eval_lt, hbody]
     rw [hlt_eq]
     cases pos1 <;> rcases hvb1 with rfl | rfl <;>
       cases hvb2 with
       | inl h0 =>
           subst h0
-          cases pos2 <;> simp_all [Expr.eval, asBool_zero, asBool_one,
+          cases pos2 <;> simp_all [asBool_zero, asBool_one,
             Option.bind_eq_bind, Fr.ofBool, fr_one_ne_zero, fr_one_ne_zero.symm]
       | inr h1 =>
           subst h1
-          cases pos2 <;> simp_all [Expr.eval, asBool_zero, asBool_one,
+          cases pos2 <;> simp_all [asBool_zero, asBool_one,
             Option.bind_eq_bind, Fr.ofBool, fr_one_ne_zero, fr_one_ne_zero.symm]
 
 private theorem classifyCheck_spec_at (p : Prims) {Dt : Defs} {env_s : Env} {f : Bounds.UB}
@@ -1309,7 +1321,7 @@ private theorem classifyCheck_spec_at (p : Prims) {Dt : Defs} {env_s : Env} {f :
                   (Expr.eval_congr_vars p x (fun v hv => hag v (by simp [hv]))).trans hva
                 simp only [checkOk_constrain, ← hev, eq_of_beq hy0]
                 rcases hvb with rfl | rfl <;>
-                  simp [Expr.eval, Fr.ofInt_zero, hvgt, hvat, asBool_zero, asBool_one,
+                  simp [Fr.ofInt_zero, hvgt, hvat, asBool_zero, asBool_one,
                     Option.bind_eq_bind, hr0, fr_one_ne_zero.symm]
               · simp [hg] at h
             · by_cases hx0 : (x == .const 0) = true
@@ -1330,7 +1342,7 @@ private theorem classifyCheck_spec_at (p : Prims) {Dt : Defs} {env_s : Env} {f :
                     (Expr.eval_congr_vars p y (fun v hv => hag v (by simp [hv]))).trans hva
                   simp only [checkOk_constrain, ← hev, eq_of_beq hx0]
                   rcases hvb with rfl | rfl <;>
-                    simp [Expr.eval, Fr.ofInt_zero, hvgt, hvat, asBool_zero, asBool_one,
+                    simp [Fr.ofInt_zero, hvgt, hvat, asBool_zero, asBool_one,
                       Option.bind_eq_bind, hr0, fr_one_ne_zero]
                 · simp [hg] at h
               · simp [hy0, hx0] at h
@@ -1405,13 +1417,13 @@ theorem mergeCheckPairAt_spec (p : Prims) {D Dt : Defs} {env_s : Env} {f : Bound
               | inl h0 =>
                   subst h0
                   cases pos2 <;>
-                    simp [Expr.eval, hg1, ha1, ha2, asBool_zero, asBool_one,
+                    simp [hg1, ha1, ha2, asBool_zero, asBool_one,
                       Option.bind_eq_bind, fr_one_ne_zero, fr_one_ne_zero.symm] at hcomp ⊢ <;>
                     try simp_all [fr_one_ne_zero, fr_one_ne_zero.symm]
               | inr h1 =>
                   subst h1
                   cases pos2 <;>
-                    simp [Expr.eval, hg1, ha1, ha2, asBool_zero, asBool_one,
+                    simp [hg1, ha1, ha2, asBool_zero, asBool_one,
                       Option.bind_eq_bind, fr_one_ne_zero, fr_one_ne_zero.symm] at hcomp ⊢ <;>
                     try simp_all [fr_one_ne_zero, fr_one_ne_zero.symm]
 
@@ -1525,20 +1537,26 @@ end Runner
 
 theorem shareBranchCheck_run (p : Prims) (c : Circuit) (inputs priv pub : List Fr) :
     (shareBranchCheck c).run p inputs priv pub = c.run p inputs priv pub := by
-  simp only [Circuit.run, shareBranchCheck, List.toList_toArray]
-  congr 1; funext env; congr 1
-  rw [execAll_eq_runL, execAll_eq_runL,
-    step_binds_ok (exec_stepOK p) (fun f st s s' hf h => (Bounds.stmt_exec p hf st).2 s' h)
-      _ _ _ _ _ (Defs.valid_nil p _) (Bounds.holds_nil _)]
+  simp only [Circuit.run, shareBranchCheck, List.toList_toArray, Option.bind_eq_bind]
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
+  | none => rfl
+  | some env0 =>
+      simp only [Option.bind_some]
+      rw [execAll_eq_runL, execAll_eq_runL,
+        step_binds_ok (exec_stepOK p) (fun f st s s' hf h => (Bounds.stmt_exec p hf st).2 s' h)
+          _ _ _ _ _ (Defs.valid_nil p _) (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)]
 
 theorem shareBranchCheck_exec {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (c : Circuit)
     (inputs : List Fr) (private_ : ω) (ledger : σ) :
     Exec.run p O (shareBranchCheck c) inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
-  simp only [Exec.run, shareBranchCheck, List.toList_toArray]
-  congr 1; funext env; congr 1
-  rw [steps_eq_runL, steps_eq_runL,
-    step_binds_ok (step_stepOK p O) (fun f st s s' hf h => (Bounds.stmt_step p O hf st).2 s' h)
-      _ _ _ _ _ (Defs.valid_nil p _) (Bounds.holds_nil _)]
+  simp only [Exec.run, shareBranchCheck, List.toList_toArray, Option.bind_eq_bind]
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
+  | none => rfl
+  | some env0 =>
+      simp only [Option.bind_some]
+      rw [steps_eq_runL, steps_eq_runL,
+        step_binds_ok (step_stepOK p O) (fun f st s s' hf h => (Bounds.stmt_step p O hf st).2 s' h)
+          _ _ _ _ _ (Defs.valid_nil p _) (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)]
 
 theorem shareBranchCheck_sound : Pass.Sound shareBranchCheck :=
   ⟨fun p c i pr pu => by rw [shareBranchCheck_run],
@@ -1616,7 +1634,7 @@ theorem Circuit.shareBranchOp_ledgerProblem (c : Circuit)
     ∀ s ∈ c.shareBranchOp.body.toList, s.ledgerProblem = none := by
   simp only [Circuit.shareBranchOp, ShareBranchOp.shareBranchCheck,
     ShareBranchOp.shareBranchThash, List.toList_toArray]
-  exact ShareBranchOp.mergeCheckGo_ledgerProblem _ [] [] _
-    (ShareBranchOp.foldl_applyPair_ledgerProblem _ _ h)
+  exact ShareBranchOp.mergeCheckGo_ledgerProblem _ [] _ _
+    (ShareBranchOp.foldl_applyPair_ledgerProblem _ _ _ h)
 
 end Damp.IR

@@ -181,19 +181,19 @@ theorem deposit_exec (xs : List Fr) (ω₀ : ω) (σ : LedgerState)
   show ((Exec.run p (oracles H (Damp.Exec.liftWitness w)) (mkCircuit "deposit" ["coin"] deposit) xs ω₀ σ).isSome = true ↔ _) ∧ ∀ r,
     Exec.run p (oracles H (Damp.Exec.liftWitness w)) (mkCircuit "deposit" ["coin"] deposit) xs ω₀ σ = some r → _
   by_cases hin : xs.length = 5 ∧ rangesHold (Value.ranges ShieldedCoinInfo) xs = true
-  · let env : Env := fun v => xs.getD v 0
+  · let env : Env := fun v => .native (xs.getD v 0)
     have hW : Value.width ShieldedCoinInfo = 5 := Value.width_coin
     have hcoin : Stable 5 env (fun e => Value.Is p e
         (Value.ofExprs (argVars 0 (Value.width ShieldedCoinInfo)) : ShieldedCoinInfo) xs) := by
       intro e he
-      have h := arg_is (p := p) roundTrip_coin e 0
-      have hm : (List.range' 0 (Value.width ShieldedCoinInfo)).map e = xs := by
-        rw [hW]
-        have : (List.range' 0 5).map env = xs := by
-          rw [range'_map_getD xs 0 5 (by omega)]; simp [List.take_of_length_le (Nat.le_of_eq hin.1)]
-        rw [← this]
-        exact List.map_congr_left fun v hv => (he v (by have := List.mem_range'_1.1 hv; omega)).symm
-      rwa [hm] at h
+      refine arg_is (p := p) roundTrip_coin e 0 ?_
+      rw [hW]
+      have : (List.range' 0 5).map env = xs.map .native := by
+        rw [show env = Zkir.Value.native ∘ (fun v => xs.getD v 0) from rfl, ← List.map_map,
+          range'_map_getD xs 0 5 (by omega)]
+        simp [List.take_of_length_le (Nat.le_of_eq hin.1)]
+      rw [← this]
+      exact List.map_congr_left fun v hv => (he v (by have := List.mem_range'_1.1 hv; omega)).symm
     have hcl : (Value.toExprs (Value.ofExprs (argVars 0 (Value.width ShieldedCoinInfo)) : ShieldedCoinInfo)).length = 5 := by
       rw [← Damp.evalList_length hcoin.holds, hin.1]
     obtain ⟨h1, h2⟩ := mkCircuit_exec_of_XRuns (p := p) (O := oracles H (Damp.Exec.liftWitness w)) "deposit" ["coin"] deposit
@@ -298,7 +298,7 @@ abbrev callsBy (c : String → List Fr → ω → Option (List Fr × ω)) : Stri
 
 /-- The body of `caller.bump`, the call answered by `c`. -/
 theorem bump_runs (c : String → List Fr → ω → Option (List Fr × ω)) (xv : Fr) (env : Env) (ω₀ ω₁ : ω)
-    (σ : LedgerState) (hX : Stable 1 env (fun e => e 0 = xv)) (fields : List SV) (aw : AV) (refFs : List Fr)
+    (σ : LedgerState) (hX : Stable 1 env (fun e => e 0 = .native xv)) (fields : List SV) (aw : AV) (refFs : List Fr)
     (hst : σ.state = .array fields) (hf0 : fields[0]? = some (.cell aw)) (hfl : 2 < fields.length)
     (href : fieldsOf [.bytes 32] aw.atoms = some refFs) (hwf : σ.WF)
     (es : List SV) (m : List (AV × SV)) (heff : σ.effects = .array es) (hm : es[3]? = some (.map m))
@@ -315,8 +315,8 @@ theorem bump_runs (c : String → List Fr → ω → Option (List Fr × ω)) (xv
     (st := Exec.State.start env ω₀ σ) (α := Adder) roundTrip_adder
     (mk := fun es => [.dup 0, .idx false false [fieldKey 0], .popeq false (alignOf Adder) es])
     (ReadOps.popeq_last [.dup 0, .idx false false [fieldKey 0]] false _) (by decide) (guardIs_top rfl)
-    (res := some (refFs, σ)) (fun e _ => read_req' (Cell.read_spec H adder p e σ fields aw refFs hst hf0 (by decide) hwf
-      href))).conseq (ok' := True) ⟨fun _ => trivial, fun _ => ⟨_, _, rfl, hrefl⟩⟩
+    (res := some (refFs, σ)) (fun e _ hrn => read_req' (Cell.read_spec H adder p e σ fields aw refFs hst hf0 (by decide) hwf
+      href hrn))).conseq (ok' := True) ⟨fun _ => trivial, fun _ => ⟨_, _, rfl, hrefl⟩⟩
     (Q' := fun r e w' l => w' = ω₀ ∧ l = σ ∧ Value.Is p e r refFs)
     (fun r e w' l ⟨hw, ys, hy, hi⟩ => by
       simp only [Option.some.injEq, Prod.mk.injEq] at hy; obtain ⟨rfl, rfl⟩ := hy; exact ⟨hw, rfl, hi⟩)
@@ -329,7 +329,7 @@ theorem bump_runs (c : String → List Fr → ω → Option (List Fr × ω)) (xv
   have hargs : Stable s₁.next st₁.env (fun e => Expr.evalList p e
       (Value.toExprs (disclose (Value.ofExprs [.var 0] : Field)) ++ []) = some [xv]) :=
     (hX.later ha₁ hn₁).imp fun e h => by
-      simp [disclose, Value.toExprs, Value.ofExprs, Expr.evalList, Expr.eval, h]
+      simp [disclose, Value.toExprs, Value.ofExprs, Expr.evalList, Expr.eval_disclose, Expr.eval_var, h]
   have hcall := XRuns.contractCall (p := p) roundTrip_field "Adder" "addTo" (ref := a.bytes.limbs)
     (args := Value.toExprs (disclose (Value.ofExprs [.var 0] : Field)) ++ []) (oracles H (Damp.Exec.liftWitness (callsBy w c))) H rfl
     (s := s₁) (st := st₁) hg₁ (refFs := refFs) (hQ₁.imp fun e h => h.2.2) hargs (resFs := [y]) (rand := rand)
@@ -380,7 +380,7 @@ theorem bump_exec (c : String → List Fr → ω → Option (List Fr × ω)) (xv
     ((Exec.run p (oracles H (Damp.Exec.liftWitness (callsBy w c))) bump.circuit [xv] ω₀ σ).isSome = true ↔ m.length < 2 ^ 64) ∧
     ∀ r, Exec.run p (oracles H (Damp.Exec.liftWitness (callsBy w c))) bump.circuit [xv] ω₀ σ = some r →
       r.outputs = [y] ∧ r.private_ = ω₁ ∧ r.ledger = bumpLedger σ es m kv y := by
-  have hX : Stable 1 (fun v => [xv].getD v 0) (fun e => e 0 = xv) := fun e he => (he 0 (by decide)).symm
+  have hX : Stable 1 (fun v => .native ([xv].getD v 0)) (fun e => e 0 = .native xv) := fun e he => (he 0 (by decide)).symm
   obtain ⟨h1, h2⟩ := mkCircuit_exec_of_XRuns (p := p) (O := oracles H (Damp.Exec.liftWitness (callsBy w c))) "bump" ["x"] bump
     (xs := [xv]) (w := ω₀) (l := σ) (outs := [y]) (ok := m.length < 2 ^ 64)
     (P := fun w' l => w' = ω₁ ∧ l = bumpLedger σ es m kv y) rfl rfl

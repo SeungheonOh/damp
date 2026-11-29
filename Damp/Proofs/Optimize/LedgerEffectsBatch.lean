@@ -1098,7 +1098,7 @@ private theorem isConst_evalList (p : Prims) (env : Env) :
   | .const c :: es, h => by
       simp only [List.all_cons, Bool.true_and] at h
       obtain ⟨ys, hys⟩ := Option.isSome_iff_exists.mp (isConst_evalList p env es h)
-      simp [Expr.evalList, Expr.eval, hys]
+      simp [Expr.evalList, Expr.eval_const, hys]
   | .var _ :: _, h | .invalid _ :: _, h | .neg _ :: _, h | .disclose _ :: _, h
   | .divmod _ _ _ :: _, h | .add _ _ :: _, h | .mul _ _ :: _, h | .lt _ _ _ :: _, h
   | .eq _ _ :: _, h | .select _ _ _ :: _, h | .hash _ :: _, h | .phash _ _ _ :: _, h => by
@@ -1143,7 +1143,7 @@ private theorem pushNull_ops_spec (p : Prims) (env : Env) (st : Bool) :
     Expr.varsList ((Op.pushNull st).encode Expr.const) = [] := by
   refine ⟨rfl, ?_, ?_, ?_, by simp [Op.encode, Expr.varsList, Expr.vars]⟩
   · simp [Exec.request, Op.mapM, Exec.blank, Op.toR]
-  all_goals simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+  all_goals simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
 
 private theorem ins_ops_spec (p : Prims) (env : Env) (c : Bool) (n : Nat) :
     Exec.request p env [.ins c n] = some [.ins c n] ∧
@@ -1152,7 +1152,7 @@ private theorem ins_ops_spec (p : Prims) (env : Env) (c : Bool) (n : Nat) :
     (ledgerGroups p env false [.ins c n]).isSome = true ∧
     Expr.varsList ((Op.ins c n).encode Expr.const) = [] := by
   refine ⟨rfl, rfl, ?_, ?_, by simp [Op.encode, Expr.varsList, Expr.vars]⟩
-  all_goals simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+  all_goals simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
 
 private theorem push_false_key_req (p : Prims) (env : Env) (key : Aligned Expr) :
     (((Exec.request p env [.push false key]).bind (List.mapM Op.toR)) =
@@ -1836,7 +1836,7 @@ private theorem swap0_spec (p : Prims) (env : Env) :
     popeqAligns [.swap 0] = [] := by
   refine ⟨by simp [Exec.request, Op.mapM, Exec.blank], ?_, ?_, ?_, rfl⟩
   · simp [Exec.request, Op.mapM, Exec.blank, Op.toR]
-  all_goals simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval]
+  all_goals simp [ledgerGroups, Op.encode, Expr.evalList, Expr.eval_const]
 
 private theorem exec_swap0_eff (H : Hooks) (st eff ctx : Entry) (c0 : Cache) (rd0 : List AV) :
     (ROp.swap 0).exec H ⟨[st, eff, ctx], c0, rd0⟩ = some (⟨[eff, st, ctx], c0, rd0⟩, 0) := by
@@ -2093,7 +2093,7 @@ private theorem varsList_idx_constSlot {slot : Aligned Expr} {sAV : AV} (hc : co
     v ∉ Expr.varsList ((Op.idx true true [slot]).blank.encode Expr.const) := by
   have hspec := idx_constKey_spec
     { transientHash := fun _ => 0, persistentHash := fun _ _ => none, transientCommit := fun _ _ => 0 }
-    (fun _ => 0) hc
+    (fun _ => .native 0) hc
   have hnil := hspec.choose_spec.2.2.2.2
   intro hv
   have heq : Op.blank (Op.idx true true [slot]) = Op.idx true true [slot] := rfl
@@ -2176,58 +2176,6 @@ private theorem batchStmt_step {ω : Type} (H : Hooks) (p : Prims) (w : WitnessO
     | _, _ => False := by
   obtain ⟨henv, hpriv, hpub, hprv, hled⟩ := hs
   cases st with
-  | bind v _ e =>
-      simp only [batchStmt, Exec.step, Option.bind_eq_bind, henv]
-      cases he : e.eval p s₂.env <;> simp [SameObs, hpriv, hpub, hprv, hled]
-  | assert c _ =>
-      simp only [batchStmt, Exec.step, Option.bind_eq_bind, henv]
-      cases hc : c.eval p s₂.env with
-      | none => simp
-      | some v => cases hb : asBool v with
-        | none => simp [hb]
-        | some b => cases b <;> simp [hb, SameObs, henv, hpriv, hpub, hprv, hled]
-  | constrain e r =>
-      simp only [batchStmt, Exec.step, Option.bind_eq_bind, henv]
-      cases he : e.eval p s₂.env with
-      | none => simp
-      | some v => by_cases hr : r.holds v <;> simp [hr, SameObs, henv, hpriv, hpub, hprv, hled]
-  | witness g name args outs _ =>
-      simp only [batchStmt, Exec.step, Option.bind_eq_bind, henv, hprv, hled, oracles]
-      cases hg0 : g.eval p s₂.env with
-      | none => simp
-      | some gv =>
-          cases ho : outs.isEmpty with
-          | true =>
-              simp only [ite_true]
-              by_cases hg : gv = 1
-              · simp only [hg]
-                cases ha : Expr.evalList p s₂.env args with
-                | none => simp
-                | some avs =>
-                    cases hw : w name avs s₂.private_ s₂.ledger with
-                    | none => simp [hw]
-                    | some res => cases hre : res.1.isEmpty <;> simp_all [SameObs]
-              · simp [hg, SameObs, henv, hpriv, hpub, hprv, hled]
-          | false =>
-              simp only [Bool.false_eq_true, ite_false]
-              cases hb : asBool gv with
-              | none => simp [hb]
-              | some b =>
-                  cases b with
-                  | false =>
-                      cases hass : assign s₂.env outs (outs.map fun _ => 0) with
-                      | none => simp [hb]
-                      | some _ => simp [hb, SameObs, hpriv, hpub]
-                  | true =>
-                      cases ha : Expr.evalList p s₂.env args with
-                      | none => simp [hb]
-                      | some avs =>
-                          cases hw : w name avs s₂.private_ s₂.ledger with
-                          | none => simp [hb, hw]
-                          | some res =>
-                              cases hass : assign s₂.env outs res.1 with
-                              | none => simp [hb, hw, hass]
-                              | some _ => simp [hb, hw, hass, SameObs, hpriv, hpub]
   | ledger g rs ops =>
       have hbs := batchOps_spec ops
       simp only [batchStmt, Exec.step, Option.bind_eq_bind, henv, hled, hbs.1]
@@ -2267,6 +2215,7 @@ private theorem batchStmt_step {ω : Type} (H : Hooks) (p : Prims) (w : WitnessO
                               cases h1 : ledgerGroups p env' true (batchOps ops) <;>
                                 cases h2 : ledgerGroups p env' true ops <;>
                                 simp_all [SameObs]
+  | _ => exact LedgerBatchPath.step_sameObs H p w ⟨henv, hpriv, hpub, hprv, hled⟩ _
 
 private theorem batchStmts_steps {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState)
     (hw : WitnessesOK w) :
@@ -2289,7 +2238,8 @@ private theorem batchStmts_steps {ω : Type} (H : Hooks) (p : Prims) (w : Witnes
 private theorem batchStmt_ledgerProblem {s : Stmt} (h : s.ledgerProblem = none) :
     (batchStmt s).ledgerProblem = none := by
   cases s with
-  | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ => exact h
+  | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _
+  | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => exact h
   | ledger g rs ops =>
       by_cases hcond : (decide (ops.length ≤ 10000) && LedgerBatchPath.noJumps ops) = true
       · simp only [batchStmt, batchOps, hcond, ite_true]
@@ -2352,7 +2302,7 @@ end LedgerEffectsBatch
 theorem Circuit.ledgerEffectsBatch_soundLedger : Pass.SoundLedger Circuit.ledgerEffectsBatch := by
   refine ⟨fun H p w hw c inputs private_ σ hσ => ?_⟩
   simp only [Exec.run, Circuit.ledgerEffectsBatch, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -2372,7 +2322,7 @@ theorem Circuit.ledgerEffectsBatch_soundLedger : Pass.SoundLedger Circuit.ledger
               rw [h1, h2] at hs
               obtain ⟨henv, hpriv, _, hprv, hled⟩ := hs
               simp only [Option.bind_some, henv]
-              cases ho : Expr.evalList p r2.env c.outputs with
+              cases ho : evalOutputs p r2.env c.outputs with
               | none => simp
               | some _ => simp [Exec.Result.ledgerObservable, hpriv, hprv, hled]
 

@@ -69,14 +69,16 @@ def argVars (k n : Nat) : List Expr := (List.range' k n).map Expr.var
 
 /-- What building a circuit function from state `s` produces, when its inputs have the
     ranges `rs` and its body, applied to the input variables, is `body`: the inputs are the
-    next `rs.length` variables with those ranges; the statements, the counter and the guard
-    are those of `body` run with the variables allocated; the outputs are its result's. -/
+    next `rs.length` variables with those ranges, each a field element; the statements, the
+    counter and the guard are those of `body` run with the variables allocated; the outputs
+    are its result's. -/
 structure BuildsAs (rs : List (Option Range)) {ρ : Type} [Value ρ] (body : CircuitM ρ)
     (s : Build) (q : Signature × Build) : Prop where
   inputs : q.1.inputs.map (fun i => (i.var, i.range)) = (List.range' s.next rs.length).zip rs
   outputs : q.1.outputs = Value.toExprs (body.run { s with next := s.next + rs.length }).1
   result : q.1.result = Value.shape ρ
   state : q.2 = { (body.run { s with next := s.next + rs.length }).2 with errors := q.2.errors }
+  native : ∀ i ∈ q.1.inputs, i.ty = .native
 
 /-- `CircuitFn.build`, specified uniformly in the arguments: `apply f xs` feeds the flat list
     of argument expressions `xs` to `f`, one `Value.ofExprs` per argument. -/
@@ -100,7 +102,7 @@ instance CircuitFnSpec.result {ρ : Type} [Value ρ] : CircuitFnSpec (CircuitM �
   apply m _ := m
   build_run m names s := by
     have hs : ({ s with next := s.next + ([] : List (Option Range)).length } : Build) = s := rfl
-    refine ⟨rfl, ?_, rfl, ?_⟩ <;> rw [hs] <;> rfl
+    refine ⟨rfl, ?_, rfl, ?_, fun i hi => absurd hi List.not_mem_nil⟩ <;> rw [hs] <;> rfl
 
 theorem argVars_take {k a b : Nat} : (argVars k (a + b)).take a = argVars k a := by
   rw [argVars, ← List.map_take, ← List.range'_append_1, List.take_left' (by simp)]; rfl
@@ -138,16 +140,20 @@ theorem CircuitFnSpec.arrow_build_run {α φ : Type} [Value α] [CircuitFn φ] [
   have hn : s1.next = s.next + (Value.ranges α).length := by rw [← hs1]
   rw [hn] at ih
   generalize (CircuitFn.build (f (Value.ofExprs (argVars s.next (Value.ranges α).length))) names.tail).run s1 = q at ih
-  obtain ⟨hi, ho, hr, hst⟩ := ih
+  obtain ⟨hi, ho, hr, hst, hty⟩ := ih
   rw [hn] at hi ho hst
   have hs1' : ({ s1 with next := s.next + (Value.ranges α).length + (CircuitFnSpec.ranges φ).length } : Build) = { s with next := s.next + (Value.ranges α ++ CircuitFnSpec.ranges φ).length } := by
     rw [← hs1, List.length_append, Nat.add_assoc]
   rw [hs1'] at ho hst
   rw [List.length_append, argVars_take, argVars_drop]
-  refine ⟨?_, ho, hr, ?_⟩
+  refine ⟨?_, ho, hr, ?_, ?_⟩
   · simp only [List.map_append, insPairs, hi, List.length_append]
     rw [← List.range'_append_1, List.zip_append (by simp)]
   · rw [checkUintBounds_run, hst]
+  · intro i hi
+    rcases List.mem_append.1 hi with hi | hi
+    · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hi; rfl
+    · exact hty i hi
 
 instance CircuitFnSpec.arrow {α φ : Type} [Value α] [CircuitFn φ] [CircuitFnSpec φ] :
     CircuitFnSpec (α → φ) where
@@ -165,21 +171,21 @@ variable {p : Zkir.Prims}
 def rangesHold (rs : List (Option Range)) (xs : List Fr) : Bool :=
   (rs.zip xs).all fun (r, x) => r.all (·.holds x)
 
-/-- Binding inputs to consecutive variables. -/
+/-- Binding field-element inputs to consecutive variables. -/
 theorem bindInputs_consecutive : ∀ (ins : List Input) (k : Nat) (env : Env) (xs : List Fr),
-    ins.map (·.var) = List.range' k ins.length →
-    bindInputs env ins xs = if xs.length = ins.length then
-      some (fun v => if k ≤ v ∧ v < k + ins.length then xs.getD (v - k) 0 else env v) else none
-  | [], k, env, [], _ => by simp only [bindInputs]; simp; funext v; split <;> first | omega | rfl
-  | [], k, env, _ :: _, _ => by simp [bindInputs]
-  | _ :: _, k, env, [], _ => by simp [bindInputs]
-  | i :: ins, k, env, x :: xs, h => by
+    ins.map (·.var) = List.range' k ins.length → (∀ i ∈ ins, i.ty = .native) →
+    bindInputs p env ins xs = if xs.length = ins.length then
+      some (fun v => if k ≤ v ∧ v < k + ins.length then .native (xs.getD (v - k) 0) else env v) else none
+  | [], k, env, [], _, _ => by simp only [bindInputs]; simp; funext v; split <;> first | omega | rfl
+  | [], k, env, _ :: _, _, _ => by simp [bindInputs]
+  | i :: _, k, env, [], _, hty => by simp [bindInputs, hty i (List.mem_cons_self ..)]
+  | i :: ins, k, env, x :: xs, h, hty => by
     simp only [List.map_cons, List.length_cons, List.range'_succ, List.cons.injEq] at h
-    simp only [bindInputs, List.length_cons, Nat.add_right_cancel_iff]
-    rw [bindInputs_consecutive ins (k + 1) _ xs h.2]
+    simp only [bindInputs, hty i (List.mem_cons_self ..), List.length_cons, Nat.add_right_cancel_iff]
+    rw [bindInputs_consecutive ins (k + 1) _ xs h.2 fun j hj => hty j (List.mem_cons_of_mem _ hj)]
     split
     · congr 1; funext v
-      simp only [Env.set, h.1]
+      simp only [Env.set, Env.setVal, h.1]
       by_cases hv : v = k
       · subst hv; simp; intro h; omega
       · by_cases h1 : k + 1 ≤ v ∧ v < k + 1 + ins.length
@@ -191,26 +197,29 @@ theorem bindInputs_consecutive : ∀ (ins : List Input) (k : Nat) (env : Env) (x
           simp [h1, h2, hv]
     · rfl
 
-/-- Executing the input checks: they pass, changing nothing, exactly when every checked input is in range. -/
-theorem execAll_inputChecks_eq : ∀ (ins : List Input) (st : RunState),
+/-- Executing the input checks, the inputs holding the field elements `vals`: they pass,
+    changing nothing, exactly when every checked input is in range. -/
+theorem execAll_inputChecks_eq : ∀ (ins : List Input) (st : RunState) (vals : Var → Fr),
+    (∀ i ∈ ins, st.env i.var = .native (vals i.var)) →
     execAll p (inputChecks ins) st =
-      if ins.all (fun i => i.range.all (·.holds (st.env i.var))) then some st else none
-  | [], st => rfl
-  | i :: ins, st => by
+      if ins.all (fun i => i.range.all (·.holds (vals i.var))) then some st else none
+  | [], st, _, _ => rfl
+  | i :: ins, st, vals, hv => by
+    have ih := execAll_inputChecks_eq ins st vals fun j hj => hv j (List.mem_cons_of_mem _ hj)
     cases hr : i.range with
     | none =>
       have : inputChecks (i :: ins) = inputChecks ins := by simp [inputChecks, hr]
-      rw [this, execAll_inputChecks_eq ins st]; simp [hr]
+      rw [this, ih]; simp [hr]
     | some r =>
       have : inputChecks (i :: ins) = Stmt.constrain (.var i.var) r :: inputChecks ins := by
         simp [inputChecks, hr]
       rw [this]
-      simp only [execAll, exec_constrain r (show (Expr.var i.var).eval p st.env = some (st.env i.var) from rfl)]
-      by_cases hx : r.holds (st.env i.var) = true
-      · simp [hx, execAll_inputChecks_eq ins st, hr]
+      simp only [execAll, exec_constrain r (eval_var_native (hv i (List.mem_cons_self ..)))]
+      by_cases hx : r.holds (vals i.var) = true
+      · simp [hx, ih, hr]
       · simp [hx, hr]
 
-theorem all_zip_range' (env : Env) : ∀ (k : Nat) (rs : List (Option Range)) (xs : List Fr),
+theorem all_zip_range' (env : Var → Fr) : ∀ (k : Nat) (rs : List (Option Range)) (xs : List Fr),
     xs.length = rs.length → (∀ j (hj : j < xs.length), env (k + j) = xs[j]) →
     (((List.range' k rs.length).zip rs).all fun (vr : Nat × Option Range) => vr.2.all (·.holds (env vr.1)))
       = rangesHold rs xs
@@ -238,13 +247,13 @@ theorem mkCircuit_run {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Stri
       if xs.length = (CircuitFnSpec.ranges φ).length ∧ rangesHold (CircuitFnSpec.ranges φ) xs = true then
         let r := (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length)).run
           { next := (CircuitFnSpec.ranges φ).length }
-        runBody p r.2.stmts.toList (Value.toExprs r.1) (fun v => xs.getD v 0) priv pub
+        runBody p r.2.stmts.toList (Value.toExprs r.1) (fun v => .native (xs.getD v 0)) priv pub
       else none := by
   have hb := CircuitFnSpec.build_run f names {}
   unfold mkCircuit
   generalize (CircuitFn.build f names).run {} = q at hb
   obtain ⟨sig, st⟩ := q
-  obtain ⟨hi, ho, -, hst⟩ := hb
+  obtain ⟨hi, ho, -, hst, hty⟩ := hb
   have h0 : ({ ({} : Build) with next := ({} : Build).next + (CircuitFnSpec.ranges φ).length } : Build)
       = { next := (CircuitFnSpec.ranges φ).length } := by simp
   rw [h0] at ho hst
@@ -259,17 +268,17 @@ theorem mkCircuit_run {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Stri
     rw [List.map_map, List.map_fst_zip (by simp)] at this
     rw [hlen]; exact this
   simp only [Circuit.run]
-  rw [bindInputs_consecutive _ 0 _ xs hvars, hlen]
+  rw [bindInputs_consecutive _ 0 _ xs hvars hty, hlen]
   by_cases hx : xs.length = rs.length
-  · have henv : (fun v => if 0 ≤ v ∧ v < 0 + rs.length then xs.getD (v - 0) 0 else (fun _ => (0 : Fr)) v)
-        = fun v => xs.getD v 0 := by
+  · have henv : (fun v => if 0 ≤ v ∧ v < 0 + rs.length then Zkir.Value.native (xs.getD (v - 0) 0)
+          else (fun _ => .native 0) v) = fun v => .native (xs.getD v 0) := by
       funext v; split
       · simp
       · rename_i h; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (show xs.length ≤ v by omega)]
     simp only [hx, ↓reduceIte, henv, Array.toList_append]
-    change (execAll p (inputChecks sig.inputs ++ st.stmts.toList) { env := fun v => xs.getD v 0, priv, pub }).bind _ = _
-    rw [execAll_append, execAll_inputChecks_eq]
-    simp only
+    change (execAll p (inputChecks sig.inputs ++ st.stmts.toList)
+      { env := fun v => .native (xs.getD v 0), priv, pub }).bind _ = _
+    rw [execAll_append, execAll_inputChecks_eq _ _ (fun v => xs.getD v 0) fun _ _ => rfl]
     have hall : (sig.inputs.all fun i => i.range.all (·.holds (xs.getD i.var 0))) = rangesHold rs xs := by
       have := congrArg (List.all · fun (vr : Nat × Option Range) => vr.2.all (·.holds (xs.getD vr.1 0))) hi
       simp only [List.all_map] at this
@@ -278,7 +287,7 @@ theorem mkCircuit_run {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Stri
     rw [hall]
     by_cases hh : rangesHold rs xs = true
     · have hstm : st.stmts = r.2.stmts := (congrArg Build.stmts hst :)
-      simp only [hh, ↓reduceIte, true_and, runBody, hstm, ho]
+      simp only [hh, ↓reduceIte, true_and, runBody, hstm, ho, evalOutputs_native]
       rfl
     · simp [hh]
   · simp [hx]
@@ -451,12 +460,20 @@ theorem CircuitFnSpec.apply_argVars {α φ : Type} [Value α] [CircuitFn φ] [Ci
   rw [CircuitFnSpec.apply_arrow, CircuitFnSpec.ranges_arrow, List.length_append]
   rw [show (Value.ranges α).length = Value.width α from rfl, argVars_take, argVars_drop]
 
-/-- The input variables evaluate to their values. -/
+/-- Field elements, as values, are read back as they are. -/
+theorem asNatives_map_native : ∀ xs : List Fr, asNatives (xs.map .native) = some xs
+  | [] => rfl
+  | x :: xs => by simp [asNatives, asNatives_map_native xs]
+
+/-- The input variables evaluate to their values, when these are all field elements. -/
 theorem evalList_argVars (env : Env) (k n : Nat) :
-    Expr.evalList p env (argVars k n) = some ((List.range' k n).map env) := by
+    Expr.evalList p env (argVars k n) = asNatives ((List.range' k n).map env) := by
   induction n generalizing k with
   | zero => rfl
-  | succ n ih => simp [argVars, List.range'_succ, Expr.evalList, Expr.eval] at ih ⊢; rw [ih]; rfl
+  | succ n ih =>
+    simp only [argVars, List.range'_succ, List.map_cons, Expr.evalList, IR.Expr.eval_var] at ih ⊢
+    rw [ih]
+    cases env k <;> first | rfl | (simp only [asNatives, Value.asNative_native]; cases asNatives _ <;> rfl)
 
 /-- The values of the input variables `k … k+n-1` are the inputs at those positions. -/
 theorem range'_map_getD (xs : List Fr) (k n : Nat) (h : k + n ≤ xs.length) :
@@ -467,19 +484,20 @@ theorem range'_map_getD (xs : List Fr) (k n : Nat) (h : k + n ≤ xs.length) :
   simp [List.getElem_range', List.getElem?_eq_getElem (show k + i < xs.length by omega)]
 
 /-- **Decoding.** An argument of a type that round-trips, read off input variables `k …`,
-    means the values of those variables. -/
-theorem arg_is {α : Type} [Value α] (h : Value.RoundTrip α) (env : Env) (k : Nat) :
-    Value.Is p env (Value.ofExprs (argVars k (Value.width α)) : α) ((List.range' k (Value.width α)).map env) := by
+    means the field elements those variables hold. -/
+theorem arg_is {α : Type} [Value α] (h : Value.RoundTrip α) (env : Env) (k : Nat) {xs : List Fr}
+    (hx : (List.range' k (Value.width α)).map env = xs.map .native) :
+    Value.Is p env (Value.ofExprs (argVars k (Value.width α)) : α) xs := by
   unfold Value.Is
-  rw [h _ (by simp [argVars]) p env, evalList_argVars]
+  rw [h _ (by simp [argVars]) p env, evalList_argVars, hx, asNatives_map_native]
 
 /-- **Decoding**, with the inputs bound as `mkCircuit_run` binds them: an argument at offset `k`
     means the inputs `k … k + width α - 1`. -/
 theorem arg_is_inputs {α : Type} [Value α] (h : Value.RoundTrip α) (xs : List Fr) (k : Nat)
     (hk : k + Value.width α ≤ xs.length) :
-    Value.Is p (fun v => xs.getD v 0) (Value.ofExprs (argVars k (Value.width α)) : α)
-      ((xs.drop k).take (Value.width α)) := by
-  rw [← range'_map_getD xs k _ hk]; exact arg_is h _ k
+    Value.Is p (fun v => .native (xs.getD v 0)) (Value.ofExprs (argVars k (Value.width α)) : α)
+      ((xs.drop k).take (Value.width α)) :=
+  arg_is h _ k (by rw [← range'_map_getD xs k _ hk, List.map_map]; rfl)
 
 /-- Range checks of consecutive arguments. -/
 theorem rangesHold_append (r₁ r₂ : List (Option Range)) (xs : List Fr) (h : r₁.length ≤ xs.length) :
@@ -495,19 +513,18 @@ theorem rangesHold_append (r₁ r₂ : List (Option Range)) (xs : List Fr) (h : 
       rw [ih xs h, Bool.and_assoc]
 
 /-- A `Uint m` argument whose input passed its range check means the input's number. -/
-theorem arg_uint_is {m : Nat} (hm : m ≤ Uint.maxBound) (env : Env) (v : Var)
-    (h : rangesHold (Value.ranges (Uint m)) [env v] = true) :
-    Uint.Is p env (Value.ofExprs [Expr.var v] : Uint m) (env v).val := by
+theorem arg_uint_is {m : Nat} (hm : m ≤ Uint.maxBound) (env : Env) (v : Var) {x : Fr}
+    (hx : env v = .native x) (h : rangesHold (Value.ranges (Uint m)) [x] = true) :
+    Uint.Is p env (Value.ofExprs [Expr.var v] : Uint m) x.val := by
   rw [valueRanges_uint] at h
-  have hv := uint_of_holds (p := p) (env := env) (v := v) (Uint.lt_of_le_maxBound hm)
-    (by simpa [rangesHold] using h)
+  have hv := uint_of_holds (p := p) (Uint.lt_of_le_maxBound hm) hx (by simpa [rangesHold] using h)
   exact ⟨hv.1, by show (Uint.capped m _).eval p env = _; rw [Uint.capped_eval hm]; exact hv.2⟩
 
 /-- A `Boolean` argument whose input passed its range check means a truth value. -/
-theorem arg_boolean_is (env : Env) (v : Var)
-    (h : rangesHold (Value.ranges Boolean) [env v] = true) :
+theorem arg_boolean_is (env : Env) (v : Var) {x : Fr} (hx : env v = .native x)
+    (h : rangesHold (Value.ranges Boolean) [x] = true) :
     ∃ b, Boolean.Is p env (Value.ofExprs [Expr.var v] : Boolean) b :=
-  boolean_of_holds (by simpa [rangesHold, Value.ranges, Value.shape, Shape.ranges_prim, Ty.ranges] using h)
+  boolean_of_holds hx (by simpa [rangesHold, Value.ranges, Value.shape, Shape.ranges_prim, Ty.ranges] using h)
 
 end Decode
 end Damp

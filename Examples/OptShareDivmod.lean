@@ -19,7 +19,7 @@ private def c : Circuit where
     .bind 7 "r" (.select (.var 0) (.var 4) (.var 6))
   ]
   result := .tuple []
-  outputs := [.var 7]
+  outputs := [(.var 7, .native)]
 
 #guard match c.shareDivmod.body.toList with
   | [_, _, _, _, .bind 7 "r" (.divmod false 248 (.hash [.const 1, .select (.var 0) (.var 1) (.var 2)]))] => true

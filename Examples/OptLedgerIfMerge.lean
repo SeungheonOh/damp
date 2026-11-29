@@ -14,7 +14,7 @@ private def mk (ins : List Input) (outs : List Expr) (stmts : List Stmt) : Circu
   inputs := ins
   body := stmts.toArray
   result := .tuple []
-  outputs := outs
+  outputs := outs.map (·, .native)
 
 private def bitGuard : List Stmt :=
   [ .constrain (.var 0) .bool

@@ -14,6 +14,10 @@ constant guard 1. Only what the dropped write would have left can differ, and
 the second write replaces it; a failure of the first write (the key does not
 fit the state, the state has no such slot) is a failure of the second on the
 same state.
+Typed statements: a typed witness call is a witness call, and typed bindings,
+unpackings and equality constraints are passed like bindings; a typed ledger
+statement ends the search. A variable that may hold a typed value does not make
+a value expression total.
 
 After `Circuit.ledgerReuse` has forwarded the reads between such writes, this
 is the remaining pattern of `pm_19287` (a cell written, read back, written).
@@ -37,19 +41,20 @@ def deadStoreWindow : Nat := 64
 /-- A written value whose write the pass may drop: one field element whose
     expression cannot fail (`Expr.total []`), or constants that fit their
     alignment as one atom of at most 32 bytes (`constAV`, computed here: the
-    VM stores exactly that value, and a Merkle-tree slot would accept it). -/
-def droppableValue (v : Aligned Expr) : Bool :=
+    VM stores exactly that value, and a Merkle-tree slot would accept it).
+    `typed` are the variables that may hold a typed value (`Circuit.typedVars`). -/
+def droppableValue (typed : List Var) (v : Aligned Expr) : Bool :=
   (match v with
-   | ⟨[.field], [e]⟩ => e.total []
+   | ⟨[.field], [e]⟩ => e.total [] typed
    | _ => false) ||
   (match constAV v with
    | some vv => vv.toHash.isSome
    | none => false)
 
 /-- The key of a write the pass may drop. -/
-def droppableWrite? : Stmt → Option (Aligned Expr)
+def droppableWrite? (typed : List Var) : Stmt → Option (Aligned Expr)
   | .ledger (.const 1) [] [.push false k, .push true v, .ins false 1] =>
-      if k.vals.all Expr.isConst && droppableValue v then some k else none
+      if k.vals.all Expr.isConst && droppableValue typed v then some k else none
   | _ => none
 
 /-- The next ledger statement, within `fuel` statements, is a cell write of `k`
@@ -62,17 +67,21 @@ def overwrites (k : Aligned Expr) : Nat → List Stmt → Bool
       | .ledger (.const 1) [] [.push false k', .push true _, .ins false 1] => alignedSame k' k
       | .ledger .. => false
       | .witness _ name _ _ _ => !stateWitness name && overwrites k n rest
+      -- a typed ledger statement may read the dropped write
+      | .ledgerTyped .. => false
+      | .witnessTyped _ name _ _ _ => !stateWitness name && overwrites k n rest
+      | .bindVal .. | .constrainEq .. | .unpack .. => overwrites k n rest
       | _ => overwrites k n rest
 
-def deadStoreGo : List Stmt → List Stmt
+def deadStoreGo (typed : List Var) : List Stmt → List Stmt
   | [] => []
   | s :: rest =>
-      match droppableWrite? s with
-      | some k => if overwrites k deadStoreWindow rest then deadStoreGo rest else s :: deadStoreGo rest
-      | none => s :: deadStoreGo rest
+      match droppableWrite? typed s with
+      | some k => if overwrites k deadStoreWindow rest then deadStoreGo typed rest else s :: deadStoreGo typed rest
+      | none => s :: deadStoreGo typed rest
 
 /-- Drop cell writes that the next ledger statement overwrites (see the file header). -/
 def Circuit.ledgerDeadStore (c : Circuit) : Circuit :=
-  { c with body := (deadStoreGo c.body.toList).toArray }
+  { c with body := (deadStoreGo c.typedVars c.body.toList).toArray }
 
 end Damp.IR

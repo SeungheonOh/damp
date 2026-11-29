@@ -19,14 +19,14 @@ variable (p : Prims) (env : Env)
 
 theorem add_swap_eval (a b : Expr) : (Expr.add b a).eval p env = (Expr.add a b).eval p env := by
   cases ha : a.eval p env <;> cases hb : b.eval p env <;>
-    simp [Expr.eval, ha, hb, Algebra.fr_add_comm]
+    simp [Expr.eval_add, ha, hb, Algebra.fr_add_comm]
 
 theorem mul_swap_eval (a b : Expr) : (Expr.mul b a).eval p env = (Expr.mul a b).eval p env := by
   cases ha : a.eval p env <;> cases hb : b.eval p env <;>
-    simp [Expr.eval, ha, hb, Algebra.fr_mul_comm]
+    simp [Expr.eval_mul, ha, hb, Algebra.fr_mul_comm]
 
 theorem eq_swap_eval (a b : Expr) : (Expr.eq b a).eval p env = (Expr.eq a b).eval p env := by
-  cases ha : a.eval p env <;> cases hb : b.eval p env <;> simp [Expr.eval, ha, hb]
+  cases ha : a.eval p env <;> cases hb : b.eval p env <;> simp [Expr.eval_eq, ha, hb]
   rename_i x y
   by_cases h : x = y
   · subst h; rfl
@@ -45,26 +45,27 @@ theorem Expr.commuteK_eval : ∀ e : Expr, e.commuteK.1.eval p env = e.eval p en
   | .add a b => by
       simp only [Expr.commuteK]
       rw [commuteNode_eval p env 3 .add (add_swap_eval p env)]
-      simp only [Expr.eval, Expr.commuteK_eval a, Expr.commuteK_eval b]
+      simp only [Expr.eval_add, Expr.commuteK_eval a, Expr.commuteK_eval b]
   | .mul a b => by
       simp only [Expr.commuteK]
       rw [commuteNode_eval p env 4 .mul (mul_swap_eval p env)]
-      simp only [Expr.eval, Expr.commuteK_eval a, Expr.commuteK_eval b]
+      simp only [Expr.eval_mul, Expr.commuteK_eval a, Expr.commuteK_eval b]
   | .eq a b => by
       simp only [Expr.commuteK]
       rw [commuteNode_eval p env 5 .eq (eq_swap_eval p env)]
-      simp only [Expr.eval, Expr.commuteK_eval a, Expr.commuteK_eval b]
-  | .neg a => by simp only [Expr.commuteK, Expr.eval, Expr.commuteK_eval a]
-  | .lt bits a b => by simp only [Expr.commuteK, Expr.eval, Expr.commuteK_eval a, Expr.commuteK_eval b]
+      simp only [Expr.eval_eq, Expr.commuteK_eval a, Expr.commuteK_eval b]
+  | .neg a => by simp only [Expr.commuteK, Expr.eval_neg, Expr.commuteK_eval a]
+  | .lt bits a b => by simp only [Expr.commuteK, Expr.eval_lt, Expr.commuteK_eval a, Expr.commuteK_eval b]
   | .select c a b => by
-      simp only [Expr.commuteK, Expr.eval, Expr.commuteK_eval c, Expr.commuteK_eval a, Expr.commuteK_eval b]
-  | .divmod quot bits a => by simp only [Expr.commuteK, Expr.eval, Expr.commuteK_eval a]
-  | .hash xs => by simp only [Expr.commuteK, Expr.eval, Expr.commuteKList_eval xs]
-  | .phash high align xs => by simp only [Expr.commuteK, Expr.eval, Expr.commuteKList_eval xs]
-  | .disclose a => by simp only [Expr.commuteK, Expr.eval, Expr.commuteK_eval a]
+      simp only [Expr.commuteK, Expr.eval_select, Expr.commuteK_eval c, Expr.commuteK_eval a, Expr.commuteK_eval b]
+  | .divmod quot bits a => by simp only [Expr.commuteK, Expr.eval_divmod, Expr.commuteK_eval a]
+  | .hash xs => by simp only [Expr.commuteK, Expr.eval_hash, Expr.commuteKList_eval xs]
+  | .phash high align xs => by simp only [Expr.commuteK, Expr.eval_phash, Expr.commuteKList_eval xs]
+  | .disclose a => by simp only [Expr.commuteK, Expr.eval_disclose, Expr.commuteK_eval a]
   | .var _ => rfl
   | .const _ => rfl
   | .invalid _ => rfl
+  | .zop _ _ => rfl
 theorem Expr.commuteKList_eval : ∀ xs : List Expr,
     Expr.evalList p env (Expr.commuteKList xs).1 = Expr.evalList p env xs
   | [] => rfl

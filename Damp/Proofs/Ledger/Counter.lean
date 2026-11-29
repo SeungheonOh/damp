@@ -51,7 +51,7 @@ theorem Counter.increment_spec (amount : Uint16) (k : Fr)
   have he : emitted (c.increment amount) = some [.idx false true c.path, .addi amount.expr, .ins true c.path.length] := rfl
   rw [he, hpath]
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt c.index]⟩], .addi k, .ins true 1], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -83,7 +83,7 @@ theorem Counter.decrement_spec (amount : Uint16) (k : Fr)
   have he : emitted (c.decrement amount) = some [.idx false true c.path, .subi amount.expr, .ins true c.path.length] := rfl
   rw [he, hpath]
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt c.index]⟩], .subi k, .ins true 1], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -149,7 +149,7 @@ theorem Counter.increment_total (amount : Uint16) (k : Fr)
   · have he : emitted (c.increment amount) = some [.idx false true c.path, .addi amount.expr, .ins true c.path.length] := rfl
     rw [he, hpath]
     refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt c.index]⟩], .addi k, .ins true 1], ?_, ?_⟩
-    · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval]
+    · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
     · rw [ledgerOracle_of_toR_none H (o := .addi k) (by simp) (toR_addi_large hk32)]
       simp [hk32]
 
@@ -170,21 +170,23 @@ theorem Counter.decrement_total (amount : Uint16) (k : Fr)
   · have he : emitted (c.decrement amount) = some [.idx false true c.path, .subi amount.expr, .ins true c.path.length] := rfl
     rw [he, hpath]
     refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt c.index]⟩], .subi k, .ins true 1], ?_, ?_⟩
-    · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval]
+    · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
     · rw [ledgerOracle_of_toR_none H (o := .subi k) (by simp) (toR_subi_large hk32)]
       simp [hk32]
 
 /-- `Counter.read`: the counter's value, as one field element; the ledger is unchanged. -/
 theorem Counter.read_spec
     (hpath : c.path = [fieldKey c.index]) (hst : σ.state = .array fields)
-    (hf : fields[c.index]? = some (.cell ⟨a, [n]⟩)) (hn : n < 2 ^ 64) (hb : c.index < 256) (hwf : σ.WF) :
+    (hf : fields[c.index]? = some (.cell ⟨a, [n]⟩)) (hn : n < 2 ^ 64) (hb : c.index < 256) (hwf : σ.WF)
+    (hrn : ReadsNative Uint64 env) :
     ∃ req, (emitted c.read).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofNat n], σ) := by
   have he : c.read = ledgerRead Uint64 (fun es =>
       [.dup 0, .idx false false c.path, .popeq true [.bytes 8] es]) := rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt c.index]⟩], .popeq true [.bytes 8] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -201,7 +203,7 @@ theorem Counter.read_spec
 theorem Counter.lessThan_spec (threshold : Uint64) (t : Fr)
     (hpath : c.path = [fieldKey c.index]) (hst : σ.state = .array fields)
     (hf : fields[c.index]? = some (.cell ⟨a, [n]⟩)) (hn : n < 2 ^ 64) (hb : c.index < 256) (hwf : σ.WF)
-    (ht : Expr.eval p env threshold.expr = some t) (ht64 : t.val < 2 ^ 64) :
+    (ht : Expr.eval p env threshold.expr = some t) (ht64 : t.val < 2 ^ 64) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (c.lessThan threshold)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (decide (n < t.val))], σ) := by
   have he : c.lessThan threshold = ledgerRead Boolean (fun es =>
@@ -210,7 +212,8 @@ theorem Counter.lessThan_spec (threshold : Uint64) (t : Fr)
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt c.index]⟩], .push false ⟨[.bytes 8], [t]⟩, .lt,
     .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, ht]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, ht]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -231,11 +234,12 @@ theorem Counter.lessThan_spec (threshold : Uint64) (t : Fr)
 theorem Counter.lessThan_total (threshold : Uint64) (t : Fr)
     (hpath : c.path = [fieldKey c.index]) (hst : σ.state = .array fields)
     (hf : fields[c.index]? = some (.cell ⟨a, [n]⟩)) (hn : n < 2 ^ 64) (hb : c.index < 256) (hwf : σ.WF)
-    (ht : Expr.eval p env threshold.expr = some t) :
+    (ht : Expr.eval p env threshold.expr = some t) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (c.lessThan threshold)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = if t.val < 2 ^ 64 then some ([Fr.ofBool (decide (n < t.val))], σ) else none := by
   by_cases ht64 : t.val < 2 ^ 64
   · obtain ⟨req, h1, h2⟩ := Counter.lessThan_spec H c p env σ fields a n threshold t hpath hst hf hn hb hwf ht ht64
+      hrn
     exact ⟨req, h1, by rw [h2]; simp [ht64]⟩
   · have he : c.lessThan threshold = ledgerRead Boolean (fun es =>
         [.dup 0, .idx false false c.path, .push false ⟨[.bytes 8], [threshold.expr]⟩, .lt,
@@ -243,7 +247,8 @@ theorem Counter.lessThan_total (threshold : Uint64) (t : Fr)
     rw [he, emitted_ledgerRead, hpath]
     refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt c.index]⟩], .push false ⟨[.bytes 8], [t]⟩, .lt,
       .popeq true [.bytes 1] []], ?_, ?_⟩
-    · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, ht]
+    · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+      simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, ht]
     · rw [ledgerOracle_of_toR_none H (o := .push false ⟨[.bytes 8], [t]⟩) (by simp)
         (by simp [Op.toR, AV.ofAligned, AV.ofFields, atomWidth, atomOfFields, atomFits, ht64])]
       simp [ht64]
@@ -260,7 +265,7 @@ theorem Counter.resetToDefault_spec
   refine ⟨[.push false ⟨[.bytes 1], [Fr.ofInt c.index]⟩, .pushState true (.cell ⟨[.bytes 8], [0]⟩),
     .ins false 1], ?_, ?_⟩
   · simp [resetOps, insCached, Counter.initial, Exec.request, Op.mapM, StateLit.mapM, Aligned.mapM,
-      Exec.blank, fieldKey, Expr.eval]
+      Exec.blank, fieldKey]
     rfl
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
@@ -278,7 +283,7 @@ theorem Counter.increment_read (amount : Uint16) (k : Fr)
     (hpath : c.path = [fieldKey c.index]) (hst : σ.state = .array fields)
     (hf : fields[c.index]? = some (.cell ⟨a, [n]⟩)) (hn : n < 2 ^ 64) (hb : c.index < 256) (hwf : σ.WF)
     (hk : Expr.eval p env amount.expr = some k) (hk32 : k.val < 2 ^ 32) (hov : n + k.val < 2 ^ 64)
-    (env' : Env) :
+    (env' : Env) (hrn : ReadsNative Uint64 env') :
     ∃ req₁ req₂ σ₁, (emitted (c.increment amount)).bind (Exec.request p env) = some req₁ ∧
       ledgerOracle H req₁ σ = some ([], σ₁) ∧
       (emitted c.read).bind (Exec.request p env') = some req₂ ∧
@@ -293,7 +298,7 @@ theorem Counter.increment_read (amount : Uint16) (k : Fr)
     simpa [LedgerState.WF, LedgerState.setField, hst] using hwf
   obtain ⟨req₂, h3, h4⟩ := Counter.read_spec H c p env' (σ.setField c.index (.cell (AV.ofU64 (n + k.val))))
     (fields.set c.index (.cell (AV.ofU64 (n + k.val)))) [.bytes 8] (n + k.val) hpath hst'
-    (by simp [hi, AV.ofU64]) hov hb hwf'
+    (by simp [hi, AV.ofU64]) hov hb hwf' hrn
   exact ⟨req₁, req₂, _, h1, h2, h3, h4⟩
 
 end

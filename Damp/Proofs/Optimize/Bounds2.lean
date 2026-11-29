@@ -17,7 +17,6 @@ runs through exactly the same states as the original.
 -/
 import Damp.Optimize.Bounds2
 import Damp.Proofs.Optimize.Bounds
-import Damp.Proofs.Prune
 
 set_option linter.unusedSimpArgs false
 
@@ -66,7 +65,7 @@ theorem forgetRel_holds {env r : Env} {R : Rel} {vs : List Var} (h : RHolds p en
     simp at hc
   have ag : ∀ e : Expr, (∀ u, u ∈ e.vars → u ∈ g.vars ++ a.vars ++ b.vars) →
       e.eval p r = e.eval p env :=
-    fun e he => Emit.eval_congr p e (fun u hu => hout u (hnot u (he u hu)))
+    fun e he => Expr.eval_congr_vars p e (fun u hu => hout u (hnot u (he u hu)))
   rw [ag g (fun u hu => by simp [hu])] at hg
   rw [ag a (fun u hu => by simp [hu])] at ha
   rw [ag b (fun u hu => by simp [hu])] at hb
@@ -76,7 +75,8 @@ theorem forgetRel_holds {env r : Env} {R : Rel} {vs : List Var} (h : RHolds p en
 theorem notLt_spec {n : Nat} {a b : Expr} {A B : Fr}
     (h : (Expr.select (.lt n a b) (.const 0) (.const 1)).eval p env = some 1)
     (ha : a.eval p env = some A) (hb : b.eval p env = some B) : B.val ≤ A.val := by
-  simp only [Expr.eval, ha, hb, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at h
+  simp only [Expr.eval_select, Expr.eval_lt, Expr.eval_const, ha, hb, Option.bind_eq_bind,
+    Option.bind_some, Option.pure_def] at h
   split at h
   · simp only [Option.bind_some, Option.bind_eq_some_iff] at h
     obtain ⟨bc, hbc, h⟩ := h
@@ -95,7 +95,7 @@ theorem notLt_spec {n : Nat} {a b : Expr} {A B : Fr}
 theorem select_eval_some {env : Env} {c a b : Expr} {x : Fr} (h : (Expr.select c a b).eval p env = some x) :
     ∃ C A B bc, c.eval p env = some C ∧ a.eval p env = some A ∧ b.eval p env = some B ∧
       asBool C = some bc ∧ x = if bc then A else B := by
-  simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+  simp only [Expr.eval_select, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
     Option.some.injEq] at h
   obtain ⟨C, hc, A, ha, B, hb, bc, hbc, h⟩ := h
   exact ⟨C, A, B, bc, hc, ha, hb, hbc, h.symm⟩
@@ -150,8 +150,8 @@ theorem ub2_spec (p : Prims) {env : Env} {f : UB} {R : Rel} (hf : Holds env f) (
   · next a b =>
     split at hb
     · next hc =>
-      simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-        Option.some.injEq] at he
+      simp only [Expr.eval_add, Expr.eval_neg, Option.bind_eq_bind, Option.pure_def,
+        Option.bind_eq_some_iff, Option.some.injEq] at he
       obtain ⟨A, ha, Bv, ⟨B', hb', rfl⟩, rfl⟩ := he
       have hle := hR _ a b (contains_mem hc) 1 A B' rfl ha hb' rfl
       rw [val_sub hle]
@@ -171,8 +171,8 @@ theorem ub2_spec (p : Prims) {env : Env} {f : UB} {R : Rel} (hf : Holds env f) (
         simp only [Option.some.injEq] at hb
         subst hb
         obtain ⟨G, V, D, bg, hg, hv, hd, hbg, he⟩ := select_eval_some he
-        simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-          Option.some.injEq] at hv
+        simp only [Expr.eval_add, Expr.eval_neg, Option.bind_eq_bind, Option.pure_def,
+          Option.bind_eq_some_iff, Option.some.injEq] at hv
         obtain ⟨A, ha, Bv, ⟨B', hb', rfl⟩, rfl⟩ := hv
         have hG := asBool_some hbg
         cases bg
@@ -207,6 +207,10 @@ def boundVars : Stmt → List Var
   | .bind v _ _ => [v]
   | .witness _ _ _ outs _ => outs.map (·.1)
   | .ledger _ reads _ => reads
+  | .bindVal v _ _ => [v]
+  | .unpack _ _ outs => outs
+  | .witnessTyped _ _ _ outs _ => outs.map (·.1)
+  | .ledgerTyped _ reads _ => ledgerTypedBoundVars reads
   | _ => []
 
 theorem exec_frame (p : Prims) {s s' : RunState} (st : Stmt) (h : st.exec p s = some s') :
@@ -217,6 +221,11 @@ theorem exec_frame (p : Prims) {s s' : RunState} (st : Stmt) (h : st.exec p s = 
         Option.some.injEq] at h
       obtain ⟨x, _, rfl⟩ := h
       intro w hw; simp only [boundVars, List.mem_singleton] at hw; simp [Env.set, hw]
+  | bindVal v hint e =>
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+        Option.some.injEq] at h
+      obtain ⟨x, _, rfl⟩ := h
+      intro w hw; simp only [boundVars, List.mem_singleton] at hw; exact Env.setVal_ne _ hw x
   | assert c msg =>
       simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨x, _, b, _, h⟩ := h
@@ -229,7 +238,18 @@ theorem exec_frame (p : Prims) {s s' : RunState} (st : Stmt) (h : st.exec p s = 
       split at h
       · simp only [Option.pure_def, Option.some.injEq] at h; subst h; exact fun _ _ => rfl
       · cases h
-  | witness g name args outs shape =>
+  | constrainEq a b =>
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff] at h
+      obtain ⟨va, _, vb, _, h⟩ := h
+      split at h <;> cases h
+      exact fun _ _ => rfl
+  | unpack op inp outs =>
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff] at h
+      obtain ⟨v, _, vs, hvs, h⟩ := h
+      split at h
+      · next hlen => cases h; exact (unpack_post s.env hvs hlen).1
+      · cases h
+  | witness g name args outs shape | witnessTyped g name args outs shape =>
       simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨gx, _, h⟩ := h
       split at h
@@ -237,8 +257,8 @@ theorem exec_frame (p : Prims) {s s' : RunState} (st : Stmt) (h : st.exec p s = 
       · simp only [Option.bind_eq_some_iff] at h
         obtain ⟨act, _, ⟨r, pv⟩, hrd, h⟩ := h
         simp only [Option.pure_def, Option.some.injEq] at h; subst h
-        exact (readAll_post hrd).1
-  | ledger g reads ops =>
+        first | exact (readAll_post hrd).1 | exact readAllTyped_unchanged hrd
+  | ledger g reads ops | ledgerTyped g reads ops =>
       simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨gx, _, h⟩ := h
       split at h
@@ -246,31 +266,22 @@ theorem exec_frame (p : Prims) {s s' : RunState} (st : Stmt) (h : st.exec p s = 
       · simp only [Option.bind_eq_some_iff] at h
         obtain ⟨act, _, ⟨r, pv⟩, hrd, gs, _, h⟩ := h
         simp only [Option.pure_def, Option.some.injEq] at h; subst h
-        have hout := (readAll_post hrd).1
-        rw [reads_vars] at hout
-        exact hout
+        first
+          | exact readLedgerTyped_unchanged hrd
+          | have hout := (readAll_post hrd).1
+            rw [reads_vars] at hout
+            exact hout
 
 theorem step_frame {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {s s' : Exec.State ω σ} (st : Stmt)
     (h : Exec.step p O s st = some s') : ∀ w, w ∉ boundVars st → s'.env w = s.env w := by
+  by_cases hl : Exec.Stmt.isLocal st = true
+  · rw [Exec.step_local p O hl] at h
+    simp only [Option.map_eq_some_iff] at h
+    obtain ⟨r, hr, rfl⟩ := h
+    exact exec_frame p st hr
   cases st with
-  | bind v hint e =>
-      simp only [Exec.step, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-        Option.some.injEq] at h
-      obtain ⟨x, _, rfl⟩ := h
-      intro w hw; simp only [boundVars, List.mem_singleton] at hw; simp [Env.set, hw]
-  | assert c msg =>
-      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-      obtain ⟨x, _, b, _, h⟩ := h
-      cases b
-      · simp at h
-      · simp only [ite_true, Option.pure_def, Option.some.injEq] at h; subst h; exact fun _ _ => rfl
-  | constrain e r =>
-      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-      obtain ⟨x, _, h⟩ := h
-      split at h
-      · simp only [Option.pure_def, Option.some.injEq] at h; subst h; exact fun _ _ => rfl
-      · cases h
-  | witness g name args outs shape =>
+  | bind | assert | constrain | bindVal | constrainEq | unpack => simp [Exec.Stmt.isLocal] at hl
+  | witness g name args outs shape | witnessTyped g name args outs shape =>
       simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨gx, _, h⟩ := h
       split at h
@@ -289,12 +300,16 @@ theorem step_frame {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {s s' : E
         · simp only [Option.bind_eq_some_iff] at h
           obtain ⟨_, _, ⟨vals, pv⟩, _, r, hasg, h⟩ := h
           simp only [Option.pure_def, Option.some.injEq] at h; subst h
-          exact (assign_post hasg).1
+          first | exact (assign_post hasg).1 | exact Exec.assignTyped_unchanged p hasg
         · simp only [Option.bind_eq_some_iff] at h
-          obtain ⟨r, hasg, h⟩ := h
-          simp only [Option.pure_def, Option.some.injEq] at h; subst h
-          exact (assign_post hasg).1
-  | ledger g reads ops =>
+          first
+            | obtain ⟨r, hasg, h⟩ := h
+              simp only [Option.pure_def, Option.some.injEq] at h; subst h
+              exact (assign_post hasg).1
+            | obtain ⟨⟨r, _⟩, hrd, h⟩ := h
+              simp only [Option.pure_def, Option.some.injEq] at h; subst h
+              exact readAllTyped_unchanged hrd
+  | ledger g reads ops | ledgerTyped g reads ops =>
       simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨gx, _, h⟩ := h
       split at h
@@ -305,15 +320,21 @@ theorem step_frame {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {s s' : E
         · simp only [Option.bind_eq_some_iff] at h
           obtain ⟨_, _, ⟨vals, lg⟩, _, r, hasg, gs, _, h⟩ := h
           simp only [Option.pure_def, Option.some.injEq] at h; subst h
-          have hout := (assign_post hasg).1
-          rw [reads_vars] at hout
-          exact hout
+          first
+            | exact Exec.assignLedgerTyped_unchanged p hasg
+            | have hout := (assign_post hasg).1
+              rw [reads_vars] at hout
+              exact hout
         · simp only [Option.bind_eq_some_iff] at h
-          obtain ⟨r, hasg, gs, _, h⟩ := h
-          simp only [Option.pure_def, Option.some.injEq] at h; subst h
-          have hout := (assign_post hasg).1
-          rw [reads_vars] at hout
-          exact hout
+          first
+            | obtain ⟨r, hasg, gs, _, h⟩ := h
+              simp only [Option.pure_def, Option.some.injEq] at h; subst h
+              have hout := (assign_post hasg).1
+              rw [reads_vars] at hout
+              exact hout
+            | obtain ⟨⟨r, _⟩, hrd, gs, _, h⟩ := h
+              simp only [Option.pure_def, Option.some.injEq] at h; subst h
+              exact readLedgerTyped_unchanged hrd
 
 /-- The relational facts after a statement, from those before it and how the
     statement leaves the environment. -/
@@ -322,15 +343,17 @@ theorem stmt_rel (p : Prims) {f : UB} {R : Rel} {env r : Env} (hR : RHolds p env
     (hassert : ∀ c msg, st = .assert c msg → r = env ∧ ∃ x, c.eval p env = some x ∧ asBool x = some true) :
     RHolds p r (stmt f R st).2.2 := by
   cases st with
-  | bind v hint e => exact forgetRel_holds hR hframe
   | assert c msg =>
       obtain ⟨rfl, x, hx, ht⟩ := hassert c msg rfl
       exact assertRel_holds hR hx ht
   | constrain e r' =>
       have : r = env := funext fun w => hframe w (by simp [boundVars])
       subst this; exact hR
-  | witness g name args outs shape => exact forgetRel_holds hR hframe
-  | ledger g reads ops => exact forgetRel_holds hR hframe
+  | constrainEq a b =>
+      have : r = env := funext fun w => hframe w (by simp [boundVars])
+      subst this; exact hR
+  | bind | bindVal | unpack | witness | ledger | witnessTyped | ledgerTyped =>
+      exact forgetRel_holds hR hframe
 
 /-! ## Statements, in the semantics -/
 
@@ -358,12 +381,10 @@ theorem stmt_exec {f : UB} {R : Rel} {s : RunState} (hf : Holds s.env f) (hR : R
       simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
         Option.some.injEq] at h
       obtain ⟨x, hx, rfl⟩ := h
-      refine learn_holds (forget_holds hf ?_) ?_
-      · intro w hw; simp at hw; simp [Env.set, hw]
-      · intro B hB
-        simp only [Env.set, ite_true]
-        exact ub2_spec p hf hR e hx hB
-  | assert c msg => exact ⟨hb.1, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
+      refine learn_holds
+        (holds_cons (forget_holds hf ?_) (Env.set_self ..) (Nat.le_sub_one_of_lt x.isLt)) ?_
+      · intro w hw; simp at hw; simp [Env.set, Env.setVal, hw]
+      · exact fun B hB => ⟨x, Env.set_self .., ub2_spec p hf hR e hx hB⟩
   | constrain e r =>
       refine ⟨?_, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
       simp only [stmt]
@@ -372,8 +393,7 @@ theorem stmt_exec {f : UB} {R : Rel} {s : RunState} (hf : Holds s.env f) (hR : R
         obtain ⟨x, hx, hh⟩ := implied2_spec p hf hR hi
         simp [execAll, Stmt.exec, Option.bind_eq_bind, hx, hh]
       · exact hb.1
-  | witness g name args outs shape => exact ⟨hb.1, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
-  | ledger g reads ops => exact ⟨hb.1, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
+  | _ => exact ⟨hb.1, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
 
 theorem stmts_exec : ∀ (f : UB) (R : Rel) (l : List Stmt) (s : RunState), Holds s.env f → RHolds p s.env R →
     execAll p (stmts f R l).1 s = execAll p l s ∧
@@ -421,12 +441,10 @@ theorem stmt_step {f : UB} {R : Rel} {s : Exec.State ω σ} (hf : Holds s.env f)
       simp only [Exec.step, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
         Option.some.injEq] at h
       obtain ⟨x, hx, rfl⟩ := h
-      refine learn_holds (forget_holds hf ?_) ?_
-      · intro w hw; simp at hw; simp [Env.set, hw]
-      · intro B hB
-        simp only [Env.set, ite_true]
-        exact ub2_spec p hf hR e hx hB
-  | assert c msg => exact ⟨hb.1, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
+      refine learn_holds
+        (holds_cons (forget_holds hf ?_) (Env.set_self ..) (Nat.le_sub_one_of_lt x.isLt)) ?_
+      · intro w hw; simp at hw; simp [Env.set, Env.setVal, hw]
+      · exact fun B hB => ⟨x, Env.set_self .., ub2_spec p hf hR e hx hB⟩
   | constrain e r =>
       refine ⟨?_, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
       simp only [stmt]
@@ -435,8 +453,7 @@ theorem stmt_step {f : UB} {R : Rel} {s : Exec.State ω σ} (hf : Holds s.env f)
         obtain ⟨x, hx, hh⟩ := implied2_spec p hf hR hi
         simp [Exec.steps, Exec.step, Option.bind_eq_bind, hx, hh]
       · exact hb.1
-  | witness g name args outs shape => exact ⟨hb.1, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
-  | ledger g reads ops => exact ⟨hb.1, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
+  | _ => exact ⟨hb.1, fun s' h => ⟨hb.2 s' h, hrel s' h⟩⟩
 
 theorem stmts_steps : ∀ (f : UB) (R : Rel) (l : List Stmt) (s : Exec.State ω σ), Holds s.env f →
     RHolds p s.env R →
@@ -486,36 +503,40 @@ open Damp.Zkir (Prims)
 theorem Circuit.bounds2_run (p : Prims) (c : Circuit) (inputs priv pub : List Fr) :
     c.bounds2.run p inputs priv pub = c.run p inputs priv pub := by
   simp only [Circuit.run, Circuit.bounds2, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
+      have h0 := Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb
       simp only [Option.bind_some]
-      obtain ⟨h1, h2⟩ := Bounds2.stmts_exec p [] [] c.body.toList { env := env0, priv, pub }
-        (Bounds.holds_nil _) (Bounds2.rholds_nil _)
+      obtain ⟨h1, h2⟩ := Bounds2.stmts_exec p _ [] c.body.toList { env := env0, priv, pub }
+        h0 (Bounds2.rholds_nil _)
       rw [h1]
       cases h : execAll p c.body.toList { env := env0, priv, pub } with
       | none => rfl
       | some s' =>
           simp only [Option.bind_some]
-          rw [Bounds.tighten_evalList p (h2 s' h)]
+          rw [Circuit.mapNativeOutputs, evalOutputs_mapNativeOutputs p _ _
+            (Bounds.tighten_eval p (h2 s' h))]
 
 /-- The executor runs the rewritten circuit exactly as the original. -/
 theorem Circuit.bounds2_runExec {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (c : Circuit)
     (inputs : List Fr) (private_ : ω) (ledger : σ) :
     Exec.run p O c.bounds2 inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
   simp only [Exec.run, Circuit.bounds2, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
+      have h0 := Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb
       simp only [Option.bind_some]
-      obtain ⟨h1, h2⟩ := Bounds2.stmts_steps p O [] [] c.body.toList { env := env0, private_, ledger }
-        (Bounds.holds_nil _) (Bounds2.rholds_nil _)
+      obtain ⟨h1, h2⟩ := Bounds2.stmts_steps p O _ [] c.body.toList { env := env0, private_, ledger }
+        h0 (Bounds2.rholds_nil _)
       rw [h1]
       cases h : Exec.steps p O c.body.toList { env := env0, private_, ledger } with
       | none => rfl
       | some s' =>
           simp only [Option.bind_some]
-          rw [Bounds.tighten_evalList p (h2 s' h)]
+          rw [Circuit.mapNativeOutputs, evalOutputs_mapNativeOutputs p _ _
+            (Bounds.tighten_eval p (h2 s' h))]
 
 /-- The value-range pass with relational facts is sound. -/
 theorem Circuit.bounds2_sound : Pass.Sound Circuit.bounds2 :=
@@ -527,6 +548,6 @@ theorem Circuit.bounds2_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) :
     c.bounds2.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.bounds2, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact Bounds2.stmts_ledgerProblem [] [] _ h
+  exact Bounds2.stmts_ledgerProblem _ [] _ h
 
 end Damp.IR

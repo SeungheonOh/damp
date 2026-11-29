@@ -34,25 +34,25 @@ theorem decideLt_spec {env : Env} {f : UB} (hf : Holds env f) {bits : Nat} {a b 
       obtain ⟨⟨⟨⟨hbits, hfa⟩, _⟩, hta⟩, _⟩ := hc
       obtain ⟨xa, ha⟩ := totalB_eval p hf a hta
       have h1 := fits_spec p hf hfa ha
-      simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, ha, Zkir.fitsBits, Zkir.frBits, hbits, h1]
+      simp [Option.bind_eq_bind, Option.pure_def, ha, Zkir.fitsBits, Zkir.frBits, hbits, h1]
     · simp only [heq, Bool.false_eq_true, ite_false] at h
       exact Bounds.decideLt_spec p hf h
   · cases h
 
 theorem tighten_eval {env : Env} {f : UB} (hf : Holds env f) :
     ∀ e : Expr, (tighten f e).eval p env = e.eval p env
-  | .add a b => by simp only [tighten, Expr.eval, tighten_eval hf a, tighten_eval hf b]
-  | .mul a b => by simp only [tighten, Expr.eval, tighten_eval hf a, tighten_eval hf b]
-  | .eq a b => by simp only [tighten, Expr.eval, tighten_eval hf a, tighten_eval hf b]
-  | .neg a => by simp only [tighten, Expr.eval, tighten_eval hf a]
-  | .disclose a => by simp only [tighten, Expr.eval, tighten_eval hf a]
-  | .select c a b => by simp only [tighten, Expr.eval, tighten_eval hf c, tighten_eval hf a, tighten_eval hf b]
+  | .add a b => by simp only [tighten, Expr.eval_add, tighten_eval hf a, tighten_eval hf b]
+  | .mul a b => by simp only [tighten, Expr.eval_mul, tighten_eval hf a, tighten_eval hf b]
+  | .eq a b => by simp only [tighten, Expr.eval_eq, tighten_eval hf a, tighten_eval hf b]
+  | .neg a => by simp only [tighten, Expr.eval_neg, tighten_eval hf a]
+  | .disclose a => by simp only [tighten, Expr.eval_disclose, tighten_eval hf a]
+  | .select c a b => by simp only [tighten, Expr.eval_select, tighten_eval hf c, tighten_eval hf a, tighten_eval hf b]
   | .lt bits a b => by
       simp only [tighten]
       split
       · next h => rw [decideLt_spec hf h]; rfl
       · next h => rw [decideLt_spec hf h]; rfl
-      · simp only [Expr.eval, tighten_eval hf a, tighten_eval hf b]
+      · simp only [Expr.eval_lt, tighten_eval hf a, tighten_eval hf b]
   | .divmod quot bits a => by
       simp only [tighten]
       split
@@ -61,7 +61,7 @@ theorem tighten_eval {env : Env} {f : UB} (hf : Holds env f) :
         cases quot
         · simp only [Bool.false_eq_true, ite_false]
           rw [tighten_eval hf a]
-          simp only [Expr.eval, Option.bind_eq_bind, Option.pure_def]
+          simp only [Expr.eval_divmod, Option.bind_eq_bind, Option.pure_def]
           cases ha : a.eval p env with
           | none => rfl
           | some xa =>
@@ -72,11 +72,11 @@ theorem tighten_eval {env : Env} {f : UB} (hf : Holds env f) :
           · next ht =>
             obtain ⟨xa, ha⟩ := totalB_eval p hf a ht
             have := fits_spec p hf hc.2 ha
-            simp [Expr.eval, ha, hc.1, Nat.div_eq_of_lt this]
+            simp [ha, hc.1, Nat.div_eq_of_lt this]
             rfl
-          · simp only [Expr.eval, tighten_eval hf a]
-      · simp only [Expr.eval, tighten_eval hf a]
-  | .var _ | .const _ | .hash _ | .phash .. | .invalid _ => by simp only [tighten]
+          · simp only [Expr.eval_divmod, tighten_eval hf a]
+      · simp only [Expr.eval_divmod, tighten_eval hf a]
+  | .var _ | .const _ | .hash _ | .phash .. | .invalid _ | .zop .. => by simp only [tighten]
 
 theorem tighten_evalList {env : Env} {f : UB} (hf : Holds env f) :
     ∀ xs : List Expr, Expr.evalList p env (xs.map (tighten f)) = Expr.evalList p env xs
@@ -157,49 +157,33 @@ private theorem hashFacts_holds_of_no_bad {D : Defs} {GZ : GuardZero} {s : Stmt}
     Holds env' (hashFacts D GZ s) := by
   intro v B hm
   obtain ⟨hnot, e, w, hslot, rfl, hkind⟩ := hashFacts_mem hm
-  have hlt : (env v).val < 2 ^ w := by
-    by_cases hlt : (env v).val < 2 ^ w
-    · exact hlt
-    · exfalso
-      apply hno e w hslot
-      rcases hkind with rfl | ⟨c, a, b, rfl, hbranch⟩
-      · intro x hx
-        simp only [Expr.eval, Option.some.injEq] at hx
-        subst hx; exact hlt
-      · intro x hx
-        simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-          Option.some.injEq] at hx
-        obtain ⟨cv, hc, av, ha, bv, hb, cb, hcb, rfl⟩ := hx
-        rcases hbranch with ⟨rfl, hgz⟩ | ⟨rfl, hgz⟩
-        · cases cb with
-          | true =>
-              simp only [Expr.eval, Option.some.injEq] at ha
-              subst ha; exact hlt
-          | false =>
-              have hcv : cv = 0 := asBool_zero_hb hcb
-              subst hcv
-              have h0 := isGuardZero_eval hD hGZ hgz hc
-              simp only [Expr.eval, Option.some.injEq] at h0
-              have hv0 : env v = 0 := h0
-              simp [Expr.eval] at ha
-              subst ha
-              exact False.elim (hlt (by rw [hv0]; exact Nat.two_pow_pos w))
-        · cases cb with
-          | false =>
-              simp only [Expr.eval, Option.some.injEq] at hb
-              subst hb; exact hlt
-          | true =>
-              have hcv : cv = 1 := asBool_one_hb hcb
-              subst hcv
-              have h0 := isGuardZero_eval hD hGZ hgz hc
-              simp only [Expr.eval, Option.some.injEq] at h0
-              have hv0 : env v = 0 := h0
-              simp [Expr.eval] at hb
-              subst hb
-              exact False.elim (hlt (by rw [hv0]; exact Nat.two_pow_pos w))
-  have hpos : 0 < 2 ^ w := Nat.two_pow_pos w
-  rw [hkeep v hnot]
-  omega
+  have hgood : ∃ x, env v = .native x ∧ x.val < 2 ^ w := by
+    refine Classical.byContradiction fun hbad => hno e w hslot ?_
+    have hvar : ∀ x, (Expr.var v).eval p env = some x → ¬ x.val < 2 ^ w := fun x hx hlt =>
+      hbad ⟨x, by cases hv : env v <;> simp_all, hlt⟩
+    have hzero : (Expr.var v).eval p env ≠ some 0 := fun h0 =>
+      hbad ⟨0, by cases hv : env v <;> simp_all, by simp [Fr.val_zero, Nat.two_pow_pos w]⟩
+    rcases hkind with rfl | ⟨c, a, b, rfl, hbranch⟩
+    · exact hvar
+    · intro x hx
+      simp only [Expr.eval_select, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+        Option.some.injEq] at hx
+      obtain ⟨cv, hc, av, ha, bv, hb, cb, hcb, rfl⟩ := hx
+      rcases hbranch with ⟨rfl, hgz⟩ | ⟨rfl, hgz⟩
+      · cases cb with
+        | true => exact hvar av ha
+        | false =>
+            have hcv : cv = 0 := asBool_zero_hb hcb
+            subst hcv
+            exact absurd (isGuardZero_eval hD hGZ hgz hc) hzero
+      · cases cb with
+        | false => exact hvar bv hb
+        | true =>
+            have hcv : cv = 1 := asBool_one_hb hcb
+            subst hcv
+            exact absurd (isGuardZero_eval hD hGZ hgz hc) hzero
+  obtain ⟨x, hx, hlt⟩ := hgood
+  exact ⟨x, by rw [hkeep v hnot]; exact hx, by omega⟩
 
 theorem hashFacts_holds_exec {D : Defs} {GZ : GuardZero} {st st' : RunState}
     (hD : D.Valid p st.env) (hGZ : GuardZero.Valid p st.env GZ)
@@ -264,7 +248,8 @@ theorem stmt_exec {D : Defs} {GZ : GuardZero} {f : UB} {st : RunState}
         simp only [Bounds.stmt, himp, ite_true, execAll] at h1
         exact h1
       · simp only [execAll_single, Stmt.exec, tighten_eval hf]
-  | witness _ _ _ _ _ | ledger _ _ _ => simp only [stmt, execAll_single]
+  | witness _ _ _ _ _ | ledger _ _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _
+  | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => simp only [stmt, execAll_single]
 
 theorem stmts_exec : ∀ (D : Defs) (GZ : GuardZero) (f : UB) (l : List Stmt) (st : RunState),
     D.Valid p st.env → GuardZero.Valid p st.env GZ → Holds st.env f →
@@ -290,7 +275,8 @@ theorem stmt_local {D : Defs} {GZ : GuardZero} {f : UB} {s : Stmt} (hl : Exec.St
   | constrain e r =>
       simp only [stmt]
       split <;> simp [Exec.Stmt.isLocal]
-  | witness | ledger => simp [Exec.Stmt.isLocal] at hl
+  | witness | ledger | witnessTyped | ledgerTyped => simp [Exec.Stmt.isLocal] at hl
+  | bindVal | constrainEq | unpack => simpa [stmt] using hl
 
 theorem stmt_step {ω σ : Type} (O : Exec.Oracles ω σ) {D : Defs} {GZ : GuardZero} {f : UB}
     {st : Exec.State ω σ} (hD : D.Valid p st.env) (hGZ : GuardZero.Valid p st.env GZ)
@@ -309,7 +295,8 @@ theorem stmt_step {ω σ : Type} (O : Exec.Oracles ω σ) {D : Defs} {GZ : Guard
     rw [Exec.steps_local p O _ (stmt_local hl), Exec.step_local p O hl, hr]
   · cases s with
     | bind | assert | constrain => simp [Exec.Stmt.isLocal] at hl
-    | witness _ _ _ _ _ | ledger _ _ _ => simp only [stmt, Exec.steps_single]
+    | witness _ _ _ _ _ | ledger _ _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _
+    | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => simp only [stmt, Exec.steps_single]
 
 theorem stmts_steps {ω σ : Type} (O : Exec.Oracles ω σ) :
     ∀ (D : Defs) (GZ : GuardZero) (f : UB) (l : List Stmt) (st : Exec.State ω σ),
@@ -335,7 +322,8 @@ end Align
 theorem stmt_ledgerProblem {D : Defs} {GZ : GuardZero} {f : UB} (s : Stmt) :
     ∀ x ∈ (stmt D GZ f s).1, x.ledgerProblem = s.ledgerProblem := by
   cases s with
-  | bind | assert | witness | ledger => simp [stmt, Stmt.ledgerProblem]
+  | bind | assert | witness | ledger | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped =>
+      simp [stmt, Stmt.ledgerProblem]
   | constrain e r =>
       simp only [stmt]
       split <;> simp [Stmt.ledgerProblem]
@@ -358,35 +346,39 @@ open Damp.Zkir (Prims)
 theorem Circuit.hashBounds_run {p : Prims} (hp : AlignChecked p) (c : Circuit) (inputs priv pub : List Fr) :
     c.hashBounds.run p inputs priv pub = c.run p inputs priv pub := by
   simp only [Circuit.run, Circuit.hashBounds, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
-      have hs := HashBounds.stmts_exec hp [] [] [] c.body.toList { env := env0, priv, pub }
-        (Defs.valid_nil p _) (ShareBranchPhash.GuardZero.valid_nil p _) (Bounds.holds_nil _)
+      have hs := HashBounds.stmts_exec hp [] [] _ c.body.toList { env := env0, priv, pub }
+        (Defs.valid_nil p _) (ShareBranchPhash.GuardZero.valid_nil p _)
+        (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)
       rw [hs.1]
       cases h : execAll p c.body.toList { env := env0, priv, pub } with
       | none => rfl
       | some s' =>
           simp only [Option.bind_some]
-          rw [HashBounds.tighten_evalList (hs.2 s' h)]
+          rw [Circuit.mapNativeOutputs,
+            evalOutputs_mapNativeOutputs p _ _ (HashBounds.tighten_eval (hs.2 s' h))]
 
 theorem Circuit.hashBounds_runExec {ω σ : Type} {p : Prims} (hp : AlignChecked p) (O : Exec.Oracles ω σ)
     (c : Circuit) (inputs : List Fr) (private_ : ω) (ledger : σ) :
     Exec.run p O c.hashBounds inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
   simp only [Exec.run, Circuit.hashBounds, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
-      have hs := HashBounds.stmts_steps hp O [] [] [] c.body.toList { env := env0, private_, ledger }
-        (Defs.valid_nil p _) (ShareBranchPhash.GuardZero.valid_nil p _) (Bounds.holds_nil _)
+      have hs := HashBounds.stmts_steps hp O [] [] _ c.body.toList { env := env0, private_, ledger }
+        (Defs.valid_nil p _) (ShareBranchPhash.GuardZero.valid_nil p _)
+        (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) hb)
       rw [hs.1]
       cases h : Exec.steps p O c.body.toList { env := env0, private_, ledger } with
       | none => rfl
       | some s' =>
           simp only [Option.bind_some]
-          rw [HashBounds.tighten_evalList (hs.2 s' h)]
+          rw [Circuit.mapNativeOutputs,
+            evalOutputs_mapNativeOutputs p _ _ (HashBounds.tighten_eval (hs.2 s' h))]
 
 /-- `Circuit.hashBounds` is sound for `Damp.Crypto.prims`. -/
 theorem Circuit.hashBounds_soundFor : Pass.SoundFor Crypto.prims Circuit.hashBounds :=
@@ -398,6 +390,6 @@ theorem Circuit.hashBounds_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()
     c.hashBounds.checkLedger = .ok () := by
   simp only [Circuit.checkLedger, Circuit.hashBounds, List.toList_toArray] at h ⊢
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
-  exact HashBounds.stmts_ledgerProblem [] [] [] _ h
+  exact HashBounds.stmts_ledgerProblem [] [] _ _ h
 
 end Damp.IR

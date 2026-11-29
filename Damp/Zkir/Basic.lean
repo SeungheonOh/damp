@@ -28,12 +28,79 @@ inductive Operand where
   | imm (v : Int)
   deriving Repr, BEq, DecidableEq, Inhabited
 
-inductive IrType where
+/-- The three foreign elliptic curves (not native to BLS12-381). -/
+inductive ForeignCurve where
+  | secp256k1
+  | secp256r1
+  | curve25519
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- All elliptic curves supported by ZKIR v3.2. -/
+inductive Curve where
+  | jubjub
+  | foreign (c : ForeignCurve)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Base or scalar field of a foreign curve. -/
+inductive FieldKind where
+  | base
+  | scalar
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- First-class typed wires in ZKIR v3.2 (all non-`Bytes<N>` types). -/
+inductive WireTy where
   | native
-  | bytes32
-  | jubjubPoint
+  | bool
+  | byte
+  | point (c : Curve)
   | jubjubScalar
-  deriving Repr, BEq, Inhabited
+  | foreignField (c : ForeignCurve) (k : FieldKind)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Byte-returning hash instructions taking `(alignment, inputs)`. -/
+inductive ByteHash where
+  | persistent
+  | keccak256
+  | sha512
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+def ForeignCurve.name : ForeignCurve → String
+  | .secp256k1 => "Secp256k1"
+  | .secp256r1 => "Secp256r1"
+  | .curve25519 => "Curve25519"
+
+def Curve.name : Curve → String
+  | .jubjub => "Jubjub"
+  | .foreign c => c.name
+
+def WireTy.zkirName : WireTy → String
+  | .native => "Scalar<BLS12-381>"
+  | .bool => "Bool"
+  | .byte => "Byte"
+  | .point c => s!"Point<{c.name}>"
+  | .jubjubScalar => "Scalar<Jubjub>"
+  | .foreignField c .base => s!"Base<{c.name}>"
+  | .foreignField c .scalar => s!"Scalar<{c.name}>"
+
+def Curve.scalarOf : Curve → WireTy
+  | .jubjub => .jubjubScalar
+  | .foreign c => .foreignField c .scalar
+
+def Curve.baseOf : Curve → WireTy
+  | .jubjub => .native
+  | .foreign c => .foreignField c .base
+
+inductive IrType where
+  | wire (w : WireTy)
+  | bytes (n : Nat)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+namespace IrType
+abbrev native : IrType := .wire .native
+abbrev bytes32 : IrType := .bytes 32
+abbrev jubjubPoint : IrType := .wire (.point .jubjub)
+abbrev jubjubScalar : IrType := .wire .jubjubScalar
+end IrType
 
 /-- One atom of a field-aligned-binary alignment. -/
 inductive AlignAtom where
@@ -43,6 +110,58 @@ inductive AlignAtom where
   deriving Repr, DecidableEq, Inhabited
 
 abbrev Alignment := List AlignAtom
+
+/-- The alignment of a wire type when encoded to native field elements (`encode`). -/
+def WireTy.encodedAlign : WireTy → Alignment
+  | .native => [.field]
+  | .bool => [.bytes 1]
+  | .byte => [.bytes 1]
+  | .jubjubScalar => [.field]
+  | .point .jubjub => [.field, .field]
+  | .foreignField .curve25519 .scalar => [.bytes 26, .bytes 7]
+  | .foreignField _ _ => [.bytes 24, .bytes 8]
+  | .point (.foreign .curve25519) => [.bytes 24, .bytes 8, .bytes 24, .bytes 8]
+  | .point (.foreign _) => [.bytes 24, .bytes 8, .bytes 24, .bytes 8, .field]
+
+/-- Number of native field elements produced by `encode` for a wire type. -/
+def WireTy.encodedWidth (w : WireTy) : Nat := w.encodedAlign.length
+
+/-- Number of native field elements produced by `encode` for an `IrType`. -/
+def IrType.encodedWidth : IrType → Nat
+  | .wire w => w.encodedWidth
+  | .bytes n => max 1 ((n + 30) / 31)
+
+/-- How many bytes each field element of an encoded `Bytes<n>` holds, in order:
+    31 each, and the last one what is left (`encode` packs the bytes 31 at a
+    time from the first). -/
+def bytesLimbSizes (n : Nat) : List Nat :=
+  (List.range ((n + 30) / 31)).map fun j => if j + 1 = (n + 30) / 31 then n - 31 * j else 31
+
+/-- The alignment of a type when encoded to native field elements (`encode`):
+    the atoms under which those elements are the field form of the value. A
+    `Bytes<n>` is one `bytes` atom per element, as a single `bytes n` atom over
+    31 bytes would have its elements in the opposite order. -/
+def IrType.encodedAlign : IrType → Alignment
+  | .wire w => w.encodedAlign
+  | .bytes n => (bytesLimbSizes n).map .bytes
+
+/-- The longest byte string ZKIR v3.2 has a type for (`MAX_BYTES_LEN`, 16 MiB). -/
+def maxBytesLen : Nat := 2 ^ 24
+
+/-- `Bytes<n>` is a type for `1 ≤ n ≤ maxBytesLen` only (the loader refuses any
+    other); every wire type is valid. -/
+def IrType.valid : IrType → Bool
+  | .wire _ => true
+  | .bytes n => decide (n > 0) && decide (n ≤ maxBytesLen)
+
+/-- Number of bytes in a `ByteHash` digest. -/
+def ByteHash.digestLen : ByteHash → Nat
+  | .persistent => 32
+  | .keccak256 => 32
+  | .sha512 => 64
+
+/-- Number of 31-byte field limbs holding a `ByteHash` digest. -/
+def ByteHash.limbs (h : ByteHash) : Nat := (h.digestLen + 30) / 31
 
 inductive Instr where
   | encode (input : Operand) (outputs : List Ident)
@@ -62,6 +181,8 @@ inductive Instr where
   | reconstituteField (output : Ident) (divisor modulus : Operand) (bits : Nat)
   | transientHash (output : Ident) (inputs : List Operand)
   | persistentHash (output : Ident) (alignment : Alignment) (inputs : List Operand)
+  | keccak256 (output : Ident) (alignment : Alignment) (inputs : List Operand)
+  | sha512 (output : Ident) (alignment : Alignment) (inputs : List Operand)
   | testEq (output : Ident) (a b : Operand)
   | add (output : Ident) (a b : Operand)
   | mul (output : Ident) (a b : Operand)
@@ -75,6 +196,21 @@ inductive Instr where
   | output (vals : List Operand)
   | bytesIntoNatives (outputs : List Ident) (bytes : Operand)
   | bytesFromNatives (output : Ident) (inputs : List Operand) (len : Nat)
+  | toBytes (output : Ident) (input : Operand)
+  | fromBytes (ty : IrType) (output : Ident) (bytes : Operand)
+  | intoBytes32 (output : Ident) (input : Operand)
+  | fromBytes32 (ty : IrType) (output : Ident) (bytes : Operand)
+  | reverseBytes (output : Ident) (bytes : Operand)
+  | bytes32IntoLowHigh (outputs : Ident × Ident) (bytes : Operand)
+  | bytes32FromLowHigh (output : Ident) (inputs : Operand × Operand)
+  | slice (output : Ident) (bytes : Operand) (start len : Nat)
+  | nth (output : Ident) (bytes : Operand) (index : Nat)
+  | concat (output : Ident) (inputs : List Operand)
+  | loadConstant (ty : IrType) (encoding : List Int) (output : Ident)
+  | and (output : Ident) (inputs : List Operand)
+  | or (output : Ident) (inputs : List Operand)
+  | xor (output : Ident) (inputs : List Operand)
+  | reverse (output : Ident) (bytes : Operand)
   deriving Repr, Inhabited
 
 structure IrSource where
@@ -89,18 +225,24 @@ structure IrSource where
 /-- Registers an instruction defines, in order. -/
 def Instr.defs : Instr → List Ident
   | .encode _ os | .divModPowerOfTwo os _ _ | .bytesIntoNatives os _ => os
-  | .intoCoordinates (x, y) _ => [x, y]
+  | .intoCoordinates (x, y) _ | .bytes32IntoLowHigh (x, y) _ => [x, y]
   | .condSelect o .. | .copy o _ | .ecMul o .. | .ecMulGenerator o _ | .hashToCurve o _
   | .fromCoordinates o _ | .reconstituteField o .. | .transientHash o _
-  | .persistentHash o .. | .testEq o .. | .add o .. | .mul o .. | .neg o _ | .inv o _
+  | .persistentHash o .. | .keccak256 o .. | .sha512 o ..
+  | .testEq o .. | .add o .. | .mul o .. | .neg o _ | .inv o _
   | .not o _ | .lessThan o .. | .jubjubScalarFromNative o _ | .publicInput _ o _
-  | .privateInput _ o _ | .bytesFromNatives o .. => [o]
+  | .privateInput _ o _ | .bytesFromNatives o .. | .toBytes o _ | .fromBytes _ o _
+  | .intoBytes32 o _ | .fromBytes32 _ o _ | .reverseBytes o _ | .bytes32FromLowHigh o _
+  | .slice o .. | .nth o .. | .concat o _ | .loadConstant _ _ o
+  | .and o _ | .or o _ | .xor o _ | .reverse o _ => [o]
   | .assert _ | .constrainBits .. | .constrainEq .. | .constrainToBoolean _ | .impact ..
   | .output _ => []
 
 /-- Operands an instruction reads. -/
 def Instr.uses : Instr → List Operand
-  | .encode i _ => [i]
+  | .encode i _ | .toBytes _ i | .fromBytes _ _ i
+  | .intoBytes32 _ i | .fromBytes32 _ _ i | .reverseBytes _ i
+  | .bytes32IntoLowHigh _ i | .slice _ i .. | .nth _ i _ | .reverse _ i => [i]
   | .assert c => [c]
   | .condSelect _ bit a b => [bit, a, b]
   | .constrainBits v _ | .constrainToBoolean v | .copy _ v | .divModPowerOfTwo _ v _ => [v]
@@ -108,13 +250,16 @@ def Instr.uses : Instr → List Operand
   | .impact g is => g :: is
   | .ecMul _ a s => [a, s]
   | .ecMulGenerator _ s => [s]
-  | .hashToCurve _ is | .transientHash _ is | .persistentHash _ _ is | .output is
+  | .hashToCurve _ is | .transientHash _ is | .persistentHash _ _ is
+  | .keccak256 _ _ is | .sha512 _ _ is | .output is
+  | .concat _ is | .and _ is | .or _ is | .xor _ is => is
   | .bytesFromNatives _ is _ => is
   | .intoCoordinates _ p => [p]
-  | .fromCoordinates _ (x, y) => [x, y]
+  | .fromCoordinates _ (x, y) | .bytes32FromLowHigh _ (x, y) => [x, y]
   | .reconstituteField _ d m _ => [d, m]
   | .neg _ a | .inv _ a | .not _ a | .jubjubScalarFromNative _ a | .bytesIntoNatives _ a => [a]
   | .publicInput _ _ g | .privateInput _ _ g => g.toList
+  | .loadConstant .. => []
 
 /--
 Producer obligation O1 of the ZKIR spec (single assignment), plus scoping:
@@ -150,15 +295,16 @@ def hexByte (b : Nat) : String :=
 /-- Minimal little-endian hex, as the Rust loader expects: 1000 ↦ "e803". -/
 def leHex (n : Nat) : String := String.join ((leBytes n).map hexByte)
 
+def immToJson (v : Int) : Json :=
+  .str ((if v < 0 then "-0x" else "0x") ++ leHex v.natAbs)
+
 def Operand.toJson : Operand → Json
   | .var n => .str n.toString
-  | .imm v => .str ((if v < 0 then "-0x" else "0x") ++ leHex v.natAbs)
+  | .imm v => immToJson v
 
 def IrType.toJson : IrType → Json
-  | .native => "Scalar<BLS12-381>"
-  | .bytes32 => "Bytes<32>"
-  | .jubjubPoint => "Point<Jubjub>"
-  | .jubjubScalar => "Scalar<Jubjub>"
+  | .wire w => Json.str w.zkirName
+  | .bytes n => Json.str s!"Bytes<{n}>"
 
 def AlignAtom.toJson (a : AlignAtom) : Json :=
   let v := match a with
@@ -198,6 +344,12 @@ def Instr.toJson : Instr → Json
   | .persistentHash o al is =>
       obj "persistent_hash"
         [("output", o), ("alignment", .arr (al.map AlignAtom.toJson).toArray), ("inputs", ops is)]
+  | .keccak256 o al is =>
+      obj "keccak256"
+        [("output", o), ("alignment", .arr (al.map AlignAtom.toJson).toArray), ("inputs", ops is)]
+  | .sha512 o al is =>
+      obj "sha512"
+        [("output", o), ("alignment", .arr (al.map AlignAtom.toJson).toArray), ("inputs", ops is)]
   | .testEq o a b => obj "test_eq" [("output", o), ("a", a.toJson), ("b", b.toJson)]
   | .add o a b => obj "add" [("output", o), ("a", a.toJson), ("b", b.toJson)]
   | .mul o a b => obj "mul" [("output", o), ("a", a.toJson), ("b", b.toJson)]
@@ -213,6 +365,26 @@ def Instr.toJson : Instr → Json
   | .bytesIntoNatives os b => obj "bytes_into_natives" [("outputs", ids os), ("bytes", b.toJson)]
   | .bytesFromNatives o is len =>
       obj "bytes_from_natives" [("output", o), ("inputs", ops is), ("len", len)]
+  | .toBytes o i => obj "to_bytes" [("output", o), ("input", i.toJson)]
+  | .fromBytes t o b => obj "from_bytes" [("type", t.toJson), ("output", o), ("bytes", b.toJson)]
+  | .intoBytes32 o i => obj "into_bytes32" [("output", o), ("input", i.toJson)]
+  | .fromBytes32 t o b => obj "from_bytes32" [("type", t.toJson), ("output", o), ("bytes", b.toJson)]
+  | .reverseBytes o b => obj "reverse_bytes" [("output", o), ("bytes", b.toJson)]
+  | .bytes32IntoLowHigh (x, y) b =>
+      obj "bytes32_into_low_high" [("outputs", ids [x, y]), ("bytes", b.toJson)]
+  | .bytes32FromLowHigh o (x, y) =>
+      obj "bytes32_from_low_high" [("output", o), ("inputs", ops [x, y])]
+  | .slice o b start len =>
+      obj "slice" [("output", o), ("bytes", b.toJson), ("start", start), ("len", len)]
+  | .nth o b idx => obj "nth" [("output", o), ("bytes", b.toJson), ("index", idx)]
+  | .concat o is => obj "concat" [("output", o), ("inputs", ops is)]
+  | .loadConstant t enc o =>
+      obj "load_constant"
+        [("type", t.toJson), ("encoding", .arr (enc.map immToJson).toArray), ("output", o)]
+  | .and o is => obj "and" [("output", o), ("inputs", ops is)]
+  | .or o is => obj "or" [("output", o), ("inputs", ops is)]
+  | .xor o is => obj "xor" [("output", o), ("inputs", ops is)]
+  | .reverse o b => obj "reverse" [("output", o), ("bytes", b.toJson)]
 
 def IrSource.toJson (s : IrSource) : Json :=
   Json.mkObj [

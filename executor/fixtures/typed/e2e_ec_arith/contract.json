@@ -1,0 +1,3497 @@
+{
+ "name": "e2e_ec_arith",
+ "format": "damp-contract/5",
+ "constructor": null,
+ "ledger": [
+  {
+   "name": "jp",
+   "index": 0,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "zkir",
+     "type": "Point<Jubjub>"
+    }
+   }
+  },
+  {
+   "name": "kp",
+   "index": 1,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "zkir",
+     "type": "Point<Secp256k1>"
+    }
+   }
+  },
+  {
+   "name": "rp",
+   "index": 2,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "zkir",
+     "type": "Point<Secp256r1>"
+    }
+   }
+  },
+  {
+   "name": "cp",
+   "index": 3,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "zkir",
+     "type": "Point<Curve25519>"
+    }
+   }
+  },
+  {
+   "name": "f",
+   "index": 4,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "field"
+    }
+   }
+  },
+  {
+   "name": "kb",
+   "index": 5,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "zkir",
+     "type": "Base<Secp256k1>"
+    }
+   }
+  },
+  {
+   "name": "rb",
+   "index": 6,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "zkir",
+     "type": "Base<Secp256r1>"
+    }
+   }
+  },
+  {
+   "name": "cb",
+   "index": 7,
+   "type": {
+    "kind": "cell",
+    "shape": {
+     "kind": "zkir",
+     "type": "Base<Curve25519>"
+    }
+   }
+  }
+ ],
+ "circuits": [
+  {
+   "name": "jAdd",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    },
+    {
+     "name": "b",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Jubjub>"
+    },
+    {
+     "var": 1,
+     "type": "Point<Jubjub>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "add"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Jubjub>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Jubjub>"
+    }
+   ]
+  },
+  {
+   "name": "jMul",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    },
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Jubjub>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Jubjub>"
+    },
+    {
+     "var": 1,
+     "type": "Scalar<Jubjub>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMul"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Jubjub>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Jubjub>"
+    }
+   ]
+  },
+  {
+   "name": "jMulGen",
+   "proof": true,
+   "args": [
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Jubjub>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Scalar<Jubjub>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 1,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMulGen"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 1
+     },
+     "outs": [
+      2,
+      3
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 2
+         },
+         {
+          "kind": "var",
+          "var": 3
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Jubjub>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "type": "Point<Jubjub>"
+    }
+   ]
+  },
+  {
+   "name": "jNeg",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Jubjub>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 1,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "neg"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 1
+     },
+     "outs": [
+      2,
+      3
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 2
+         },
+         {
+          "kind": "var",
+          "var": 3
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Jubjub>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "type": "Point<Jubjub>"
+    }
+   ]
+  },
+  {
+   "name": "jX",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Jubjub>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "4"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 1
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "field"
+   },
+   "outputs": [
+    {
+     "kind": "var",
+     "var": 1
+    }
+   ]
+  },
+  {
+   "name": "jY",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Jubjub>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "4"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 2
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "field"
+   },
+   "outputs": [
+    {
+     "kind": "var",
+     "var": 2
+    }
+   ]
+  },
+  {
+   "name": "jConstruct",
+   "proof": true,
+   "args": [
+    {
+     "name": "x",
+     "shape": {
+      "kind": "field"
+     }
+    },
+    {
+     "name": "y",
+     "shape": {
+      "kind": "field"
+     }
+    }
+   ],
+   "inputs": [
+    0,
+    1
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "fromCoords"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Jubjub>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Jubjub>"
+    }
+   ]
+  },
+  {
+   "name": "jMulField",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    },
+    {
+     "name": "s",
+     "shape": {
+      "kind": "field"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Jubjub>"
+    },
+    1
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMul"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "zop",
+        "op": {
+         "kind": "jubjubScalarFromNative"
+        },
+        "args": [
+         {
+          "kind": "var",
+          "var": 1
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Jubjub>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Jubjub>"
+    }
+   ]
+  },
+  {
+   "name": "jCombo",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    },
+    {
+     "name": "b",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Jubjub>"
+     }
+    },
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Jubjub>"
+     }
+    },
+    {
+     "name": "t",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Jubjub>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Jubjub>"
+    },
+    {
+     "var": 1,
+     "type": "Point<Jubjub>"
+    },
+    {
+     "var": 2,
+     "type": "Scalar<Jubjub>"
+    },
+    {
+     "var": 3,
+     "type": "Scalar<Jubjub>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 4,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "add"
+      },
+      "args": [
+       {
+        "kind": "zop",
+        "op": {
+         "kind": "ecMul"
+        },
+        "args": [
+         {
+          "kind": "var",
+          "var": 0
+         },
+         {
+          "kind": "var",
+          "var": 2
+         }
+        ]
+       },
+       {
+        "kind": "zop",
+        "op": {
+         "kind": "add"
+        },
+        "args": [
+         {
+          "kind": "zop",
+          "op": {
+           "kind": "ecMulGen"
+          },
+          "args": [
+           {
+            "kind": "var",
+            "var": 3
+           }
+          ]
+         },
+         {
+          "kind": "zop",
+          "op": {
+           "kind": "neg"
+          },
+          "args": [
+           {
+            "kind": "var",
+            "var": 1
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 4
+     },
+     "outs": [
+      5,
+      6
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Jubjub>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 4
+     },
+     "type": "Point<Jubjub>"
+    }
+   ]
+  },
+  {
+   "name": "jHashToCurve",
+   "proof": true,
+   "args": [
+    {
+     "name": "x",
+     "shape": {
+      "kind": "bytes",
+      "length": 32
+     }
+    }
+   ],
+   "inputs": [
+    0,
+    1
+   ],
+   "body": [
+    {
+     "kind": "constrain",
+     "expr": {
+      "kind": "var",
+      "var": 0
+     },
+     "range": {
+      "kind": "bits",
+      "n": 8
+     }
+    },
+    {
+     "kind": "constrain",
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "range": {
+      "kind": "bits",
+      "n": 248
+     }
+    },
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "hashToCurve"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "0"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "field"
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Jubjub>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Jubjub>"
+    }
+   ]
+  },
+  {
+   "name": "kAdd",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256k1>"
+     }
+    },
+    {
+     "name": "b",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256k1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256k1>"
+    },
+    {
+     "var": 1,
+     "type": "Point<Secp256k1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "add"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4,
+      5,
+      6,
+      7
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "1"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         },
+         {
+          "kind": "var",
+          "var": 7
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Secp256k1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Secp256k1>"
+    }
+   ]
+  },
+  {
+   "name": "kMul",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256k1>"
+     }
+    },
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Secp256k1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256k1>"
+    },
+    {
+     "var": 1,
+     "type": "Scalar<Secp256k1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMul"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4,
+      5,
+      6,
+      7
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "1"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         },
+         {
+          "kind": "var",
+          "var": 7
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Secp256k1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Secp256k1>"
+    }
+   ]
+  },
+  {
+   "name": "kMulGen",
+   "proof": true,
+   "args": [
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Secp256k1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Scalar<Secp256k1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 1,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMulGen"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 1
+     },
+     "outs": [
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "1"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 2
+         },
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Secp256k1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "type": "Point<Secp256k1>"
+    }
+   ]
+  },
+  {
+   "name": "kX",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256k1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256k1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2
+     ]
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 1
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "5"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Base<Secp256k1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "type": "Base<Secp256k1>"
+    }
+   ]
+  },
+  {
+   "name": "kY",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256k1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256k1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2
+     ]
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "5"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Base<Secp256k1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Base<Secp256k1>"
+    }
+   ]
+  },
+  {
+   "name": "rAdd",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256r1>"
+     }
+    },
+    {
+     "name": "b",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256r1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256r1>"
+    },
+    {
+     "var": 1,
+     "type": "Point<Secp256r1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "add"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4,
+      5,
+      6,
+      7
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "2"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         },
+         {
+          "kind": "var",
+          "var": 7
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Secp256r1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Secp256r1>"
+    }
+   ]
+  },
+  {
+   "name": "rMul",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256r1>"
+     }
+    },
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Secp256r1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256r1>"
+    },
+    {
+     "var": 1,
+     "type": "Scalar<Secp256r1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMul"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4,
+      5,
+      6,
+      7
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "2"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         },
+         {
+          "kind": "var",
+          "var": 7
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Secp256r1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Secp256r1>"
+    }
+   ]
+  },
+  {
+   "name": "rMulGen",
+   "proof": true,
+   "args": [
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Secp256r1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Scalar<Secp256r1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 1,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMulGen"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 1
+     },
+     "outs": [
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "2"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "field"
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 2
+         },
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Secp256r1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "type": "Point<Secp256r1>"
+    }
+   ]
+  },
+  {
+   "name": "rX",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256r1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256r1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2
+     ]
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 1
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "6"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Base<Secp256r1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "type": "Base<Secp256r1>"
+    }
+   ]
+  },
+  {
+   "name": "rY",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Secp256r1>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Secp256r1>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2
+     ]
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "6"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Base<Secp256r1>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Base<Secp256r1>"
+    }
+   ]
+  },
+  {
+   "name": "cAdd",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Curve25519>"
+     }
+    },
+    {
+     "name": "b",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Curve25519>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Curve25519>"
+    },
+    {
+     "var": 1,
+     "type": "Point<Curve25519>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "add"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "3"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Curve25519>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Curve25519>"
+    }
+   ]
+  },
+  {
+   "name": "cMul",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Curve25519>"
+     }
+    },
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Curve25519>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Curve25519>"
+    },
+    {
+     "var": 1,
+     "type": "Scalar<Curve25519>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 2,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMul"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       },
+       {
+        "kind": "var",
+        "var": 1
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "3"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         },
+         {
+          "kind": "var",
+          "var": 6
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Curve25519>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Point<Curve25519>"
+    }
+   ]
+  },
+  {
+   "name": "cMulGen",
+   "proof": true,
+   "args": [
+    {
+     "name": "s",
+     "shape": {
+      "kind": "zkir",
+      "type": "Scalar<Curve25519>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Scalar<Curve25519>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "bindVal",
+     "var": 1,
+     "hint": "t",
+     "expr": {
+      "kind": "zop",
+      "op": {
+       "kind": "ecMulGen"
+      },
+      "args": [
+       {
+        "kind": "var",
+        "var": 0
+       }
+      ]
+     }
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 1
+     },
+     "outs": [
+      2,
+      3,
+      4,
+      5
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "3"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         },
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 2
+         },
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         },
+         {
+          "kind": "var",
+          "var": 5
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Point<Curve25519>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "type": "Point<Curve25519>"
+    }
+   ]
+  },
+  {
+   "name": "cX",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Curve25519>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Curve25519>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2
+     ]
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 1
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "7"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Base<Curve25519>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 1
+     },
+     "type": "Base<Curve25519>"
+    }
+   ]
+  },
+  {
+   "name": "cY",
+   "proof": true,
+   "args": [
+    {
+     "name": "a",
+     "shape": {
+      "kind": "zkir",
+      "type": "Point<Curve25519>"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "var": 0,
+     "type": "Point<Curve25519>"
+    }
+   ],
+   "body": [
+    {
+     "kind": "unpack",
+     "op": "intoCoords",
+     "input": {
+      "kind": "var",
+      "var": 0
+     },
+     "outs": [
+      1,
+      2
+     ]
+    },
+    {
+     "kind": "unpack",
+     "op": "encode",
+     "input": {
+      "kind": "var",
+      "var": 2
+     },
+     "outs": [
+      3,
+      4
+     ]
+    },
+    {
+     "kind": "ledger",
+     "guard": {
+      "kind": "const",
+      "value": "1"
+     },
+     "reads": [],
+     "ops": [
+      {
+       "kind": "push",
+       "storage": false,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 1
+         }
+        ],
+        "vals": [
+         {
+          "kind": "const",
+          "value": "7"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "push",
+       "storage": true,
+       "value": {
+        "align": [
+         {
+          "kind": "bytes",
+          "length": 24
+         },
+         {
+          "kind": "bytes",
+          "length": 8
+         }
+        ],
+        "vals": [
+         {
+          "kind": "var",
+          "var": 3
+         },
+         {
+          "kind": "var",
+          "var": 4
+         }
+        ]
+       }
+      },
+      {
+       "kind": "ins",
+       "cached": false,
+       "n": 1
+      }
+     ]
+    }
+   ],
+   "result": {
+    "kind": "zkir",
+    "type": "Base<Curve25519>"
+   },
+   "outputs": [
+    {
+     "expr": {
+      "kind": "var",
+      "var": 2
+     },
+     "type": "Base<Curve25519>"
+    }
+   ]
+  }
+ ]
+}

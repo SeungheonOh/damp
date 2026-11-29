@@ -189,6 +189,6 @@ end RangeOr
 /-- Collapse disjunctive equality range checks (`x == lo || ... || x == hi`) into
     a single `.constrain` (`.below len w`) (`Pass.Sound`). -/
 def Circuit.rangeOr (c : Circuit) : Circuit :=
-  { c with body := (RangeOr.stmts ([] : Defs) ([] : Bounds.UB) c.body.toList).toArray }
+  { c with body := (RangeOr.stmts ([] : Defs) (Bounds.init c.inputs []) c.body.toList).toArray }
 
 end Damp.IR

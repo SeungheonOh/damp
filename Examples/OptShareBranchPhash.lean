@@ -35,6 +35,7 @@ where
     | .witness g _ args _ _ => countExpr g + args.foldl (fun n x => n + countExpr x) 0
     | .ledger g _ ops =>
         countExpr g + ops.foldl (fun n op => (op.encode .const).foldl (fun m e => m + countExpr e) n) 0
+    | _ => 0
 
 -- 1. Complementary `.ledger` phashes using `GuardZero` ledger reads (no static `Bounds.UB` on reads).
 private def ledgerGuardZero := mk

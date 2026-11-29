@@ -1,0 +1,18 @@
+{
+  "version": { "major": 3, "minor": 1 },
+  "do_communications_commitment": true,
+  "inputs": [
+    { "name": "%a.0", "type": "Point<Curve25519>" }
+  ],
+  "outputs": [
+    "Base<Curve25519>"
+  ],
+  "instructions": [
+    { "op": "into_coordinates", "outputs": ["%ignore.1", "%r.2"], "point": "%a.0" },
+    { "op": "encode", "outputs": ["%fld.3", "%fld.4"], "input": "%r.2" },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x10", "0x01", "0x01", "0x01", "0x07"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x11", "0x01", "0x02", "0x18", "0x08", "%fld.3", "%fld.4"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x91"] },
+    { "op": "output", "vals": ["%r.2"] }
+  ]
+}

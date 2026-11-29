@@ -43,6 +43,11 @@ variable, is therefore never replaced; and the rewritten instructions are kept
 only when `ledgerProblem` accepts them, otherwise the original ones are, so
 `checkLedger` is preserved whatever the input.
 
+Typed statements: their expressions are substituted (a substitution keeps
+`evalVal`, so it is exact for non-native values too), and every remembered
+binding touching what they bind is forgotten. A `bindVal` is not remembered,
+and a `ledgerTyped` statement keeps its instructions as written.
+
 Proved sound in `Damp/Proofs/Optimize/Forward.lean`: runs of the rewritten
 circuit are exactly the runs of the original (`Circuit.forwardWith_run`,
 `Circuit.forwardWith_exec`).
@@ -85,6 +90,12 @@ def stmt (elig : Var → Expr → Bool) (m : Map) : Stmt → Stmt × Map
       let m' := kill m reads
       let ops' := ops.map (·.map (Expr.subst m'))
       (.ledger (g.subst m) reads (if (IR.ledgerProblem reads ops').isNone then ops' else ops), m')
+  | .bindVal v hint e => (.bindVal v hint (e.subst m), kill m [v])
+  | .constrainEq a b => (.constrainEq (a.subst m) (b.subst m), m)
+  | .unpack op inp outs => (.unpack op (inp.subst m) outs, kill m outs)
+  | .witnessTyped g name args outs shape =>
+      (.witnessTyped (g.subst m) name (args.map (Expr.subst m)) outs shape, kill m (outs.map (·.1)))
+  | .ledgerTyped g reads ops => (.ledgerTyped (g.subst m) reads ops, kill m (ledgerTypedBoundVars reads))
 
 /-- Rewrite a list of statements; and what is remembered at the end. -/
 def go (elig : Var → Expr → Bool) : Map → List Stmt → List Stmt × Map
@@ -96,7 +107,7 @@ def go (elig : Var → Expr → Bool) : Map → List Stmt → List Stmt × Map
 
 /-- Every variable occurrence in a circuit's statements and outputs. -/
 def occurrences (c : Circuit) : List Var :=
-  c.body.toList.flatMap Emit.uses ++ c.outputs.flatMap Expr.vars
+  c.body.toList.flatMap Emit.uses ++ c.outputs.flatMap (·.1.vars)
 
 /-- Which bindings to inline: a variable used at most once, or an expression
     that costs no instruction. -/
@@ -109,7 +120,7 @@ end Forward
 /-- Forward substitution with a given eligibility test. -/
 def Circuit.forwardWith (elig : Var → Expr → Bool) (c : Circuit) : Circuit :=
   let r := Forward.go elig [] c.body.toList
-  { c with body := r.1.toArray, outputs := c.outputs.map (Expr.subst r.2) }
+  { c with body := r.1.toArray, outputs := c.outputs.map fun o => (o.1.subst r.2, o.2) }
 
 /-- The pass: forward substitution of bindings used at most once (see the header). -/
 def Circuit.forward (c : Circuit) : Circuit := c.forwardWith (Forward.elig c)

@@ -24,6 +24,7 @@ def exprHasPhash : Expr → Bool
   | .select c a b => exprHasPhash c || exprHasPhash a || exprHasPhash b
   | .hash xs => exprHasPhashList xs
   | .phash .. => true
+  | .zop _ args => exprHasPhashList args
 def exprHasPhashList : List Expr → Bool
   | [] => false
   | x :: xs => exprHasPhash x || exprHasPhashList xs
@@ -32,7 +33,8 @@ end
 mutual
 /-- Whether `e` can fail only at `phash` byte-alignment checks given `f`. -/
 def exprTotalWithPhash (f : Bounds.UB) : Expr → Bool
-  | .var _ | .const _ => true
+  | .var v => (f.lookup v).isSome
+  | .const _ => true
   | .add a b | .mul a b | .eq a b => exprTotalWithPhash f a && exprTotalWithPhash f b
   | .neg a | .disclose a => exprTotalWithPhash f a
   | .divmod _ bits a => decide (bits ≤ 248) && exprTotalWithPhash f a
@@ -43,7 +45,7 @@ def exprTotalWithPhash (f : Bounds.UB) : Expr → Bool
         exprTotalWithPhash f a && exprTotalWithPhash f b
   | .hash xs => exprTotalWithPhashList f xs
   | .phash _ al xs => alignShapeOk al xs && Bounds.totalBList f xs
-  | .invalid _ => false
+  | .invalid _ | .zop .. => false
 def exprTotalWithPhashList (f : Bounds.UB) : List Expr → Bool
   | [] => true
   | x :: xs => exprTotalWithPhash f x && exprTotalWithPhashList f xs
@@ -52,7 +54,7 @@ end
 mutual
 /-- Byte-slot range checks for every `phash` inside `e` not already implied by `f`. -/
 def exprPhashChecks (f : Bounds.UB) : Expr → List Stmt
-  | .var _ | .const _ | .invalid _ => []
+  | .var _ | .const _ | .invalid _ | .zop .. => []
   | .add a b | .mul a b | .lt _ a b | .eq a b => exprPhashChecks f a ++ exprPhashChecks f b
   | .neg a | .disclose a | .divmod _ _ a => exprPhashChecks f a
   | .select c a b => exprPhashChecks f c ++ exprPhashChecks f a ++ exprPhashChecks f b
@@ -82,7 +84,8 @@ end DeadPhashExpr
 /-- Eliminate dead bindings whose expressions contain `phash` subexpressions
     and replace them with their alignment checks (`--O3`, `Pass.SoundFor Crypto.prims`). -/
 def Circuit.deadPhashExpr (c : Circuit) : Circuit :=
-  let out := c.outputs.flatMap Expr.vars
-  { c with body := (DeadPhashExpr.foldGo (Emit.annotate [] c.body.toList) out).kept.toArray }
+  let out := c.outputs.flatMap (·.1.vars)
+  { c with
+    body := (DeadPhashExpr.foldGo (Emit.annotate (Bounds.init c.inputs []) c.body.toList) out).kept.toArray }
 
 end Damp.IR

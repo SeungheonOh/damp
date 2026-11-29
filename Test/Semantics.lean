@@ -12,9 +12,11 @@ evaluator. See docs/zkir-semantics.md and test/semantics.sh.
 3. Every vector: the Lean evaluator with `Damp.Crypto.prims`, compared with
    what the real `check` did on the same preimage. `IrSource.preprocess` gives
    the verdict and the outputs; a staged run built from the same pieces
-   (`bindInputs`, `Instr.step`, `Outcome.activeInputs`, `transientCommit`)
-   names the first thing that failed, in the order the Rust checks it, so the
-   kind of rejection can be compared too.
+   (`bindInputsTyped`, `Instr.step`, `outputValsTyped`, `Outcome.activeInputs`,
+   `transientCommit`) names the first thing that failed, in the order the Rust
+   checks it, so the kind of rejection can be compared too. A vector whose
+   real verdict is the bare `reject` (the synthetic typed circuits of
+   executor/test/typed-ops.mjs) is compared on acceptance alone.
 -/
 import Damp.Zkir.Semantics
 import Damp.Zkir.Json
@@ -94,8 +96,8 @@ def guardTag (m : Memory) : Instr → String
     the claimed public transcript inputs), then the transcripts must be used
     up, then the commitment. -/
 def staged (p : Prims) (src : IrSource) (pre : Preimage) (cov : Coverage) : Verdict × Coverage := Id.run do
-  let some mem := bindInputs (fun _ => none) src.inputs pre.inputs
-    | return (.reject "inputs" s!"{pre.inputs.length} inputs for {src.inputs.length}", cov)
+  let some mem := bindInputsTyped p (fun _ => none) src.inputs pre.inputs
+    | return (.reject "inputs" s!"{pre.inputs.length} elements do not decode as the {src.inputs.length} inputs", cov)
   let mut s : State := { mem, priv := pre.privateTranscript, pub := pre.publicTranscriptOutputs }
   let mut cov := cov
   let mut k := 0
@@ -105,7 +107,11 @@ def staged (p : Prims) (src : IrSource) (pre : Preimage) (cov : Coverage) : Verd
     if !({ src with instructions := #[i] } : IrSource).outputsDeclared then
       cov := cov.insert s!"{opName i} fails" (cov.getD s!"{opName i} fails" 0 + 1)
       return (.reject "premise" s!"instruction {k} ({opName i}) does not match the declared outputs", cov)
-    match i.step p s with
+    -- An `output` checks its values against the declared types and encodes them (`execTyped`).
+    let stepped := match i with
+      | .output vals => (outputValsTyped p s.mem src.outputs vals).map fun xs => { s with outputs := s.outputs ++ xs }
+      | i => i.step p s
+    match stepped with
     | none =>
         cov := cov.insert s!"{opName i} fails" (cov.getD s!"{opName i} fails" 0 + 1)
         return (.reject "premise" s!"instruction {k} ({opName i}) fails", cov)
@@ -208,12 +214,12 @@ def runVector (cache : IO.Ref (Std.HashMap String IrSource)) (v : Json) (t : Tal
   let group ← get "group"
   let kind ← get "kind"
   let path ← get "zkir"
-  let src ← match (← cache.get)[path]? with
-    | some s => pure s
+  let parsed ← match (← cache.get)[path]? with
+    | some s => pure (Except.ok s)
     | none => do
-        let s ← IO.ofExcept (Zkir.IrSource.parse (← IO.FS.readFile path))
-        cache.modify (·.insert path s)
-        pure s
+        match Zkir.IrSource.parse (← IO.FS.readFile path) with
+        | .ok s => cache.modify (·.insert path s); pure (Except.ok s)
+        | .error e => pure (Except.error e)
   let inputs ← IO.ofExcept (frs v "inputs")
   let priv ← IO.ofExcept (frs v "priv")
   let ptOut ← IO.ofExcept (frs v "ptOut")
@@ -230,6 +236,12 @@ def runVector (cache : IO.Ref (Std.HashMap String IrSource)) (v : Json) (t : Tal
   let realSkips : Option (List (Option Nat)) := (real.getObjValAs? (List (Option Nat)) "skips").toOption
   let pre : Preimage := { inputs, privateTranscript := priv, publicTranscriptOutputs := ptOut,
                           publicTranscriptInputs := ptIn, commitment }
+  -- A file Damp's reader refuses is a rejection; only a vector compared on acceptance alone may be one.
+  let src ← match parsed with
+    | .ok s => pure s
+    | .error e =>
+        return (← report t (!realOk && realReason == "reject")
+          s!"{id} {group} | {kind}: real {realReason}, lean cannot read the circuit ({e})", cov)
   let p := Crypto.prims
   let direct := src.preprocess p pre
   let (verdict, cov) := staged p src pre cov
@@ -258,7 +270,7 @@ def runVector (cache : IO.Ref (Std.HashMap String IrSource)) (v : Json) (t : Tal
       let idxOk := reason != "pt-mismatch" ||
         ((realError.splitOn "for input ").getD 1 "").takeWhile Char.isDigit ==
           ((detail.splitOn "public input ").getD 1 "").takeWhile Char.isDigit
-      let good := !realOk && reason == realReason && idxOk
+      let good := !realOk && (reason == realReason || realReason == "reject") && idxOk
       return (← report t good s!"{head}, lean {reason} ({detail}){if good then "" else s!"  [real: {realError}]"}", cov)
 
 end Damp.SemanticsTest

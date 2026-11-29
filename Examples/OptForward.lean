@@ -28,7 +28,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 def observe (c : Circuit) (inputs priv pub : List Fr) : Option (List Nat × List (List Nat)) :=
   (c.run prims inputs priv pub).map fun o =>
@@ -42,6 +42,7 @@ private def exprs (c : Circuit) : List (List Expr) :=
   c.body.toList.map fun
     | .bind _ _ e => [e] | .assert e _ => [e] | .constrain e _ => [e]
     | .witness g _ args _ _ => g :: args | .ledger g _ ops => g :: ops.flatMap (·.encode Expr.const)
+    | _ => []
 
 /-! ### It fires, and `algebra` cashes it in -/
 
@@ -75,7 +76,7 @@ private def chain := mk 2
 -- `v2 := v2 + 1`, `v2 + 1` means something else. With `v2 = 0` initially,
 -- the output is 1; substituting would give 2.
 private def selfRef := mk 0 [.bind 2 "s" (.add (.var 2) (.const 1))] [.var 2]
-#guard (Circuit.forward selfRef).outputs == [.var 2]
+#guard (Circuit.forward selfRef).outputs.map Prod.fst == [.var 2]
 #guard observe selfRef [] [] [] == some ([1], [])
 #guard observe (mk 0 [.bind 2 "s" (.add (.var 2) (.const 1))] [.add (.var 2) (.const 1)]) [] [] [] ==
   some ([2], [])
@@ -84,7 +85,7 @@ private def selfRef := mk 0 [.bind 2 "s" (.add (.var 2) (.const 1))] [.var 2]
 -- `v2 := x + y; x := 7` leaves `v2` as it was (with `x = 1`, `y = 2`, 3),
 -- while `x + y` is now 9.
 private def rebound := mk 2 [.bind 2 "s" (.add x y), .bind 0 "x" (.const 7)] [.var 2]
-#guard (Circuit.forward rebound).outputs == [.var 2]
+#guard (Circuit.forward rebound).outputs.map Prod.fst == [.var 2]
 #guard observe rebound [1, 2] [] [] == some ([3], [])
 #guard observe (mk 2 [.bind 2 "s" (.add x y), .bind 0 "x" (.const 7)] [.add x y]) [1, 2] [] [] ==
   some ([9], [])
@@ -92,7 +93,7 @@ private def rebound := mk 2 [.bind 2 "s" (.add x y), .bind 0 "x" (.const 7)] [.v
 -- ... and when its own variable is bound again (here by a witness).
 private def rebind := mk 2
   [.bind 2 "s" (.add x y), .witness (.const 1) "w" [] [(2, none)] (.prim .field)] [.var 2]
-#guard (Circuit.forward rebind).outputs == [.var 2]
+#guard (Circuit.forward rebind).outputs.map Prod.fst == [.var 2]
 #guard observe rebind [1, 2] [40] [] == some ([40], [])
 
 -- Ledger operands are not rewritten with a binding that mentions a read
@@ -127,7 +128,7 @@ private def popeqBound := mk 1
 -- A binding that fails still fails the run after its only use is inlined: the
 -- `bind` stays (with `x = 300`, `bad` fails).
 private def failing := mk 2 [.bind 2 "b" bad] [.add (.var 2) (.const 1)]
-#guard (Circuit.forward failing).outputs == [.add bad (.const 1)]
+#guard (Circuit.forward failing).outputs.map Prod.fst == [.add bad (.const 1)]
 #guard (Circuit.forward failing).body.size == 1
 #guard observe failing [300, 2] [] [] == none
 #guard agrees failing [300, 2] [] []

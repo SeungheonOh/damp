@@ -46,7 +46,7 @@ theorem varOf_vars {e : Expr} {u : Var} (h : u ∈ varOf e) : u ∈ e.vars := by
 
 mutual
 theorem needsBool_vars : ∀ (e : Expr) {u : Var}, u ∈ needsBool e → u ∈ e.vars
-  | .var _, _, h | .const _, _, h | .invalid _, _, h => by simp [needsBool] at h
+  | .var _, _, h | .const _, _, h | .invalid _, _, h | .zop .., _, h => by simp [needsBool] at h
   | .add a b, u, h | .mul a b, u, h | .eq a b, u, h | .lt _ a b, u, h => by
       simp only [needsBool, List.mem_append] at h
       simp only [Expr.vars, List.mem_append]
@@ -82,57 +82,65 @@ end
 section Eval
 variable (p : Prims) (env : Env)
 
+/-- A native value that is a condition is 0 or 1. -/
+theorem bool_of_asNative {v : Zkir.Value} {x : Fr} {b : Bool} (hv : v.asNative = some x)
+    (hb : asBool x = some b) : ∃ y, v = .native y ∧ y.val ≤ 1 := by
+  cases v <;> simp [Zkir.Value.asNative] at hv
+  subst hv
+  exact ⟨_, rfl, val_le_one_of_asBool hb⟩
+
 mutual
 /-- An expression that has a value finds the conditions it needs 0 or 1. -/
-theorem needsBool_spec : ∀ (e : Expr) {x : Fr}, e.eval p env = some x → ∀ u ∈ needsBool e, (env u).val ≤ 1
-  | .var _, _, _, _, h | .const _, _, _, _, h | .invalid _, _, _, _, h => by simp [needsBool] at h
+theorem needsBool_spec : ∀ (e : Expr) {x : Fr}, e.eval p env = some x →
+    ∀ u ∈ needsBool e, ∃ y, env u = .native y ∧ y.val ≤ 1
+  | .var _, _, _, _, h | .const _, _, _, _, h | .invalid _, _, _, _, h | .zop .., _, _, _, h => by
+      simp [needsBool] at h
   | .add a b, _, he, u, h | .mul a b, _, he, u, h | .eq a b, _, he, u, h => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_add, Expr.eval_mul, Expr.eval_eq, Option.bind_eq_bind,
+        Option.bind_eq_some_iff] at he
       obtain ⟨x, hx, y, hy, _⟩ := he
       simp only [needsBool, List.mem_append] at h
       rcases h with h | h
       · exact needsBool_spec a hx u h
       · exact needsBool_spec b hy u h
   | .lt _ a b, _, he, u, h => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_lt, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨x, hx, y, hy, _⟩ := he
       simp only [needsBool, List.mem_append] at h
       rcases h with h | h
       · exact needsBool_spec a hx u h
       · exact needsBool_spec b hy u h
   | .neg a, _, he, u, h => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_neg, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨x, hx, _⟩ := he
       exact needsBool_spec a hx u h
   | .disclose a, _, he, u, h => by
-      simp only [Expr.eval] at he
+      simp only [Expr.eval_disclose] at he
       exact needsBool_spec a he u h
   | .divmod _ _ a, _, he, u, h => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_divmod, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨x, hx, _⟩ := he
       exact needsBool_spec a hx u h
   | .select c a b, _, he, u, h => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_select, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨cx, hc, x, hx, y, hy, b', hb, _⟩ := he
       simp only [needsBool, List.mem_append] at h
       rcases h with ((h | h) | h) | h
-      · rw [varOf_sub h] at hc
-        simp only [Expr.eval, Option.some.injEq] at hc
-        subst hc
-        exact val_le_one_of_asBool hb
+      · rw [varOf_sub h, Expr.eval_var] at hc
+        exact bool_of_asNative hc hb
       · exact needsBool_spec c hc u h
       · exact needsBool_spec a hx u h
       · exact needsBool_spec b hy u h
   | .hash xs, _, he, u, h => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_hash, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨vs, hvs, _⟩ := he
       exact needsBoolList_spec xs hvs u h
   | .phash _ _ xs, _, he, u, h => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_phash, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨vs, hvs, _⟩ := he
       exact needsBoolList_spec xs hvs u h
 theorem needsBoolList_spec : ∀ (xs : List Expr) {vs : List Fr}, Expr.evalList p env xs = some vs →
-    ∀ u ∈ needsBoolList xs, (env u).val ≤ 1
+    ∀ u ∈ needsBoolList xs, ∃ y, env u = .native y ∧ y.val ≤ 1
   | [], _, _, _, h => by simp [needsBoolList] at h
   | x :: xs, _, he, u, h => by
       simp only [Expr.evalList, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
@@ -154,7 +162,7 @@ theorem stmtNeedsBool_uses {st : Stmt} {u : Var} (h : u ∈ stmtNeedsBool st) : 
       · exact varOf_vars h
       · exact needsBool_vars c h
   | constrain e _ => exact needsBool_vars e h
-  | witness g _ args outs _ =>
+  | witness g _ args outs _ | witnessTyped g _ args outs _ =>
       simp only [stmtNeedsBool, List.mem_append] at h
       simp only [uses, List.mem_append]
       rcases h with h | h
@@ -162,7 +170,7 @@ theorem stmtNeedsBool_uses {st : Stmt} {u : Var} (h : u ∈ stmtNeedsBool st) : 
         · simp at h
         · exact .inl (varOf_vars h)
       · exact .inl (needsBool_vars g h)
-  | ledger g reads ops =>
+  | ledger g reads ops | ledgerTyped g reads ops =>
       simp only [stmtNeedsBool, List.mem_append] at h
       simp only [uses, List.mem_append]
       rcases h with h | h
@@ -170,10 +178,11 @@ theorem stmtNeedsBool_uses {st : Stmt} {u : Var} (h : u ∈ stmtNeedsBool st) : 
         · simp at h
         · exact .inl (varOf_vars h)
       · exact .inl (needsBool_vars g h)
+  | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ => simp [stmtNeedsBool] at h
 
 /-- A statement that runs finds the variables it needs 0 or 1 so. -/
 theorem stmtNeedsBool_spec (p : Prims) (st : Stmt) {s s' : RunState} (h : st.exec p s = some s') :
-    ∀ u ∈ stmtNeedsBool st, (s.env u).val ≤ 1 := by
+    ∀ u ∈ stmtNeedsBool st, ∃ y, s.env u = .native y ∧ y.val ≤ 1 := by
   intro u hu
   cases st with
   | bind v hint e =>
@@ -185,16 +194,14 @@ theorem stmtNeedsBool_spec (p : Prims) (st : Stmt) {s s' : RunState} (h : st.exe
       obtain ⟨x, hx, b, hb, _⟩ := h
       simp only [stmtNeedsBool, List.mem_append] at hu
       rcases hu with hu | hu
-      · rw [varOf_sub hu] at hx
-        simp only [Expr.eval, Option.some.injEq] at hx
-        subst hx
-        exact val_le_one_of_asBool hb
+      · rw [varOf_sub hu, Expr.eval_var] at hx
+        exact bool_of_asNative hx hb
       · exact needsBool_spec p s.env c hx u hu
   | constrain e r =>
       simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨x, hx, _⟩ := h
       exact needsBool_spec p s.env e hx u hu
-  | witness g name args outs shape =>
+  | witness g name args outs shape | witnessTyped g name args outs shape =>
       simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨gx, hg, h⟩ := h
       simp only [stmtNeedsBool, List.mem_append] at hu
@@ -204,12 +211,10 @@ theorem stmtNeedsBool_spec (p : Prims) (st : Stmt) {s s' : RunState} (h : st.exe
         · next hne =>
           simp only [hne, Bool.false_eq_true, ite_false, Option.bind_eq_some_iff] at h
           obtain ⟨act, hact, _⟩ := h
-          rw [varOf_sub hu] at hg
-          simp only [Expr.eval, Option.some.injEq] at hg
-          subst hg
-          exact val_le_one_of_asBool hact
+          rw [varOf_sub hu, Expr.eval_var] at hg
+          exact bool_of_asNative hg hact
       · exact needsBool_spec p s.env g hg u hu
-  | ledger g reads ops =>
+  | ledger g reads ops | ledgerTyped g reads ops =>
       simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
       obtain ⟨gx, hg, h⟩ := h
       simp only [stmtNeedsBool, List.mem_append] at hu
@@ -219,52 +224,15 @@ theorem stmtNeedsBool_spec (p : Prims) (st : Stmt) {s s' : RunState} (h : st.exe
         · next hne =>
           simp only [hne, Bool.false_eq_true, ite_false, Option.bind_eq_some_iff] at h
           obtain ⟨act, hact, _⟩ := h
-          rw [varOf_sub hu] at hg
-          simp only [Expr.eval, Option.some.injEq] at hg
-          subst hg
-          exact val_le_one_of_asBool hact
+          rw [varOf_sub hu, Expr.eval_var] at hg
+          exact bool_of_asNative hg hact
       · exact needsBool_spec p s.env g hg u hu
+  | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ => simp [stmtNeedsBool] at hu
 
 /-- A statement changes only the variables it binds. -/
 theorem exec_defs (p : Prims) (st : Stmt) {s s' : RunState} (h : st.exec p s = some s') :
-    ∀ w, w ∉ defs st → s'.env w = s.env w := by
-  intro w hw
-  cases st with
-  | bind v hint e =>
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-        Option.some.injEq] at h
-      obtain ⟨x, _, rfl⟩ := h
-      simp only [defs, List.mem_singleton] at hw
-      simp [Env.set, hw]
-  | assert c msg =>
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-      obtain ⟨x, _, b, _, h⟩ := h
-      cases b <;> simp at h
-      subst h; rfl
-  | constrain e r =>
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-      obtain ⟨x, _, h⟩ := h
-      split at h
-      · simp only [Option.pure_def, Option.some.injEq] at h; subst h; rfl
-      · cases h
-  | witness g name args outs shape =>
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-      obtain ⟨gx, _, h⟩ := h
-      split at h
-      · simp only [Option.pure_def, Option.some.injEq] at h; subst h; rfl
-      · simp only [Option.bind_eq_some_iff] at h
-        obtain ⟨act, _, ⟨r, pv⟩, hrd, h⟩ := h
-        simp only [Option.pure_def, Option.some.injEq] at h; subst h
-        exact readAll_unchanged hrd w hw
-  | ledger g reads ops =>
-      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-      obtain ⟨gx, _, h⟩ := h
-      split at h
-      · simp only [Option.pure_def, Option.some.injEq] at h; subst h; rfl
-      · simp only [Option.bind_eq_some_iff] at h
-        obtain ⟨act, _, ⟨r, pv⟩, hrd, gs, _, h⟩ := h
-        simp only [Option.pure_def, Option.some.injEq] at h; subst h
-        exact readAll_unchanged hrd w (by rw [reads_vars]; exact hw)
+    ∀ w, w ∉ defs st → s'.env w = s.env w := fun w hw =>
+  Bounds2.exec_frame p st h w (by cases st <;> simp_all [defs, Bounds2.boundVars])
 
 /-! ## The backward pass -/
 
@@ -288,7 +256,7 @@ theorem pruneList_bools_live (out : List Var) :
     where the variables they need 0 or 1 are. -/
 theorem pruneList_bools (p : Prims) (out : List Var) :
     ∀ (ss : List (Stmt × Bounds.UB)) (s s' : RunState), execAll p (pruneList ss out).kept s = some s' →
-      ∀ u ∈ (pruneList ss out).bools, (s.env u).val ≤ 1
+      ∀ u ∈ (pruneList ss out).bools, ∃ y, s.env u = .native y ∧ y.val ≤ 1
   | [], _, _, _, u, h => by simp [pruneList] at h
   | (st, f) :: rest, s, s', hrun, u, h => by
       have hfold : pruneList ((st, f) :: rest) out = pruneStep (st, f) (pruneList rest out) := rfl
@@ -377,25 +345,27 @@ theorem pruned_run_rev (p : Prims) (c : Circuit) (inputs priv pub : List Fr) (o 
   have hin : (pruned c).inputs = c.inputs := rfl
   have hout : (pruned c).outputs = c.outputs := rfl
   have hbody : (pruned c).body.toList =
-      (pruneList (annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept :=
+      (pruneList (annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept :=
     pruneDeadBinds_eq c
   rw [hin, hout, hbody] at h
-  cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+  cases henv : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => simp [henv] at h
   | some env =>
       simp only [henv, Option.bind_eq_bind, Option.bind_some] at h ⊢
-      cases hrun : execAll p (pruneList (annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept
+      cases hrun : execAll p
+          (pruneList (annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept
           { env, priv, pub } with
       | none => simp [hrun] at h
       | some s₂ =>
           simp only [hrun, Option.bind_some] at h
-          obtain ⟨e₁', hrun₁, hag⟩ := pruneList_run_rev p (c.outputs.flatMap Expr.vars) [] c.body.toList
-            env env priv pub [] s₂ (Bounds.holds_nil env) (fun _ _ => rfl) hrun
+          obtain ⟨e₁', hrun₁, hag⟩ := pruneList_run_rev p (c.outputs.flatMap (·.1.vars)) _ c.body.toList
+            env env priv pub [] s₂ (Bounds.init_holds p c.inputs [] _ inputs (Bounds.holds_nil _) henv)
+            (fun _ _ => rfl) hrun
           have hgroups : ({ env, priv, pub } : RunState) = { env, priv, pub, groups := [] } := rfl
           rw [hgroups, hrun₁]
           simp only [Option.bind_some]
-          have houts : Expr.evalList p e₁' c.outputs = Expr.evalList p s₂.env c.outputs :=
-            evalList_congr p c.outputs (by rw [varsList_eq_flatMap]; exact hag)
+          have houts : evalOutputs p e₁' c.outputs = evalOutputs p s₂.env c.outputs :=
+            evalOutputs_congr p c.outputs hag
           rw [houts]
           exact h
 
@@ -479,7 +449,7 @@ theorem shipped_same {f : Pass} (hf : Pass.Sound f) (p : Prims) (c : Circuit)
 /-- Every ZKIR the emitter returns asks for the communications commitment
     (`IrSource.commCommitment` keeps its default). -/
 theorem Emit.circuitCore_commCommitment (c : Circuit) (src : Zkir.IrSource) (h : Emit.circuitCore c = .ok src) :
-    src.commCommitment = true := by
+    src.commCommitment = c.commCommitment := by
   unfold Emit.circuitCore at h
   split at h
   · cases h
@@ -490,8 +460,8 @@ theorem Emit.circuitCore_commCommitment (c : Circuit) (src : Zkir.IrSource) (h :
       · cases h; rfl
 
 theorem Emit.circuit_commCommitment (c : Circuit) (src : Zkir.IrSource) (h : Emit.circuit c = .ok src) :
-    src.commCommitment = true :=
-  Emit.circuitCore_commCommitment _ src (Emit.circuit_eq_core c src h)
+    src.commCommitment = c.commCommitment :=
+  Emit.circuitCore_commCommitment (Emit.pruned c) src (Emit.circuit_eq_core c src h)
 
 /-- `preprocess` looks at a run only through what `observable` keeps. -/
 theorem preprocess_congr (p : Prims) (src src₀ : Zkir.IrSource) (pre : Preimage)
@@ -525,37 +495,88 @@ theorem preprocess_congr (p : Prims) (src src₀ : Zkir.IrSource) (pre : Preimag
               · rfl
             · simp [Outcome.observable, hout, hact]
 
+/-- A pass that keeps whether the circuit's ZKIR asks for the communications
+    commitment (`Emit.circuit_commCommitment`). -/
+def IR.Pass.KeepsComm (f : Pass) : Prop := ∀ c, (f c).commCommitment = c.commCommitment
+
+theorem IR.Pass.KeepsComm.id : Pass.KeepsComm fun c => c := fun _ => rfl
+
+theorem IR.Pass.KeepsComm.choose {f g : Pass} {better : Circuit → Circuit → Bool} (hf : Pass.KeepsComm f)
+    (hg : Pass.KeepsComm g) : Pass.KeepsComm (Pass.choose f g better) := fun c => by
+  simp only [Pass.choose]; split
+  · exact hf c
+  · exact hg c
+
+theorem runPasses_keepsComm : ∀ (ps : List Pass), (∀ f ∈ ps, Pass.KeepsComm f) → Pass.KeepsComm (runPasses ps)
+  | [], _ => Pass.KeepsComm.id
+  | f :: ps, h => fun c =>
+      (runPasses_keepsComm ps (fun g hg => h g (List.mem_cons_of_mem _ hg)) (f c)).trans
+        (h f (List.mem_cons_self ..) c)
+
+theorem IR.Circuit.simplify_keepsComm : Pass.KeepsComm Circuit.simplify := fun c => by
+  simp only [Circuit.simplify]; split <;> rfl
+
+/-- Every pass of the levels keeps the commitment flag: each rewrites the body
+    and outputs of `c` only. -/
+theorem levelPasses_keepsComm : ∀ f ∈ maxPasses, Pass.KeepsComm f := by
+  have hs := Circuit.simplify_keepsComm
+  simp only [maxPasses, maxPassesWith, fullPasses, List.cons_append, List.nil_append, List.forall_mem_cons,
+    List.not_mem_nil, false_implies, forall_const, implies_true, and_true]
+  repeat' apply And.intro
+  all_goals first
+    | exact fun _ => rfl
+    | exact hs
+    | exact Pass.KeepsComm.choose (fun _ => (hs _).trans rfl) Pass.KeepsComm.id
+    | exact Pass.KeepsComm.choose (fun _ => rfl) Pass.KeepsComm.id
+
+theorem IR.Circuit.optimize_keepsComm : Pass.KeepsComm Circuit.optimize := by
+  refine runPasses_keepsComm _ ?_
+  simp only [defaultPasses, List.forall_mem_cons, List.not_mem_nil, false_implies, forall_const,
+    implies_true, and_true]
+  repeat' apply And.intro
+  all_goals first
+    | exact fun _ => rfl
+    | exact Circuit.simplify_keepsComm
+    | exact Pass.KeepsComm.choose (fun _ => rfl) Pass.KeepsComm.id
+
+theorem IR.Circuit.optimizeFull_keepsComm : Pass.KeepsComm Circuit.optimizeFull :=
+  runPasses_keepsComm _ fun f hf => levelPasses_keepsComm f (by
+    simp only [maxPasses, maxPassesWith, List.mem_append, List.mem_cons]; exact .inl (.inr (.inr hf)))
+
+theorem IR.Circuit.optimizeMax_keepsComm : Pass.KeepsComm Circuit.optimizeMax :=
+  runPasses_keepsComm _ levelPasses_keepsComm
+
 /-- **The checker accepts the same proof data.** For `src` the ZKIR shipped for
     `f c` and `src₀` the ZKIR shipped for `c` without optimization, Midnight's
     `preprocess` (what the proof server runs on a preimage: inputs, private
     transcript, ledger reads, the claimed public inputs and the commitment)
     accepts a preimage for one exactly when for the other, with the same
     outputs and active public inputs. -/
-theorem shipped_preprocessFor {p : Prims} {f : Pass} (hf : Pass.SoundFor p f) (c : Circuit)
+theorem shipped_preprocessFor {p : Prims} {f : Pass} (hf : Pass.SoundFor p f) (hk : Pass.KeepsComm f) (c : Circuit)
     (src src₀ : Zkir.IrSource) (h : Emit.circuit (f c) = .ok src) (h₀ : Emit.circuit c = .ok src₀)
     (pre : Preimage) :
     (src.preprocess p pre).map Outcome.observable = (src₀.preprocess p pre).map Outcome.observable :=
   preprocess_congr p src src₀ pre (shipped_sameFor hf c src src₀ h h₀ _ _ _)
-    ((Emit.circuit_commCommitment _ src h).trans (Emit.circuit_commCommitment _ src₀ h₀).symm)
+    (((Emit.circuit_commCommitment _ src h).trans (hk c)).trans (Emit.circuit_commCommitment _ src₀ h₀).symm)
 
 /-- The default level: the shipped ZKIR accepts exactly the proof data the
     unoptimized ZKIR accepts, whatever the hash functions. -/
 theorem shipped_optimize_preprocess (p : Prims) (c : Circuit) (src src₀ : Zkir.IrSource)
     (h : Emit.circuit c.optimize = .ok src) (h₀ : Emit.circuit c = .ok src₀) (pre : Preimage) :
     (src.preprocess p pre).map Outcome.observable = (src₀.preprocess p pre).map Outcome.observable :=
-  shipped_preprocessFor (Circuit.optimize_sound.soundFor p) c src src₀ h h₀ pre
+  shipped_preprocessFor (Circuit.optimize_sound.soundFor p) Circuit.optimize_keepsComm c src src₀ h h₀ pre
 
 /-- `--O2`: the same. -/
 theorem shipped_optimizeFull_preprocess (p : Prims) (c : Circuit) (src src₀ : Zkir.IrSource)
     (h : Emit.circuit c.optimizeFull = .ok src) (h₀ : Emit.circuit c = .ok src₀) (pre : Preimage) :
     (src.preprocess p pre).map Outcome.observable = (src₀.preprocess p pre).map Outcome.observable :=
-  shipped_preprocessFor (Circuit.optimizeFull_sound.soundFor p) c src src₀ h h₀ pre
+  shipped_preprocessFor (Circuit.optimizeFull_sound.soundFor p) Circuit.optimizeFull_keepsComm c src src₀ h h₀ pre
 
 /-- `--O3`: the same, for runs with `Crypto.prims`. -/
 theorem shipped_optimizeMax_preprocess (c : Circuit) (src src₀ : Zkir.IrSource)
     (h : Emit.circuit c.optimizeMax = .ok src) (h₀ : Emit.circuit c = .ok src₀) (pre : Preimage) :
     (src.preprocess Crypto.prims pre).map Outcome.observable =
       (src₀.preprocess Crypto.prims pre).map Outcome.observable :=
-  shipped_preprocessFor Circuit.optimizeMax_soundFor c src src₀ h h₀ pre
+  shipped_preprocessFor Circuit.optimizeMax_soundFor Circuit.optimizeMax_keepsComm c src src₀ h h₀ pre
 
 end Damp

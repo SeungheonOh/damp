@@ -26,7 +26,8 @@ whether a range check is implied:
 * `select g (a + -b) d` with the fact `(g, a, b)`: at most `max (ub a) (ub d)`
   (if `g` is 1 the value is `a - b`, otherwise `d`).
 
-Otherwise `ub2` is `ub`. Everything else is exactly `Circuit.bounds`: same
+Otherwise `ub2` is `ub`. Typed statements are kept and forget the facts about
+the variables they bind, like witness and ledger statements. Everything else is exactly `Circuit.bounds`: same
 statements kept (a range check is dropped when the bound from `ub2` implies
 it, which includes every check `bounds` drops), same rewriting of expressions
 (`Bounds.tighten`, with the variable bounds), so `bounds2` subsumes `bounds`.
@@ -71,12 +72,21 @@ def implied2 (f : UB) (R : Rel) (e : Expr) (r : Range) : Bool :=
     facts after it. -/
 def stmt (f : UB) (R : Rel) (st : Stmt) : List Stmt × UB × Rel :=
   match st with
-  | .bind v hint e => ([.bind v hint (tighten f e)], learn (forget f [v]) v (ub2 f R e), forgetRel R [v])
+  | .bind v hint e =>
+      ([.bind v hint (tighten f e)], learn ((v, Fr.modulus - 1) :: forget f [v]) v (ub2 f R e),
+        forgetRel R [v])
   | .assert c _ => ((Bounds.stmt f st).1, (Bounds.stmt f st).2, assertRel R c)
   | .constrain e r =>
       (if implied2 f R e r then [] else (Bounds.stmt f st).1, (Bounds.stmt f st).2, R)
   | .witness _ _ _ outs _ => ((Bounds.stmt f st).1, (Bounds.stmt f st).2, forgetRel R (outs.map (·.1)))
   | .ledger _ reads _ => ((Bounds.stmt f st).1, (Bounds.stmt f st).2, forgetRel R reads)
+  | .bindVal v _ _ => ((Bounds.stmt f st).1, (Bounds.stmt f st).2, forgetRel R [v])
+  | .constrainEq _ _ => ((Bounds.stmt f st).1, (Bounds.stmt f st).2, R)
+  | .unpack _ _ outs => ((Bounds.stmt f st).1, (Bounds.stmt f st).2, forgetRel R outs)
+  | .witnessTyped _ _ _ outs _ =>
+      ((Bounds.stmt f st).1, (Bounds.stmt f st).2, forgetRel R (outs.map (·.1)))
+  | .ledgerTyped _ reads _ =>
+      ((Bounds.stmt f st).1, (Bounds.stmt f st).2, forgetRel R (ledgerTypedBoundVars reads))
 
 /-- Rewrite a list of statements in order; with the bounds known at the end. -/
 def stmts (f : UB) (R : Rel) : List Stmt → List Stmt × UB
@@ -91,7 +101,7 @@ end Bounds2
 /-- `Circuit.bounds` with the facts `b ≤ a` asserted by checked subtractions
     (see the header). -/
 def Circuit.bounds2 (c : Circuit) : Circuit :=
-  let r := Bounds2.stmts [] [] c.body.toList
-  { c with body := r.1.toArray, outputs := c.outputs.map (Bounds.tighten r.2) }
+  let r := Bounds2.stmts (Bounds.init c.inputs []) [] c.body.toList
+  { c with body := r.1.toArray, outputs := c.mapNativeOutputs (Bounds.tighten r.2) }
 
 end Damp.IR

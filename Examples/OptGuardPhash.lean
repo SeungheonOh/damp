@@ -28,6 +28,7 @@ private def exprHasSelect : Expr → Bool
   | .neg a | .disclose a | .divmod _ _ a => exprHasSelect a
   | .hash xs | .phash _ _ xs => xs.any exprHasSelect
   | .var _ | .const _ | .invalid _ => false
+  | .zop _ args => args.any exprHasSelect
 
 private def hasSelect (c : Circuit) : Bool :=
   c.body.toList.any fun

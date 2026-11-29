@@ -107,7 +107,7 @@ theorem MerkleTree.insertHash_spec (t : MerkleTree d α) (h : Bytes 32) (hs : Li
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false true [⟨[.bytes 1], [Fr.ofInt 0]⟩],
       .dup 2, .idx false false [⟨[.bytes 1], [Fr.ofInt 1]⟩], .push true ⟨[.bytes 32], hs⟩, .ins false 1, .ins true 1,
       .idx false true [⟨[.bytes 1], [Fr.ofInt 1]⟩], .addi (Fr.ofInt 1), .ins true 2], ?_, ?_⟩
-  · simp [MerkleTreeOps.insertAt, Exec.request, Op.mapM, Aligned.mapM, hh, Exec.blank, fieldKey, Expr.eval,
+  · simp [MerkleTreeOps.insertAt, Exec.request, Op.mapM, Aligned.mapM, hh, Exec.blank, fieldKey,
       alignedOf, alignOf, Value.tys, Shape.tys, Ty.align]
     rfl
   · have hk := ofAligned_byteKey hb
@@ -137,7 +137,7 @@ theorem MerkleTree.insertHash_full (t : MerkleTree d α) (h : Bytes 32) (hs : Li
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false true [⟨[.bytes 1], [Fr.ofInt 0]⟩],
       .dup 2, .idx false false [⟨[.bytes 1], [Fr.ofInt 1]⟩], .push true ⟨[.bytes 32], hs⟩, .ins false 1, .ins true 1,
       .idx false true [⟨[.bytes 1], [Fr.ofInt 1]⟩], .addi (Fr.ofInt 1), .ins true 2], ?_, ?_⟩
-  · simp [MerkleTreeOps.insertAt, Exec.request, Op.mapM, Aligned.mapM, hh, Exec.blank, fieldKey, Expr.eval,
+  · simp [MerkleTreeOps.insertAt, Exec.request, Op.mapM, Aligned.mapM, hh, Exec.blank, fieldKey,
       alignedOf, alignOf, Value.tys, Shape.tys, Ty.align]
     rfl
   · have hk := ofAligned_byteKey hb
@@ -154,7 +154,7 @@ theorem MerkleTree.insertHash_full (t : MerkleTree d α) (h : Bytes 32) (hs : Li
 theorem MerkleTree.isFull_spec (t : MerkleTree d α) (tree : SV) (a : List Zkir.AlignAtom) (ff : Nat)
     (hpath : t.path = [fieldKey t.index]) (hst : σ.state = .array fields)
     (hf : fields[t.index]? = some (.array [tree, .cell ⟨a, [ff]⟩])) (hb : t.index < 256) (hwf : σ.WF)
-    (hd : d < 64) (hff : ff < 2 ^ 64) :
+    (hd : d < 64) (hff : ff < 2 ^ 64) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted t.isFull).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (decide (2 ^ d ≤ ff))], σ) := by
   have he : t.isFull = ledgerRead Boolean (fun es => [.dup 0, .idx false false t.path, .idx false false [fieldKey 1],
@@ -162,8 +162,8 @@ theorem MerkleTree.isFull_spec (t : MerkleTree d α) (tree : SV) (a : List Zkir.
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 1]⟩],
       .push false ⟨[.bytes 8], [Fr.ofInt ((2 : Int) ^ d)]⟩, .lt, .neg, .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval,
-      mapM_eval_readVars]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs]
   · have hk := ofAligned_byteKey hb
     have hk1 := ofFields_key1
     simp only [AV.ofAligned] at hk
@@ -191,7 +191,8 @@ theorem MerkleTree.checkRoot_spec (t : MerkleTree d α) (r : MerkleTreeDigest) (
     (leaves : List (Nat × Nat)) (ffv : SV)
     (hpath : t.path = [fieldKey t.index]) (hst : σ.state = .array fields)
     (hf : fields[t.index]? = some (.array [.bmt d leaves, ffv])) (hb : t.index < 256) (hwf : σ.WF)
-    (hr : Expr.eval p env r.field.expr = some rv) (hρ : H.root d leaves = some ρ) (hρs : ρ.size ≤ 64) :
+    (hr : Expr.eval p env r.field.expr = some rv) (hρ : H.root d leaves = some ρ) (hρs : ρ.size ≤ 64)
+    (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (t.checkRoot r)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (decide (⟨[.field], [rv.val]⟩ = ρ))], σ) := by
   have he : t.checkRoot r = ledgerRead Boolean (fun es => [.dup 0, .idx false false t.path,
@@ -199,7 +200,8 @@ theorem MerkleTree.checkRoot_spec (t : MerkleTree d α) (r : MerkleTreeDigest) (
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 0]⟩],
       .root, .push false ⟨[.field], [rv]⟩, .eq, .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, alignedOf,
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, alignedOf,
       alignOf, Value.tys, Shape.tys, Shape.tysList, Ty.align, hr, digest_toExprs r, digest_align]
   · have hk := ofAligned_byteKey hb
     have hk0 := ofFields_key0
@@ -221,12 +223,12 @@ theorem MerkleTree.checkRoot_merkle (t : MerkleTree d α) (r : MerkleTreeDigest)
     (leaves : List (Nat × Nat)) (ffv : SV)
     (hpath : t.path = [fieldKey t.index]) (hst : σ.state = .array fields)
     (hf : fields[t.index]? = some (.array [.bmt d leaves, ffv])) (hb : t.index < 256) (hwf : σ.WF)
-    (hr : Expr.eval p env r.field.expr = some rv) :
+    (hr : Expr.eval p env r.field.expr = some rv) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (t.checkRoot r)).bind (Exec.request p env) = some req ∧
       ledgerOracle merkleHooks req σ = some ([Fr.ofBool (decide (rv = merkleRootAt leaves d 0))], σ) := by
   obtain ⟨req, h1, h2⟩ := MerkleTree.checkRoot_spec merkleHooks p env σ fields t r rv
     ⟨[.field], [(merkleRootAt leaves d 0).val]⟩ leaves ffv hpath hst hf hb hwf hr rfl
-    (fieldCell_size _ (fr_lt_2_256 _))
+    (fieldCell_size _ (fr_lt_2_256 _)) hrn
   refine ⟨req, h1, ?_⟩
   rw [h2]
   have : ((⟨[.field], [rv.val]⟩ : AV) = ⟨[.field], [(merkleRootAt leaves d 0).val]⟩) ↔ rv = merkleRootAt leaves d 0 := by
@@ -259,7 +261,7 @@ theorem HistoricMerkleTree.insertHash_spec (t : HistoricMerkleTree d α) (h : By
       .idx false true [⟨[.bytes 1], [Fr.ofInt 2]⟩], .dup 2, .idx false false [⟨[.bytes 1], [Fr.ofInt 0]⟩], .root,
       .pushNull true, .ins false 1, .ins true 2], ?_, ?_⟩
   · simp [MerkleTreeOps.insertAt, MerkleTreeOps.recordRoot, Exec.request, Op.mapM, Aligned.mapM, hh, Exec.blank,
-      fieldKey, Expr.eval, alignedOf, alignOf, Value.tys, Shape.tys, Ty.align]
+      fieldKey, alignedOf, alignOf, Value.tys, Shape.tys, Ty.align]
     rfl
   · have hk := ofAligned_byteKey hb
     have hk0 := ofFields_key0
@@ -281,7 +283,7 @@ theorem HistoricMerkleTree.checkRoot_spec (t : HistoricMerkleTree d α) (r : Mer
     (tree ffv : SV) (past : List (AV × SV))
     (hpath : t.path = [fieldKey t.index]) (hst : σ.state = .array fields)
     (hf : fields[t.index]? = some (.array [tree, ffv, .map past])) (hb : t.index < 256) (hwf : σ.WF)
-    (hr : Expr.eval p env r.field.expr = some rv) :
+    (hr : Expr.eval p env r.field.expr = some rv) (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted (t.checkRoot r)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (assocGet ⟨[.field], [rv.val]⟩ past).isSome], σ) := by
   have he : t.checkRoot r = ledgerRead Boolean (fun es => [.dup 0, .idx false false t.path,
@@ -289,7 +291,8 @@ theorem HistoricMerkleTree.checkRoot_spec (t : HistoricMerkleTree d α) (r : Mer
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 2]⟩],
       .push false ⟨[.field], [rv]⟩, .member, .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars, alignedOf,
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs, alignedOf,
       alignOf, Value.tys, Shape.tys, Shape.tysList, Ty.align, hr, digest_toExprs r, digest_align]
   · have hk := ofAligned_byteKey hb
     have hk2 := ofFields_key2
@@ -317,7 +320,7 @@ theorem HistoricMerkleTree.resetHistory_spec (t : HistoricMerkleTree d α) (leav
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .push false ⟨[.bytes 1], [Fr.ofInt 2]⟩,
       .pushState true .emptyMap, .dup 2, .idx false false [⟨[.bytes 1], [Fr.ofInt 0]⟩], .root, .pushNull true,
       .ins true 3], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, StateLit.mapM, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, StateLit.mapM, Exec.blank, fieldKey]
   · have hk := ofAligned_byteKey hb
     have hk0 := ofFields_key0
     have hk2 := ofFields_key2

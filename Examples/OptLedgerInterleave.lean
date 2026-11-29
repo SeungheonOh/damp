@@ -31,7 +31,7 @@ private def redBlue : Circuit where
     .bind 6 "ret" (.select (.var 0) (.var 3) (.var 5))
   ]
   result := .prim .field
-  outputs := [.var 6]
+  outputs := [(.var 6, .native)]
 
 -- Both witnesses/reads are interleaved before the phash writes, and return merge stays last.
 #guard redBlue.ledgerInterleave.body.size == redBlue.body.size

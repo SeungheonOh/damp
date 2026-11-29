@@ -22,7 +22,7 @@ def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit where
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 /-- What a run produces that anyone can observe. -/
 def observe (c : Circuit) (inputs priv pub : List Fr) : Option (List Nat × List (List Nat)) :=
@@ -38,6 +38,7 @@ def agrees (c : Circuit) (inputs priv pub : List Fr) : Bool :=
 def mains (c : Circuit) : List Expr :=
   c.body.toList.map fun
     | .bind _ _ e | .assert e _ | .constrain e _ | .witness e .. | .ledger e .. => e
+    | _ => .const 0
 
 private def x : Expr := .var 0
 private def y : Expr := .var 1
@@ -62,7 +63,7 @@ private def reuse := mk 2 [.assert (.lt 8 x y) "a",
 private def eqc := mk 1 [.assert (.eq x (.const 5)) "five", .bind 1 "d" (.add x x)] [y]
 #guard mains eqc.asserts == [.eq x (.const 5), .add (.const 5) (.const 5)]
 #guard mains eqc.asserts.simplify == [.eq x (.const 5)]
-#guard eqc.asserts.simplify.outputs == [.const 10]
+#guard eqc.asserts.simplify.outputs.map Prod.fst == [.const 10]
 #guard agrees eqc [5] [] [] && agrees eqc [6] [] []
 -- The other orientation too.
 private def eqc' := mk 1 [.assert (.eq (.const 5) x) "five", .bind 1 "d" (.add x x)] [y]

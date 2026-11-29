@@ -31,6 +31,16 @@ def lrUses : Stmt → List Var
   | .bind _ _ e | .assert e _ | .constrain e _ => e.vars
   | .witness g _ args _ _ => g.vars ++ Expr.varsList args
   | .ledger g _ ops => g.vars ++ opsVars ops
+  | .bindVal _ _ e => e.vars
+  | .constrainEq a b => a.vars ++ b.vars
+  | .unpack _ e _ => e.vars
+  | .witnessTyped g _ args _ _ => g.vars ++ Expr.varsList args
+  | .ledgerTyped g _ ops => g.vars ++ opsVars ops
+
+/-- Whether a statement is one of the typed statements, which are never interleaved. -/
+def isTypedStmt : Stmt → Bool
+  | .bindVal .. | .constrainEq .. | .unpack .. | .witnessTyped .. | .ledgerTyped .. => true
+  | _ => false
 
 mutual
 /-- Whether an expression contains any `.phash`. -/
@@ -39,7 +49,7 @@ def exprHasPhash : Expr → Bool
   | .add a b | .mul a b | .eq a b | .lt _ a b => exprHasPhash a || exprHasPhash b
   | .select c a b => exprHasPhash c || exprHasPhash a || exprHasPhash b
   | .neg a | .disclose a | .divmod _ _ a => exprHasPhash a
-  | .hash xs => exprListHasPhash xs
+  | .hash xs | .zop _ xs => exprListHasPhash xs
   | _ => false
 def exprListHasPhash : List Expr → Bool
   | [] => false
@@ -53,6 +63,10 @@ def stmtHasPhash : Stmt → Bool
   | .constrain e _ => exprHasPhash e
   | .witness g _ args _ _ => exprHasPhash g || exprListHasPhash args
   | .ledger g _ ops => exprHasPhash g || ops.any fun op => (op.encode .const).any exprHasPhash
+  | .bindVal _ _ e | .unpack _ e _ => exprHasPhash e
+  | .constrainEq a b => exprHasPhash a || exprHasPhash b
+  | .witnessTyped g _ args _ _ => exprHasPhash g || exprListHasPhash args
+  | .ledgerTyped g _ ops => exprHasPhash g || ops.any fun op => (op.encode .const).any exprHasPhash
 
 /-- Guard expression of a `.witness` or `.ledger` statement, if any. -/
 def stmtGuard? : Stmt → Option Expr
@@ -204,7 +218,8 @@ def canInterleave (D : Defs) (g ng : Expr) (A B : List Stmt) : Bool :=
     g.vars.all (!allB.contains ·) &&
     ng.vars.all (!allB.contains ·) &&
     ab.all (fun v => !bu.contains v && !bb.contains v) &&
-    bb.all (fun v => !au.contains v && !ab.contains v)
+    bb.all (fun v => !au.contains v && !ab.contains v) &&
+    !A.any isTypedStmt && !B.any isTypedStmt
 
 /-- Walk statements forward, interleaving adjacent complementary `phash` blocks. -/
 def interleaveGo : Nat → Defs → List Stmt → List Stmt

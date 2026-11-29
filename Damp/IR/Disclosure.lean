@@ -43,7 +43,7 @@ def Expr.taint (σ : List (Var × Taint)) : Expr → Taint
   | .add a b | .mul a b | .lt _ a b | .eq a b => (a.taint σ).union (b.taint σ)
   | .neg a | .divmod _ _ a => a.taint σ
   | .select c a b => ((c.taint σ).union (a.taint σ)).union (b.taint σ)
-  | .hash xs | .phash _ _ xs => Expr.taintList σ xs
+  | .hash xs | .phash _ _ xs | .zop _ xs => Expr.taintList σ xs
 def Expr.taintList (σ : List (Var × Taint)) : List Expr → Taint
   | [] => []
   | x :: xs => (x.taint σ).union (Expr.taintList σ xs)
@@ -57,9 +57,14 @@ def Circuit.checkDisclosure (c : Circuit) : Except String Unit := do
   let mut σ : List (Var × Taint) := c.inputs.map fun i => (i.var, [.argument i.name])
   for s in c.body do
     match s with
-    | .bind v _ e => σ := (v, e.taint σ) :: σ
-    | .assert .. | .constrain .. => pure ()
+    | .bind v _ e | .bindVal v _ e => σ := (v, e.taint σ) :: σ
+    | .assert .. | .constrain .. | .constrainEq .. => pure ()
+    | .unpack _ inp outs =>
+        let t := inp.taint σ
+        σ := outs.map (fun v => (v, t)) ++ σ
     | .witness _ name _ outs _ => σ := outs.map (fun (v, _) => (v, [Source.witness name])) ++ σ
+    | .witnessTyped _ name _ outs _ =>
+        σ := outs.map (fun (v, _, _) => (v, [Source.witness name])) ++ σ
     | .ledger guard reads ops =>
         let g := guard.taint σ
         unless g.isEmpty do
@@ -69,8 +74,17 @@ def Circuit.checkDisclosure (c : Circuit) : Except String Unit := do
         unless t.isEmpty do
           throw s!"a ledger operation stores or looks up a value that depends on {hint t}"
         σ := reads.map (fun v => (v, [])) ++ σ
+    | .ledgerTyped guard reads ops =>
+        let g := guard.taint σ
+        unless g.isEmpty do
+          throw s!"whether a ledger operation runs depends on {hint g}"
+        let operands := ops.flatMap fun op => op.encode Expr.const
+        let t := Expr.taintList σ operands
+        unless t.isEmpty do
+          throw s!"a ledger operation stores or looks up a value that depends on {hint t}"
+        σ := (reads.flatMap fun (v, _, encVars) => (v, []) :: encVars.map (·, [])) ++ σ
   -- Arguments were supplied by the caller, who may have them back; witness data may not leave.
-  let returned := (Expr.taintList σ c.outputs).filter fun | .witness _ => true | _ => false
+  let returned := (Expr.taintList σ (c.outputs.map Prod.fst)).filter fun | .witness _ => true | _ => false
   unless returned.isEmpty do
     throw s!"the circuit returns a value that depends on {hint returned}"
 

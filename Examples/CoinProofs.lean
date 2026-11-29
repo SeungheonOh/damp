@@ -237,8 +237,8 @@ theorem spend_runs (to : Recipient) (value : Uint128) (env : Env) (ω₀ : ω) (
     (st := Exec.State.start env ω₀ σ) (α := QualifiedShieldedCoinInfo) roundTrip_qcoin
     (mk := fun es => [.dup 0, .idx false false [fieldKey 6], .popeq false (alignOf QualifiedShieldedCoinInfo) es])
     (ReadOps.popeq_last [.dup 0, .idx false false [fieldKey 6]] false _) (by decide) (guardIs_top rfl)
-    (res := some (n ++ c ++ [v, i], σ)) (fun e _ => read_req' (Cell.read_spec H held p e σ fields hw _ hst hf6
-      (by decide) hwf hread))).addResult (ledgerRead_shaped _ _ _)).conseq (ok' := True)
+    (res := some (n ++ c ++ [v, i], σ)) (fun e _ hrn => read_req' (Cell.read_spec H held p e σ fields hw _ hst hf6
+      (by decide) hwf hread hrn))).addResult (ledgerRead_shaped _ _ _)).conseq (ok' := True)
     ⟨fun _ => trivial, fun _ => ⟨_, _, rfl, by simp [hnl, hcl, Value.width_qcoin]⟩⟩
     (Q' := fun r e w' l => w' = ω₀ ∧ l = σ ∧ Value.Is p e r (n ++ c ++ [v, i]) ∧ Value.Shaped r)
     (fun r e w' l ⟨⟨hw', ys, hy', hi⟩, hsh'⟩ => by
@@ -445,30 +445,29 @@ theorem spend_exec (ω₀ : ω) (σ : LedgerState)
     Exec.run p (oracles H (Damp.Exec.liftWitness w)) (mkCircuit "spend" ["to", "value"] spend) xs ω₀ σ = some r → _
   have hxl : xs.length = 6 := by simp [xs, hrl, hrr]
   by_cases hin : rangesHold (Value.ranges Recipient ++ Value.ranges Uint128) xs = true
-  · let env : Env := fun v => xs.getD v 0
+  · let env : Env := fun v => .native (xs.getD v 0)
     have hto : Stable 6 env (fun e => Value.Is p e (disclose (Value.ofExprs (argVars 0 5) : Recipient))
         (Fr.ofBool u :: rl ++ rr)) := by
       intro e he
       refine disclose_is (roundTrip_either roundTrip_zswapKey roundTrip_contractAddress) rfl ?_
-      have h := arg_is (p := p) (roundTrip_either roundTrip_zswapKey roundTrip_contractAddress) e 0
-      have hm : (List.range' 0 (Value.width Recipient)).map e = Fr.ofBool u :: rl ++ rr := by
-        have hW : Value.width Recipient = 5 := rfl
-        rw [hW]
-        have : (List.range' 0 5).map env = Fr.ofBool u :: rl ++ rr := by
-          rw [range'_map_getD xs 0 5 (by omega)]
-          show List.take 5 (List.drop 0 ((Fr.ofBool u :: rl ++ rr) ++ [kv])) = _
-          match rl, hrl, rr, hrr with
-          | [_, _], _, [_, _], _ => rfl
-        rw [← this]
-        exact List.map_congr_left fun v hv => (he v (by have := List.mem_range'_1.1 hv; omega)).symm
-      rwa [hm] at h
+      refine arg_is (p := p) (roundTrip_either roundTrip_zswapKey roundTrip_contractAddress) e 0 ?_
+      have hW : Value.width Recipient = 5 := rfl
+      rw [hW]
+      have : (List.range' 0 5).map env = (Fr.ofBool u :: rl ++ rr).map .native := by
+        rw [show env = Zkir.Value.native ∘ (fun v => xs.getD v 0) from rfl, ← List.map_map,
+          range'_map_getD xs 0 5 (by omega)]
+        show List.map _ (List.take 5 (List.drop 0 ((Fr.ofBool u :: rl ++ rr) ++ [kv]))) = _
+        match rl, hrl, rr, hrr with
+        | [_, _], _, [_, _], _ => rfl
+      rw [← this]
+      exact List.map_congr_left fun v hv => (he v (by have := List.mem_range'_1.1 hv; omega)).symm
     have hval : Stable 6 env (fun e => Uint.Means p e (disclose (Value.ofExprs [.var 5] : Uint128)) kv.val) := by
       intro e he
       refine uint128_means p ?_ hk128
-      have h5 : e 5 = kv := by
+      have h5 : e 5 = .native kv := by
         rw [← he 5 (by decide)]
         simp [env, xs, List.getD_eq_getElem?_getD, hrl, hrr]
-      simp [disclose, Value.toExprs, Value.ofExprs, Uint.capped_eval uint128_bound, Expr.eval, h5]
+      simp [disclose, Value.toExprs, Value.ofExprs, Uint.capped_eval uint128_bound, Expr.eval_disclose, Expr.eval_var, h5]
     obtain ⟨h1, h2⟩ := mkCircuit_exec_of_XRuns (p := p) (O := oracles H (Damp.Exec.liftWitness w)) "spend" ["to", "value"] spend
       (xs := xs) (w := ω₀) (l := σ) (outs := [])
       (ok := kv.val ≤ v.val ∧ (v.val - kv.val ≠ 0 → (qualifyAV chv idx (hkey z)).isSome = true))

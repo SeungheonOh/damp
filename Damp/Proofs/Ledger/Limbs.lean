@@ -23,7 +23,9 @@ from a type, given the type's range checks hold of the field elements;
 and `Map.insert_lookup` without the single-limb restriction. The only
 primitive types excluded (`Ty.LimbsAgree`) are `Bytes 0` (no field element,
 but an atom the executor reads one element for) and `Uint`s past Compact's
-limit (which have no value at all).
+limit (which have no value at all). A `.zkir` type that occupies several atoms
+(`Ty.aligns`: a point, a foreign field element, a typed `Bytes<n>` over 31
+bytes) is outside this single-atom round trip too.
 -/
 import Damp.Proofs.Ledger.Map
 import Damp.Proofs.Interface.Bytes
@@ -147,6 +149,16 @@ theorem atom_roundtrip {t : Ty} (ht : Ty.LimbsAgree t) {ys : List Fr} (hl : ys.l
         rw [hl]; simp [Ty.width, Ty.ranges]
       obtain ⟨e, -, h⟩ := bytes_roundtrip hn hl' hr
       simp only [Ty.align]; rw [e]; exact h
+    | zkir z =>
+      cases z with
+      | wire w => cases w <;> exact absurd rfl h1
+      | bytes n =>
+        -- A typed `Bytes<n>` has this one atom only while it fits one field element.
+        refine absurd ?_ h1
+        simp only [Ty.align]
+        split
+        · simp only [atomWidth]; omega
+        · rfl
 
 /-! ## Whole values -/
 
@@ -196,6 +208,35 @@ theorem fieldsOf_ofFields_value {α : Type} [Value α] (hα : ∀ t ∈ Value.ty
     (h : AV.ofFields (alignOf α) vs = some v) : fieldsOf (alignOf α) v.atoms = some vs :=
   fieldsOf_ofFields_ranges (Value.tys α) vs v hα hl hr h
 
+/-! ## Typed values
+
+A value of a ZKIR type is held in the ledger as its encoding, aligned by
+`zkirEncodedAlign`: one atom per field element, a typed `Bytes<n>` being 31
+bytes per atom. So the single-limb round trip covers every typed value,
+whatever its length. -/
+
+/-- Every atom of a ZKIR type's alignment is one field element. -/
+theorem zkirEncodedAlign_singleLimb (t : Zkir.IrType) : SingleLimb (zkirEncodedAlign t) := by
+  intro x hx n hn
+  subst hn
+  cases t with
+  | wire w =>
+      rcases w with _ | _ | _ | (_ | (_ | _ | _)) | _ | ⟨(_ | _ | _), (_ | _)⟩ <;>
+        simp [zkirEncodedAlign, Zkir.IrType.encodedAlign, Zkir.WireTy.encodedAlign] at hx <;> omega
+  | bytes m =>
+      simp only [zkirEncodedAlign, Zkir.IrType.encodedAlign, Zkir.bytesLimbSizes, List.map_map,
+        List.mem_map, List.mem_range, Function.comp, Zkir.AlignAtom.bytes.injEq] at hx
+      obtain ⟨j, hj, rfl⟩ := hx
+      split <;> omega
+
+/-- The field elements of a typed value's encoding, written to the ledger under
+    the type's alignment and read back, are unchanged: a typed value written to
+    a cell reads back, a `Bytes<n>` over 31 bytes included. -/
+theorem fieldsOf_ofFields_zkir (t : Zkir.IrType) {vs : List Fr} {v : AV}
+    (h : AV.ofFields (zkirEncodedAlign t) vs = some v) (hl : vs.length = (zkirEncodedAlign t).length) :
+    fieldsOf (zkirEncodedAlign t) v.atoms = some vs :=
+  fieldsOf_ofFields _ vs v h (zkirEncodedAlign_singleLimb t) hl
+
 /-! ## The read-back theorems, for every byte length -/
 
 section
@@ -213,7 +254,7 @@ theorem Cell.write_read_ranges (x : α) (vs : List Fr) (v : AV)
     (hst : σ.state = .array fields) (hi : c.index < fields.length) (hb : c.index < 256) (hwf : σ.WF)
     (hx : Expr.evalList p env (Value.toExprs x) = some vs) (hv : AV.ofFields (alignOf α) vs = some v)
     (hα : ∀ t ∈ Value.tys α, Ty.LimbsAgree t) (hlen : vs.length = Value.width α)
-    (hr : rangesHold (Value.ranges α) vs = true) (env' : Env) :
+    (hr : rangesHold (Value.ranges α) vs = true) (env' : Env) (hrn : ReadsNative α env') :
     ∃ req₁ req₂ σ₁, (emitted (c.write x)).bind (Exec.request p env) = some req₁ ∧
       ledgerOracle H req₁ σ = some ([], σ₁) ∧
       (emitted c.read).bind (Exec.request p env') = some req₂ ∧
@@ -224,7 +265,7 @@ theorem Cell.write_read_ranges (x : α) (vs : List Fr) (v : AV)
   have hwf' : (σ.setField c.index (.cell v)).WF := by
     simpa [LedgerState.WF, LedgerState.setField, hst] using hwf
   obtain ⟨req₂, h3, h4⟩ := Cell.read_spec H c p env' (σ.setField c.index (.cell v)) (fields.set c.index (.cell v))
-    v vs hst' (by simp [hi]) hb hwf' (fieldsOf_ofFields_value hα hlen hr hv)
+    v vs hst' (by simp [hi]) hb hwf' (fieldsOf_ofFields_value hα hlen hr hv) hrn
   exact ⟨req₁, req₂, _, h1, h2, h3, h4⟩
 
 end
@@ -240,7 +281,7 @@ theorem Map.insert_lookup_ranges {κ ν : Type} [Value κ] [Value ν] (H : Hooks
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
     (hv : Expr.evalList p env (Value.toExprs v) = some vs) (hvv : AV.ofFields (alignOf ν) vs = some vv)
     (hν : ∀ t ∈ Value.tys ν, Ty.LimbsAgree t) (hlen : vs.length = Value.width ν)
-    (hr : rangesHold (Value.ranges ν) vs = true) :
+    (hr : rangesHold (Value.ranges ν) vs = true) (hrn : ReadsNative ν env) :
     ∃ req₁ req₂ σ₁, (emitted (mp.insert k v)).bind (Exec.request p env) = some req₁ ∧
       ledgerOracle H req₁ σ = some ([], σ₁) ∧
       (emitted (mp.lookup k)).bind (Exec.request p env) = some req₂ ∧
@@ -254,7 +295,7 @@ theorem Map.insert_lookup_ranges {κ ν : Type} [Value κ] [Value ν] (H : Hooks
     simpa [LedgerState.WF, LedgerState.setField, hst] using hwf
   obtain ⟨req₂, h3, h4⟩ := Map.lookup_spec H p env (σ.setField mp.index (.map m')) (fields.set mp.index (.map m'))
     m' k ks kv mp vv vs hpath hst' (by simp [hi]) hb hwf' hk hkv (assocGet_assocSet_self kv _ m)
-    (fieldsOf_ofFields_value hν hlen hr hvv)
+    (fieldsOf_ofFields_value hν hlen hr hvv) hrn
   exact ⟨req₁, req₂, _, h1, h2, h3, h4⟩
 
 /-- The concrete case of the reported defect: 32 bytes with every bit set are

@@ -32,7 +32,7 @@ set_option linter.unusedSimpArgs false
 theorem evalList_map_disclose {p : Zkir.Prims} {env : Env} : ∀ es : List Expr,
     Expr.evalList p env (es.map .disclose) = Expr.evalList p env es
   | [] => rfl
-  | e :: es => by simp [Expr.evalList, Expr.eval, evalList_map_disclose es]
+  | e :: es => by simp [Expr.evalList, Expr.eval_disclose, evalList_map_disclose es]
 
 /-- A call's witness name is a call's (`Exec.isCallName`): under the call
     assumption the call oracle answers it. -/
@@ -153,11 +153,11 @@ theorem XRuns.contractCall {ρ : Type} [Value ρ] (hrt : Value.RoundTrip ρ) (if
     have hrd : rd.expr.eval p e = some rand := by
       unfold Value.Is at hd; simp [Value.toExprs, Expr.evalList] at hd
       cases h : rd.expr.eval p e <;> simp_all
-    simp only [Value.Is, Value.toExprs, Expr.evalList, Expr.eval]
+    simp only [Value.Is, Value.toExprs, Expr.evalList, Expr.eval_hash]
     rw [show (Expr.disclose rd.expr :: args ++ (Value.toExprs r).map Expr.disclose) =
       [Expr.disclose rd.expr] ++ args ++ (Value.toExprs r).map Expr.disclose from rfl]
     rw [evalList_append_some (evalList_append_some
-      (show Expr.evalList p e [Expr.disclose rd.expr] = some [rand] by simp [Expr.evalList, Expr.eval, hrd])
+      (show Expr.evalList p e [Expr.disclose rd.expr] = some [rand] by simp [Expr.evalList, hrd])
       (hargs₁ e he))
       (hres e hr)]
     rfl

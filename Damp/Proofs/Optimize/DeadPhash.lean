@@ -414,6 +414,29 @@ theorem assign_congr {L : List Var} :
             exact assign_congr outs (e₁.set v x) (e₂.set v x) xs e₁' (h.set v x) ha
           · simp [hh] at ha
 
+theorem agree_of_optRel {L vs : List Var} {e₁ e₂ : Env} {r₁ r₂ : Option Env}
+    (h : Agree L e₁ e₂)
+    (hp : OptRel (fun a b => (∀ w ∈ vs, a w = b w) ∧ (∀ w, w ∉ vs → a w = e₁ w ∧ b w = e₂ w)) r₁ r₂)
+    {e₁' : Env} (hr : r₁ = some e₁') : ∃ e₂', r₂ = some e₂' ∧ Agree L e₁' e₂' := by
+  subst hr
+  cases r₂ with
+  | none => exact hp.elim
+  | some e₂' =>
+    obtain ⟨hin, hout⟩ := hp
+    refine ⟨e₂', rfl, fun w hw => ?_⟩
+    by_cases hm : w ∈ vs
+    · exact hin w hm
+    · exact (hout w hm).1.trans ((h w hw).trans (hout w hm).2.symm)
+
+theorem encodeArgList_congr (p : Prims) {e₁ e₂ : Env} :
+    ∀ args : List Expr, Agree (Expr.varsList args) e₁ e₂ →
+      Exec.encodeArgList p e₁ args = Exec.encodeArgList p e₂ args
+  | [], _ => rfl
+  | a :: rest, h => by
+      rw [varsList_eq_flatMap, List.flatMap_cons] at h
+      have h2 : Agree (Expr.varsList rest) e₁ e₂ := by rw [varsList_eq_flatMap]; exact h.right
+      simp only [Exec.encodeArgList, Damp.Emit.evalVal_congr p a h.left, encodeArgList_congr p rest h2]
+
 theorem step_congr {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {L : List Var}
     (st : Stmt) (e₁ e₂ : Env) (priv pub : List Fr) (groups : List Group) (private_ : ω) (ledger : σ)
     (s₁ : Exec.State ω σ)
@@ -540,6 +563,124 @@ theorem step_congr {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {L : List
                               apply Damp.Emit.ledgerGroups_congr
                               have := hag.left; simp only [uses] at this; exact this.right
                             exact ⟨e₂', ⟨e₂', hasg₂, gs, by rw [← hgroups, hgr], rfl⟩, hag⟩
+    | bindVal | constrainEq | unpack => simp [Exec.Stmt.isLocal] at hl
+    | witnessTyped guard name args outs shape =>
+        simp only [Exec.step] at hrun ⊢
+        have huses := h.left
+        simp only [uses] at huses
+        have hargs : Exec.encodeArgList p e₁ args = Exec.encodeArgList p e₂ args :=
+          encodeArgList_congr p args huses.right
+        rw [← eval_congr p guard huses.left, ← hargs]
+        cases hx : guard.eval p e₁ with
+        | none => simp [hx] at hrun
+        | some g =>
+            simp only [hx, Option.bind_eq_bind, Option.bind_some] at hrun ⊢
+            by_cases hempty : outs.isEmpty
+            · simp only [hempty, ite_true] at hrun ⊢
+              by_cases hg1 : g = 1
+              · simp only [hg1, ite_true] at hrun ⊢
+                cases ha : Exec.encodeArgList p e₁ args with
+                | none => simp [ha] at hrun
+                | some argVals =>
+                    simp only [ha, Option.bind_some] at hrun ⊢
+                    cases hw : O.witness name argVals private_ ledger with
+                    | none => simp [hw] at hrun
+                    | some res =>
+                        obtain ⟨vals, pw, lw⟩ := res
+                        simp only [hw, Option.bind_some] at hrun ⊢
+                        by_cases hval : vals.isEmpty
+                        · simp only [hval, ite_true, Option.pure_def, Option.some.injEq] at hrun ⊢
+                          subst hrun; exact ⟨e₂, rfl, h⟩
+                        · simp [hval] at hrun
+              · simp only [hg1, ite_false, Option.pure_def, Option.some.injEq] at hrun ⊢
+                subst hrun; exact ⟨e₂, rfl, h⟩
+            · simp only [hempty, Bool.false_eq_true, ite_false] at hrun ⊢
+              cases hb : asBool g with
+              | none => simp [hb] at hrun
+              | some active =>
+                  simp only [hb, Option.bind_some] at hrun ⊢
+                  cases active
+                  · simp only [Bool.false_eq_true, ite_false] at hrun ⊢
+                    cases hr : readAllTyped p false e₁ outs [] with
+                    | none => simp [hr] at hrun
+                    | some res =>
+                        obtain ⟨e₁', rest⟩ := res
+                        simp only [hr, Option.bind_some, Option.pure_def, Option.some.injEq] at hrun
+                        subst hrun
+                        obtain ⟨e₂', hr₂, hag⟩ := Damp.Emit.readAllTyped_congr p false outs e₁ e₂ [] e₁' rest h hr
+                        exact ⟨e₂', by simp [hr₂], hag⟩
+                  · simp only [ite_true] at hrun ⊢
+                    cases ha : Exec.encodeArgList p e₁ args with
+                    | none => simp [ha] at hrun
+                    | some argVals =>
+                        simp only [ha, Option.bind_some] at hrun ⊢
+                        cases hw : O.witness name argVals private_ ledger with
+                        | none => simp [hw] at hrun
+                        | some res =>
+                            obtain ⟨vals, pw, lw⟩ := res
+                            simp only [hw, Option.bind_some, Option.bind_eq_some_iff,
+                              Option.pure_def, Option.some.injEq] at hrun ⊢
+                            obtain ⟨e₁', hasg, rfl⟩ := hrun
+                            obtain ⟨e₂', hasg₂, hag⟩ :=
+                              agree_of_optRel h (Exec.assignTyped_pair p outs e₁ e₂ vals) hasg
+                            exact ⟨e₂', ⟨e₂', hasg₂, rfl⟩, hag⟩
+    | ledgerTyped guard reads ops =>
+        simp only [Exec.step] at hrun ⊢
+        have huses := h.left
+        simp only [uses] at huses
+        rw [← eval_congr p guard huses.left]
+        cases hx : guard.eval p e₁ with
+        | none => simp [hx] at hrun
+        | some g =>
+            simp only [hx, Option.bind_eq_bind, Option.bind_some] at hrun ⊢
+            by_cases hempty : (reads.isEmpty && ops.isEmpty) = true
+            · simp only [hempty, ite_true, Option.pure_def, Option.some.injEq] at hrun ⊢
+              subst hrun; exact ⟨e₂, rfl, h⟩
+            · simp only [hempty, Bool.false_eq_true, ite_false] at hrun ⊢
+              cases hb : asBool g with
+              | none => simp [hb] at hrun
+              | some active =>
+                  simp only [hb, Option.bind_some] at hrun ⊢
+                  cases active
+                  · simp only [Bool.false_eq_true, ite_false] at hrun ⊢
+                    cases hr : readLedgerTyped p false e₁ reads [] with
+                    | none => simp [hr] at hrun
+                    | some res =>
+                        obtain ⟨e₁', rest⟩ := res
+                        simp only [hr, Option.bind_some, Option.bind_eq_some_iff] at hrun
+                        obtain ⟨gs, hgr, hst⟩ := hrun
+                        simp only [Option.pure_def, Option.some.injEq] at hst
+                        subst hst
+                        obtain ⟨e₂', hr₂, hag⟩ :=
+                          Damp.Emit.readLedgerTyped_congr p false reads e₁ e₂ [] e₁' rest h hr
+                        have hgroups : Damp.IR.ledgerGroups p e₁' false ops =
+                            Damp.IR.ledgerGroups p e₂' false ops := by
+                          apply Damp.Emit.ledgerGroups_congr
+                          have := hag.left; simp only [uses] at this; exact this.right
+                        exact ⟨e₂', by simp [hr₂, ← hgroups, hgr], hag⟩
+                  · simp only [ite_true] at hrun ⊢
+                    have hreq : Exec.request p e₁ ops = Exec.request p e₂ ops :=
+                      deadPhash_request_congr p ops huses.right
+                    rw [← hreq]
+                    cases hrq : Exec.request p e₁ ops with
+                    | none => simp [hrq] at hrun
+                    | some req =>
+                        simp only [hrq, Option.bind_some] at hrun ⊢
+                        cases hl : O.ledger req ledger with
+                        | none => simp [hl] at hrun
+                        | some res =>
+                            obtain ⟨vals, lg⟩ := res
+                            simp only [hl, Option.bind_some, Option.bind_eq_some_iff] at hrun ⊢
+                            obtain ⟨e₁', hasg, gs, hgr, hst⟩ := hrun
+                            simp only [Option.pure_def, Option.some.injEq] at hst
+                            subst hst
+                            obtain ⟨e₂', hasg₂, hag⟩ :=
+                              agree_of_optRel h (Exec.assignLedgerTyped_pair p reads e₁ e₂ vals) hasg
+                            have hgroups : Damp.IR.ledgerGroups p e₁' true ops =
+                                Damp.IR.ledgerGroups p e₂' true ops := by
+                              apply Damp.Emit.ledgerGroups_congr
+                              have := hag.left; simp only [uses] at this; exact this.right
+                            exact ⟨e₂', ⟨e₂', hasg₂, gs, by rw [← hgroups, hgr], rfl⟩, hag⟩
 
 /-! ## Forward and backward simulation for `deadPhashList` -/
 
@@ -568,7 +709,7 @@ theorem deadPhashStep_cases (s : Stmt × Bounds.UB) (acc : DeadPhashAcc) :
 theorem eval_phash_some {env : Env} {h : Bool} {al : List AlignAtom} {xs : List Expr} {x : Fr}
     (he : (Expr.phash h al xs).eval Crypto.prims env = some x) :
     ∃ vals, Expr.evalList Crypto.prims env xs = some vals ∧ (Crypto.binaryRepr al vals).isSome = true := by
-  simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+  simp only [Expr.eval_phash, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
   obtain ⟨vals, hxs, d, hd, _⟩ := he
   simp only [Crypto.prims, Crypto.persistentHash, Option.map_eq_some_iff] at hd
   obtain ⟨bs, hbs, _⟩ := hd
@@ -604,7 +745,7 @@ theorem eval_phash_of_checks {e₁ e₂ : Env} {f : Bounds.UB} {h : Bool} {al : 
   have hd : Crypto.prims.persistentHash al vals = some (Crypto.Sha256.hashNat bs) := by
     simp [Crypto.prims, Crypto.persistentHash, hbs]
   obtain ⟨lo, hi, hn⟩ := Crypto.prims_natives hd
-  exact ⟨if h then hi else lo, by simp [Expr.eval, hxs, hd, hn]⟩
+  exact ⟨if h then hi else lo, by simp [Expr.eval_phash, hxs, hd, hn]⟩
 
 theorem deadPhashList_run_fwd (out : List Var) :
     ∀ (ss : List (Stmt × Bounds.UB)) (e₁ e₂ : Env) (priv pub : List Fr) (groups : List Group) (s₁ : RunState),
@@ -809,7 +950,7 @@ theorem Circuit.deadPhash_run_eq (c : Circuit) (inputs priv pub : List Fr) :
   have hin : c.deadPhash.inputs = c.inputs := rfl
   have hout : c.deadPhash.outputs = c.outputs := rfl
   have hbody : c.deadPhash.body.toList =
-      (deadPhashList (annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept := by
+      (deadPhashList (annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept := by
     simp [Circuit.deadPhash]
   cases hc : c.run Crypto.prims inputs priv pub with
   | none =>
@@ -818,27 +959,29 @@ theorem Circuit.deadPhash_run_eq (c : Circuit) (inputs priv pub : List Fr) :
       | some o =>
           exfalso
           simp only [Circuit.run, hin, hout, hbody, Option.bind_eq_bind] at hc hd
-          cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+          cases henv : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
           | none => simp [henv] at hd
           | some env =>
               simp only [henv, Option.bind_some] at hc hd
               cases hrun : execAll Crypto.prims
-                  (deadPhashList (annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept
+                  (deadPhashList (annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept
                   { env, priv, pub } with
               | none => simp [hrun] at hd
               | some s₂ =>
                   simp only [hrun, Option.bind_some] at hd
-                  obtain ⟨e₁', hrun₁, hag⟩ := deadPhashList_run_rev (c.outputs.flatMap Expr.vars) [] c.body.toList
-                    env env priv pub [] s₂ (Bounds.holds_nil env) (fun _ _ => rfl) hrun
+                  obtain ⟨e₁', hrun₁, hag⟩ := deadPhashList_run_rev (c.outputs.flatMap (·.1.vars)) _ c.body.toList
+                    env env priv pub [] s₂
+                    (Bounds.init_holds _ c.inputs [] _ inputs (Bounds.holds_nil _) henv)
+                    (fun _ _ => rfl) hrun
                   have hgroups : ({ env, priv, pub } : RunState) = { env, priv, pub, groups := [] } := rfl
                   rw [hgroups, hrun₁] at hc
                   simp only [Option.bind_some] at hc
-                  have houts := evalList_congr Crypto.prims c.outputs (by rw [varsList_eq_flatMap]; exact hag)
+                  have houts := Damp.Emit.evalOutputs_congr Crypto.prims c.outputs hag
                   rw [houts, hd] at hc
                   cases hc
   | some o =>
       simp only [Circuit.run, hin, hout, hbody, Option.bind_eq_bind] at hc ⊢
-      cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+      cases henv : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
       | none => simp [henv] at hc
       | some env =>
           simp only [henv, Option.bind_some] at hc ⊢
@@ -846,13 +989,13 @@ theorem Circuit.deadPhash_run_eq (c : Circuit) (inputs priv pub : List Fr) :
           | none => simp [hrun] at hc
           | some s₁ =>
               simp only [hrun, Option.bind_some] at hc
-              obtain ⟨e₂', hrun₂, hag⟩ := deadPhashList_run_fwd (c.outputs.flatMap Expr.vars)
-                (annotate [] c.body.toList) env env priv pub [] s₁ (fun _ _ => rfl)
+              obtain ⟨e₂', hrun₂, hag⟩ := deadPhashList_run_fwd (c.outputs.flatMap (·.1.vars))
+                (annotate (Bounds.init c.inputs []) c.body.toList) env env priv pub [] s₁ (fun _ _ => rfl)
                 (by rw [annotate_map]; exact hrun)
               have hgroups : ({ env, priv, pub } : RunState) = { env, priv, pub, groups := [] } := rfl
               rw [hgroups, hrun₂]
               simp only [Option.bind_some]
-              have houts := evalList_congr Crypto.prims c.outputs (by rw [varsList_eq_flatMap]; exact hag)
+              have houts := Damp.Emit.evalOutputs_congr Crypto.prims c.outputs hag
               rw [← houts]
               exact hc
 
@@ -863,7 +1006,7 @@ theorem Circuit.deadPhash_exec_eq {ω σ : Type} (O : Exec.Oracles ω σ) (c : C
   have hin : c.deadPhash.inputs = c.inputs := rfl
   have hout : c.deadPhash.outputs = c.outputs := rfl
   have hbody : c.deadPhash.body.toList =
-      (deadPhashList (annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept := by
+      (deadPhashList (annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept := by
     simp [Circuit.deadPhash]
   cases hc : Exec.run Crypto.prims O c inputs private_ ledger with
   | none =>
@@ -872,31 +1015,32 @@ theorem Circuit.deadPhash_exec_eq {ω σ : Type} (O : Exec.Oracles ω σ) (c : C
       | some o =>
           exfalso
           simp only [Exec.run, hin, hout, hbody, Option.bind_eq_bind] at hc hd
-          cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+          cases henv : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
           | none => simp [henv] at hd
           | some env =>
               simp only [henv, Option.bind_some] at hc hd
               cases hrun : Exec.steps Crypto.prims O
-                  (deadPhashList (annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept
+                  (deadPhashList (annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept
                   { env, private_, ledger } with
               | none => simp [hrun] at hd
               | some s₂ =>
                   simp only [hrun, Option.bind_some] at hd
-                  obtain ⟨e₁', hrun₁, hag⟩ := deadPhashList_steps_rev O (c.outputs.flatMap Expr.vars)
-                    [] c.body.toList env env [] [] [] private_ ledger s₂ (Bounds.holds_nil env)
+                  obtain ⟨e₁', hrun₁, hag⟩ := deadPhashList_steps_rev O (c.outputs.flatMap (·.1.vars))
+                    _ c.body.toList env env [] [] [] private_ ledger s₂
+                    (Bounds.init_holds _ c.inputs [] _ inputs (Bounds.holds_nil _) henv)
                     (fun _ _ => rfl) hrun
                   have hst0 : ({ env, private_, ledger } : Exec.State ω σ) =
                       { env, priv := [], pub := [], groups := [], private_, ledger } := rfl
                   rw [hst0, hrun₁] at hc
                   simp only [Option.bind_some] at hc
-                  have houts := evalList_congr Crypto.prims c.outputs (by rw [varsList_eq_flatMap]; exact hag)
+                  have houts := Damp.Emit.evalOutputs_congr Crypto.prims c.outputs hag
                   rw [houts] at hc
-                  cases hc' : Expr.evalList Crypto.prims s₂.env c.outputs with
+                  cases hc' : evalOutputs Crypto.prims s₂.env c.outputs with
                   | none => simp [hc'] at hd
                   | some outs => simp [hc'] at hc hd
   | some o =>
       simp only [Exec.run, hin, hout, hbody, Option.bind_eq_bind] at hc ⊢
-      cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+      cases henv : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
       | none => simp [henv] at hc
       | some env =>
           simp only [henv, Option.bind_some] at hc ⊢
@@ -904,14 +1048,14 @@ theorem Circuit.deadPhash_exec_eq {ω σ : Type} (O : Exec.Oracles ω σ) (c : C
           | none => simp [hrun] at hc
           | some s₁ =>
               simp only [hrun, Option.bind_some] at hc
-              obtain ⟨e₂', hrun₂, hag⟩ := deadPhashList_steps_fwd O (c.outputs.flatMap Expr.vars)
-                (annotate [] c.body.toList) env env [] [] [] private_ ledger s₁ (fun _ _ => rfl)
+              obtain ⟨e₂', hrun₂, hag⟩ := deadPhashList_steps_fwd O (c.outputs.flatMap (·.1.vars))
+                (annotate (Bounds.init c.inputs []) c.body.toList) env env [] [] [] private_ ledger s₁ (fun _ _ => rfl)
                 (by rw [annotate_map]; exact hrun)
               have hst0 : ({ env, private_, ledger } : Exec.State ω σ) =
                   { env, priv := [], pub := [], groups := [], private_, ledger } := rfl
               rw [hst0, hrun₂]
               simp only [Option.bind_some]
-              have houts := evalList_congr Crypto.prims c.outputs (by rw [varsList_eq_flatMap]; exact hag)
+              have houts := Damp.Emit.evalOutputs_congr Crypto.prims c.outputs hag
               rw [← houts]
               exact hc
 
@@ -948,7 +1092,7 @@ theorem deadPhash_ledgerProblem (c : Circuit) (h : ∀ s ∈ c.body.toList, s.le
   simp only [Circuit.deadPhash, List.toList_toArray]
   apply deadPhashList_ledgerProblem
   intro s hs
-  have hm : s.1 ∈ (annotate [] c.body.toList).map (·.1) := List.mem_map_of_mem hs
+  have hm : s.1 ∈ (annotate (Bounds.init c.inputs []) c.body.toList).map (·.1) := List.mem_map_of_mem hs
   rw [annotate_map] at hm
   exact h s.1 hm
 

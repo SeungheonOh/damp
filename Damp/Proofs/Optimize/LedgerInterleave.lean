@@ -160,7 +160,7 @@ theorem interleaveAtPhash_isInterleaving (A B : List Stmt) :
 /-- Environment-only update on a finite list of variables `W`. -/
 structure EnvPatch where
   W : List Var
-  f : Var → Fr
+  f : Var → Zkir.Value
 
 def EnvPatch.applyEnv (P : EnvPatch) (e : Env) : Env :=
   fun v => if v ∈ P.W then P.f v else e v
@@ -181,7 +181,7 @@ theorem assign_envPatch (P : EnvPatch) :
         have hrest : ∀ u ∈ rest.map Prod.fst, u ∉ P.W := fun u hu => h u (by simp [hu])
         have hset : (P.applyEnv e).set v x = P.applyEnv (e.set v x) := by
           funext u
-          simp only [Env.set, EnvPatch.applyEnv]
+          simp only [Env.set, Env.setVal, EnvPatch.applyEnv]
           by_cases huv : u = v
           · subst huv; simp [hv]
           · simp [huv]
@@ -200,7 +200,7 @@ theorem assign_envPatch (P : EnvPatch) :
 
 theorem step_envPatch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (P : EnvPatch)
     (s : Exec.State ω σ) (a : Stmt)
-    (hu : ∀ v ∈ lrUses a, v ∉ P.W) (hb : ∀ v ∈ a.binds, v ∉ P.W) :
+    (ht : isTypedStmt a = false) (hu : ∀ v ∈ lrUses a, v ∉ P.W) (hb : ∀ v ∈ a.binds, v ∉ P.W) :
     Exec.step p O (P.apply s) a = (Exec.step p O s a).map P.apply := by
   have hagree : ∀ v, v ∉ P.W → P.applyEnv s.env v = s.env v := by
     intro v hv; simp [EnvPatch.applyEnv, hv]
@@ -216,7 +216,7 @@ theorem step_envPatch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (P : E
       simp only [Option.bind_some, Option.map_some, Option.pure_def, Option.some.injEq]
       congr 1
       funext u
-      simp only [Env.set, EnvPatch.applyEnv]
+      simp only [Env.set, Env.setVal, EnvPatch.applyEnv]
       by_cases huv : u = v
       · subst huv; simp [hv]
       · simp [huv]
@@ -330,17 +330,20 @@ theorem step_envPatch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (P : E
                 | some env' =>
                   simp only [Option.map_some, Option.bind_some, hl]
                   cases ledgerGroups p env' true ops <;> simp [EnvPatch.apply]
+  | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
+    simp [isTypedStmt] at ht
 
 /-- When a statement `b` is inactive (any guard evaluates to `0`), its step acts as a
     pure environment patch (on `b.binds`) that preserves `obs`. -/
 theorem step_inactive_patch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (b : Stmt)
-    (s : Exec.State ω σ) (hinact : ∀ g, stmtGuard? b = some g → g.eval p s.env = some 0) :
+    (s : Exec.State ω σ) (ht : isTypedStmt b = false)
+    (hinact : ∀ g, stmtGuard? b = some g → ∀ x, g.eval p s.env = some x → x = 0) :
     ∃ o : Option EnvPatch, (∀ P ∈ o, ∀ v ∈ P.W, v ∈ b.binds) ∧
       ∀ t : Exec.State ω σ, (∀ v ∈ lrUses b, t.env v = s.env v) →
         (Exec.step p O t b).map Exec.State.obs = o.map (fun P => (P.apply t).obs) := by
   cases b with
   | bind v hint e =>
-    refine ⟨(e.eval p s.env).map fun x => ⟨[v], fun _ => x⟩, ?_, ?_⟩
+    refine ⟨(e.eval p s.env).map fun x => ⟨[v], fun _ => .native x⟩, ?_, ?_⟩
     · intro P hP u hu
       cases he : e.eval p s.env <;> simp [he] at hP
       subst hP
@@ -355,9 +358,9 @@ theorem step_inactive_patch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) 
         simp only [Option.bind_some, Option.map_some, Option.pure_def, Option.some.injEq,
           EnvPatch.apply, Exec.State.obs, Prod.mk.injEq, and_true]
         funext u
-        simp only [Env.set, EnvPatch.applyEnv, List.mem_singleton]
+        simp only [Env.set, Env.setVal, EnvPatch.applyEnv, List.mem_singleton]
   | assert c msg =>
-    refine ⟨((c.eval p s.env).bind asBool).bind fun b => if b then some ⟨[], fun _ => 0⟩ else none,
+    refine ⟨((c.eval p s.env).bind asBool).bind fun b => if b then some ⟨[], fun _ => .native 0⟩ else none,
       ?_, ?_⟩
     · intro P hP u hu
       simp only [Option.mem_def, Option.bind_eq_some_iff] at hP
@@ -381,7 +384,7 @@ theorem step_inactive_patch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) 
               Option.some.injEq, EnvPatch.apply, Exec.State.obs, Prod.mk.injEq, and_true]
             funext u; simp [EnvPatch.applyEnv]
   | constrain e r =>
-    refine ⟨(e.eval p s.env).bind fun x => if r.holds x then some ⟨[], fun _ => 0⟩ else none,
+    refine ⟨(e.eval p s.env).bind fun x => if r.holds x then some ⟨[], fun _ => .native 0⟩ else none,
       ?_, ?_⟩
     · intro P hP u hu
       simp only [Option.mem_def, Option.bind_eq_some_iff] at hP
@@ -402,9 +405,17 @@ theorem step_inactive_patch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) 
           funext u; simp [EnvPatch.applyEnv]
         · simp [hr]
   | witness g name args outs sh =>
-    have hg0 : g.eval p s.env = some 0 := hinact g rfl
+    by_cases hgn : g.eval p s.env = none
+    · refine ⟨none, by simp, fun t ht => ?_⟩
+      have hg : g.eval p t.env = none :=
+        (eval_congr_of fun w hw => ht w (by simp [lrUses, hw])).trans hgn
+      simp [Exec.step, hg]
+    have hg0 : g.eval p s.env = some 0 := by
+      cases hgs : g.eval p s.env with
+      | none => exact absurd hgs hgn
+      | some x0 => rw [hinact g rfl x0 hgs]
     by_cases he : outs.isEmpty = true
-    · refine ⟨some ⟨[], fun _ => 0⟩, by intro P hP u hu; simp at hP; subst hP; simp at hu, ?_⟩
+    · refine ⟨some ⟨[], fun _ => .native 0⟩, by intro P hP u hu; simp at hP; subst hP; simp at hu, ?_⟩
       intro t ht
       have hg : g.eval p t.env = some 0 :=
         (eval_congr_of fun w hw => ht w (by simp [lrUses, hw])).trans hg0
@@ -429,9 +440,17 @@ theorem step_inactive_patch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) 
           simp only [Option.map_some, EnvPatch.apply, Exec.State.obs]
           rfl
   | ledger g rs ops =>
-    have hg0 : g.eval p s.env = some 0 := hinact g rfl
+    by_cases hgn : g.eval p s.env = none
+    · refine ⟨none, by simp, fun t ht => ?_⟩
+      have hg : g.eval p t.env = none :=
+        (eval_congr_of fun w hw => ht w (by simp [lrUses, hw])).trans hgn
+      simp [Exec.step, hg]
+    have hg0 : g.eval p s.env = some 0 := by
+      cases hgs : g.eval p s.env with
+      | none => exact absurd hgs hgn
+      | some x0 => rw [hinact g rfl x0 hgs]
     by_cases he : (rs.isEmpty && ops.isEmpty) = true
-    · refine ⟨some ⟨[], fun _ => 0⟩, by intro P hP u hu; simp at hP; subst hP; simp at hu, ?_⟩
+    · refine ⟨some ⟨[], fun _ => .native 0⟩, by intro P hP u hu; simp at hP; subst hP; simp at hu, ?_⟩
       intro t ht
       have hg : g.eval p t.env = some 0 :=
         (eval_congr_of fun w hw => ht w (by simp [lrUses, hw])).trans hg0
@@ -475,15 +494,17 @@ theorem step_inactive_patch {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) 
               EnvPatch.apply, Exec.State.obs, Prod.mk.injEq, and_true]
             funext u
             by_cases hu : u ∈ rs <;> simp [EnvPatch.applyEnv, hu]
+  | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
+    simp [isTypedStmt] at ht
 
 theorem step_commute_inactive_right {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
-    (a b : Stmt) (s : Exec.State ω σ)
-    (hinact : ∀ g, stmtGuard? b = some g → g.eval p s.env = some 0)
+    (a b : Stmt) (s : Exec.State ω σ) (hta : isTypedStmt a = false) (htb : isTypedStmt b = false)
+    (hinact : ∀ g, stmtGuard? b = some g → ∀ x, g.eval p s.env = some x → x = 0)
     (ha_b : ∀ v ∈ a.binds, v ∉ lrUses b ∧ v ∉ b.binds)
     (hb_a : ∀ v ∈ b.binds, v ∉ lrUses a ∧ v ∉ a.binds) :
     ((Exec.step p O s a).bind fun r => Exec.step p O r b).map Exec.State.obs =
       ((Exec.step p O s b).bind fun r => Exec.step p O r a).map Exec.State.obs := by
-  obtain ⟨o, hoW, ho⟩ := step_inactive_patch p O b s hinact
+  obtain ⟨o, hoW, ho⟩ := step_inactive_patch p O b s htb hinact
   have hs0 : (Exec.step p O s b).map Exec.State.obs = o.map (fun P => (P.apply s).obs) :=
     ho s (fun _ _ => rfl)
   have h1 : ∀ r, Exec.step p O s a = some r →
@@ -520,7 +541,7 @@ theorem step_commute_inactive_right {ω σ : Type} (p : Prims) (O : Exec.Oracles
         rw [step_obs p O hs0 a]
         have hPa : ∀ v ∈ lrUses a, v ∉ P.W := fun v hv hW => (hb_a v (hoW P rfl v hW)).1 hv
         have hPab : ∀ v ∈ a.binds, v ∉ P.W := fun v hv hW => (hb_a v (hoW P rfl v hW)).2 hv
-        rw [step_envPatch p O P s a hPa hPab]
+        rw [step_envPatch p O P s a hta hPa hPab]
   exact lhs_eq.trans rhs_eq.symm
 
 theorem bind_steps_obs' {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
@@ -592,7 +613,8 @@ theorem defsDisjoint_after {vs : List Var} {D : Defs} {st : Stmt}
           obtain ⟨rfl, rfl⟩ := heq
           exact ⟨hbinds _ (by simp [Stmt.binds]), fun u hu => huses u (by simp [lrUses, hu])⟩
         · exact hfilt v' e' hm'
-  | witness _ _ _ _ _ | ledger _ _ _ | assert _ _ | constrain _ _ => exact hfilt
+  | witness _ _ _ _ _ | ledger _ _ _ | assert _ _ | constrain _ _ | bindVal _ _ _ | constrainEq _ _
+  | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => exact hfilt
 
 theorem defsDisjoint_step_valid {ω σ : Type} {p : Prims} {O : Exec.Oracles ω σ}
     {vs : List Var} {D : Defs} {s r : Exec.State ω σ} {st : Stmt}
@@ -604,7 +626,7 @@ theorem defsDisjoint_step_valid {ω σ : Type} {p : Prims} {O : Exec.Oracles ω 
   have hkeep : ∀ u ∈ e.vars, r.env u = s.env u := fun u hu =>
     Stmt.step_keeps st hstep u fun hu_b => he u hu (hb u hu_b)
   rw [Expr.eval_congr_vars p e hkeep, hD v e hm]
-  exact congrArg some (Stmt.step_keeps st hstep v fun hv_b => hv (hb v hv_b)).symm
+  simp [Stmt.step_keeps st hstep v fun hv_b => hv (hb v hv_b)]
 
 private theorem guardImpliesZero_zero {p : Prims} {D : Defs} {env : Env} (hD : D.Valid p env)
     {g : Expr} (hg0 : g.eval p env = some 0) :
@@ -630,11 +652,11 @@ private theorem guardImpliesZero_zero {p : Prims} {D : Defs} {env : Env} (hD : D
         split at hgi
         · rename_i heqc
           rw [heqc] at hre
-          simp only [Expr.eval, Fr.ofInt_zero, Option.some.injEq] at hre
+          simp only [Expr.eval_const, Fr.ofInt_zero, Option.some.injEq] at hre
           exact hre.symm
         · rename_i a b heqm
           rw [heqm] at hre
-          simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at hre
+          simp only [Expr.eval_mul, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at hre
           obtain ⟨va, ha, vb, hb, hmul⟩ := hre
           injection hmul with hmul
           simp only [Bool.or_eq_true] at hgi
@@ -643,14 +665,14 @@ private theorem guardImpliesZero_zero {p : Prims} {D : Defs} {env : Env} (hD : D
           · rw [← hmul, guardImpliesZero_zero hD hg0 fuel b vb hb0 hb, Fr.mul_zero]
         · rename_i c a b heqs
           rw [heqs] at hre
-          simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at hre
+          simp only [Expr.eval_select, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at hre
           obtain ⟨vc, _, va, ha, vb, hb, bc, _, hite⟩ := hre
           injection hite with hite
           simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hgi
           rcases hgi with (⟨rfl, hb0⟩ | ⟨rfl, ha0⟩) | ⟨ha0, hb0⟩
-          · simp only [Expr.eval, Fr.ofInt_zero, Option.some.injEq] at ha
+          · simp only [Expr.eval_const, Fr.ofInt_zero, Option.some.injEq] at ha
             cases bc <;> simp [← ha, guardImpliesZero_zero hD hg0 fuel b vb hb0 hb] at hite <;> exact hite.symm
-          · simp only [Expr.eval, Fr.ofInt_zero, Option.some.injEq] at hb
+          · simp only [Expr.eval_const, Fr.ofInt_zero, Option.some.injEq] at hb
             cases bc <;> simp [← hb, guardImpliesZero_zero hD hg0 fuel a va ha0 ha] at hite <;> exact hite.symm
           · cases bc <;> simp [guardImpliesZero_zero hD hg0 fuel a va ha0 ha,
               guardImpliesZero_zero hD hg0 fuel b vb hb0 hb] at hite <;> exact hite.symm
@@ -661,22 +683,18 @@ private theorem guardImpliesZero_zero {p : Prims} {D : Defs} {env : Env} (hD : D
               | none => simp [hl] at hgi
               | some d =>
                   simp only [hl] at hgi
-                  simp only [Expr.eval, Option.some.injEq] at he
-                  subst he
-                  exact guardImpliesZero_zero hD hg0 fuel d (env v) hgi (hD v d (defs_lookup_mem D v d hl))
+                  exact guardImpliesZero_zero hD hg0 fuel d x hgi ((hD v d (defs_lookup_mem D v d hl)).trans he)
           | _ => simp at hgi
 
 theorem guardZeroAt_zero {p : Prims} {D : Defs} {env : Env} (hD : D.Valid p env)
     {g g' : Expr} (hg0 : g.eval p env = some 0) (hgz : guardZeroAt D g g' = true) :
-    g'.eval p env = some 0 := by
+    ∀ x, g'.eval p env = some x → x = 0 := by
+  intro x hx
   simp only [guardZeroAt, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true] at hgz
-  rcases hgz with hres | ⟨hvar, hgi⟩
-  · rw [← Defs.resolve_eval hD g', hres, Defs.resolve_eval hD g, hg0]
-  · cases g' with
-    | var v =>
-        have hx := guardImpliesZero_zero hD hg0 4 (.var v) (env v) hgi rfl
-        simp [Expr.eval, hx]
-    | _ => simp [isVarExpr] at hvar
+  rcases hgz with hres | ⟨-, hgi⟩
+  · rw [← Defs.resolve_eval hD g', hres, Defs.resolve_eval hD g, hg0, Option.some.injEq] at hx
+    exact hx.symm
+  · exact guardImpliesZero_zero hD hg0 4 g' x hgi hx
 
 theorem stmtGuard_vars_sub_lrUses : ∀ {b : Stmt} {g : Expr},
     stmtGuard? b = some g → ∀ v ∈ g.vars, v ∈ lrUses b
@@ -686,15 +704,16 @@ theorem stmtGuard_vars_sub_lrUses : ∀ {b : Stmt} {g : Expr},
       simp only [stmtGuard?, Option.some.injEq] at h; subst h; simp [lrUses, hv]
 
 theorem steps_commute_inactive_right_list {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
-    (b : Stmt) : ∀ (A : List Stmt) (s : Exec.State ω σ),
-      (∀ g, stmtGuard? b = some g → g.eval p s.env = some 0) →
+    (b : Stmt) (htb : isTypedStmt b = false) : ∀ (A : List Stmt) (s : Exec.State ω σ),
+      (∀ a ∈ A, isTypedStmt a = false) →
+      (∀ g, stmtGuard? b = some g → ∀ x, g.eval p s.env = some x → x = 0) →
       (∀ a ∈ A, ∀ v ∈ a.binds, v ∉ lrUses b ∧ v ∉ b.binds) →
       (∀ a ∈ A, ∀ v ∈ b.binds, v ∉ lrUses a ∧ v ∉ a.binds) →
       (Exec.steps p O (A ++ [b]) s).map Exec.State.obs =
         (Exec.steps p O (b :: A) s).map Exec.State.obs
-  | [], s, _, _, _ => by simp [Exec.steps]
-  | a :: A, s, hinact, ha_b, hb_a => by
-      have ih := steps_commute_inactive_right_list p O b A
+  | [], s, _, _, _, _ => by simp [Exec.steps]
+  | a :: A, s, htA, hinact, ha_b, hb_a => by
+      have ih := steps_commute_inactive_right_list p O b htb A
       have h1 : (Exec.steps p O ((a :: A) ++ [b]) s).map Exec.State.obs =
           ((Exec.step p O s a).bind fun r => Exec.steps p O (b :: A) r).map Exec.State.obs := by
         simp only [List.cons_append, Exec.steps, Option.bind_eq_bind]
@@ -702,19 +721,19 @@ theorem steps_commute_inactive_right_list {ω σ : Type} (p : Prims) (O : Exec.O
         | none => rfl
         | some r =>
           simp only [Option.bind_some]
-          refine ih r (fun g hg => ?_)
+          refine ih r (fun x hx => htA x (List.mem_cons_of_mem _ hx)) (fun g hg => ?_)
             (fun x hx => ha_b x (List.mem_cons_of_mem _ hx))
             (fun x hx => hb_a x (List.mem_cons_of_mem _ hx))
           have hagr : ∀ v ∈ g.vars, r.env v = s.env v := fun v hv =>
             Stmt.step_keeps a hs1 v fun hab =>
               (ha_b a (List.mem_cons_self ..) v hab).1 (stmtGuard_vars_sub_lrUses hg v hv)
-          rw [Expr.eval_congr_vars p g hagr, hinact g hg]
+          rw [Expr.eval_congr_vars p g hagr]; exact hinact g hg
       have h2 : ((Exec.step p O s a).bind fun r => Exec.steps p O (b :: A) r).map Exec.State.obs =
           (((Exec.step p O s a).bind fun r => Exec.step p O r b).bind fun r => Exec.steps p O A r).map Exec.State.obs := by
         cases Exec.step p O s a with
         | none => rfl
         | some r => simp [Exec.steps, Option.bind_eq_bind]
-      have hcomm := step_commute_inactive_right p O a b s hinact
+      have hcomm := step_commute_inactive_right p O a b s (htA a (List.mem_cons_self ..)) htb hinact
         (ha_b a (List.mem_cons_self ..)) (hb_a a (List.mem_cons_self ..))
       have h3 : (Exec.steps p O (b :: a :: A) s).map Exec.State.obs =
           (((Exec.step p O s b).bind fun r => Exec.step p O r a).bind fun r => Exec.steps p O A r).map Exec.State.obs := by
@@ -726,7 +745,8 @@ theorem steps_commute_inactive_right_list {ω σ : Type} (p : Prims) (O : Exec.O
       exact bind_steps_obs' p O hcomm A
 
 theorem steps_commute_inactive_left_list {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
-    (b : Stmt) : ∀ (DA : Defs) (g : Expr) (A : List Stmt) (s : Exec.State ω σ),
+    (b : Stmt) (htb : isTypedStmt b = false) : ∀ (DA : Defs) (g : Expr) (A : List Stmt) (s : Exec.State ω σ),
+      (∀ a ∈ A, isTypedStmt a = false) →
       DA.Valid p s.env →
       g.eval p s.env = some 0 →
       (∀ v ∈ g.vars, v ∉ listBinds A) →
@@ -735,15 +755,15 @@ theorem steps_commute_inactive_left_list {ω σ : Type} (p : Prims) (O : Exec.Or
       (∀ a ∈ A, ∀ v ∈ b.binds, v ∉ lrUses a ∧ v ∉ a.binds) →
       (Exec.steps p O (b :: A) s).map Exec.State.obs =
         (Exec.steps p O (A ++ [b]) s).map Exec.State.obs
-  | _, _, [], s, _, _, _, _, _, _ => by simp [Exec.steps]
-  | DA, g, a :: A, s, hDA, hg0, hgv, hbok, ha_b, hb_a => by
+  | _, _, [], s, _, _, _, _, _, _, _ => by simp [Exec.steps]
+  | DA, g, a :: A, s, htA, hDA, hg0, hgv, hbok, ha_b, hb_a => by
       simp only [blockGuardsOk, Bool.and_eq_true] at hbok
-      have hinact_a : ∀ g', stmtGuard? a = some g' → g'.eval p s.env = some 0 := fun g' hg' => by
+      have hinact_a : ∀ g', stmtGuard? a = some g' → ∀ x, g'.eval p s.env = some x → x = 0 := fun g' hg' => by
         have h1 := hbok.1
         rw [hg'] at h1
         exact guardZeroAt_zero hDA hg0 h1
-      have ih := steps_commute_inactive_left_list p O b (DA.after a) g A
-      have hcomm := step_commute_inactive_right p O b a s
+      have ih := steps_commute_inactive_left_list p O b htb (DA.after a) g A
+      have hcomm := step_commute_inactive_right p O b a s htb (htA a (List.mem_cons_self ..))
         hinact_a (hb_a a (List.mem_cons_self ..)) (ha_b a (List.mem_cons_self ..))
       have h1 : (Exec.steps p O (b :: a :: A) s).map Exec.State.obs =
           (((Exec.step p O s b).bind fun r => Exec.step p O r a).bind fun r => Exec.steps p O A r).map Exec.State.obs := by
@@ -767,7 +787,8 @@ theorem steps_commute_inactive_left_list {ω σ : Type} (p : Prims) (O : Exec.Or
             Stmt.step_keeps a ha1 v fun hmem =>
               hgv v hv (List.mem_flatMap.mpr ⟨a, List.mem_cons_self .., hmem⟩)
           rw [Expr.eval_congr_vars p g hagr, hg0]
-        refine ih r (Defs.valid_after (exec_stepOK p O) hDA ha1) hg_r
+        refine ih r (fun x hx => htA x (List.mem_cons_of_mem _ hx))
+          (Defs.valid_after (exec_stepOK p O) hDA ha1) hg_r
           (fun v hv hm => hgv v hv ?_)
           hbok.2
           (fun x hx => ha_b x (List.mem_cons_of_mem _ hx))
@@ -777,6 +798,7 @@ theorem steps_commute_inactive_left_list {ω σ : Type} (p : Prims) (O : Exec.Or
 
 theorem steps_isInterleaving_inactiveB {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
     ∀ {A B C : List Stmt}, IsInterleaving A B C → ∀ (DB : Defs) (ng : Expr) (s : Exec.State ω σ),
+      (∀ a ∈ A, isTypedStmt a = false) → (∀ b ∈ B, isTypedStmt b = false) →
       DB.Valid p s.env →
       DefsDisjoint (listBinds A) DB →
       ng.eval p s.env = some 0 →
@@ -785,8 +807,8 @@ theorem steps_isInterleaving_inactiveB {ω σ : Type} (p : Prims) (O : Exec.Orac
       (∀ a ∈ A, ∀ b ∈ B, ∀ v ∈ a.binds, v ∉ lrUses b ∧ v ∉ b.binds) →
       (∀ a ∈ A, ∀ b ∈ B, ∀ v ∈ b.binds, v ∉ lrUses a ∧ v ∉ a.binds) →
       (Exec.steps p O C s).map Exec.State.obs = (Exec.steps p O (A ++ B) s).map Exec.State.obs
-  | _, _, _, .nil, _, _, _, _, _, _, _, _, _, _ => rfl
-  | _, _, _, .consL (a := a) (A := A) (B := B) (C := C) hI, DB, ng, s, hDB, hdisj, hng0, hngv, hbok, ha_b, hb_a => by
+  | _, _, _, .nil, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | _, _, _, .consL (a := a) (A := A) (B := B) (C := C) hI, DB, ng, s, htA, htB, hDB, hdisj, hng0, hngv, hbok, ha_b, hb_a => by
       have ih := steps_isInterleaving_inactiveB p O hI
       simp only [List.cons_append, Exec.steps, Option.bind_eq_bind]
       cases ha1 : Exec.step p O s a with
@@ -808,7 +830,7 @@ theorem steps_isInterleaving_inactiveB {ω σ : Type} (p : Prims) (O : Exec.Orac
             Stmt.step_keeps a ha1 v fun hmem =>
               (hngv v hv).1 (List.mem_flatMap.mpr ⟨a, List.mem_cons_self .., hmem⟩)
           rw [Expr.eval_congr_vars p ng hagr, hng0]
-        refine ih DB ng r hDB_r hdisj' hng_r
+        refine ih DB ng r (fun x hx => htA x (List.mem_cons_of_mem _ hx)) htB hDB_r hdisj' hng_r
           (fun v hv => ⟨fun hmem => (hngv v hv).1 (by
               obtain ⟨x, hx, hxb⟩ := List.mem_flatMap.mp hmem
               exact List.mem_flatMap.mpr ⟨x, List.mem_cons_of_mem _ hx, hxb⟩),
@@ -816,16 +838,16 @@ theorem steps_isInterleaving_inactiveB {ω σ : Type} (p : Prims) (O : Exec.Orac
           hbok
           (fun x hx => ha_b x (List.mem_cons_of_mem _ hx))
           (fun x hx => hb_a x (List.mem_cons_of_mem _ hx))
-  | _, _, _, .consR (b := b) (A := A) (B := B) (C := C) hI, DB, ng, s, hDB, hdisj, hng0, hngv, hbok, ha_b, hb_a => by
+  | _, _, _, .consR (b := b) (A := A) (B := B) (C := C) hI, DB, ng, s, htA, htB, hDB, hdisj, hng0, hngv, hbok, ha_b, hb_a => by
       simp only [blockGuardsOk, Bool.and_eq_true] at hbok
-      have hinact_b : ∀ g', stmtGuard? b = some g' → g'.eval p s.env = some 0 := fun g' hg' => by
+      have hinact_b : ∀ g', stmtGuard? b = some g' → ∀ x, g'.eval p s.env = some x → x = 0 := fun g' hg' => by
         have h1 := hbok.1
         rw [hg'] at h1
         exact guardZeroAt_zero hDB hng0 h1
       have ih := steps_isInterleaving_inactiveB p O hI
       have hcomm : (Exec.steps p O (A ++ [b]) s).map Exec.State.obs =
           (Exec.steps p O (b :: A) s).map Exec.State.obs :=
-        steps_commute_inactive_right_list p O b A s hinact_b
+        steps_commute_inactive_right_list p O b (htB b (List.mem_cons_self ..)) A s htA hinact_b
           (fun a ha => ha_b a ha b (List.mem_cons_self ..))
           (fun a ha => hb_a a ha b (List.mem_cons_self ..))
       have hrhs : (Exec.steps p O (A ++ b :: B) s).map Exec.State.obs =
@@ -852,7 +874,7 @@ theorem steps_isInterleaving_inactiveB {ω σ : Type} (p : Prims) (O : Exec.Orac
             Stmt.step_keeps b hb1 v fun hmem =>
               (hngv v hv).2 (List.mem_flatMap.mpr ⟨b, List.mem_cons_self .., hmem⟩)
           rw [Expr.eval_congr_vars p ng hagr, hng0]
-        refine ih (DB.after b) ng r (Defs.valid_after (exec_stepOK p O) hDB hb1) hdisj' hng_r
+        refine ih (DB.after b) ng r htA (fun x hx => htB x (List.mem_cons_of_mem _ hx)) (Defs.valid_after (exec_stepOK p O) hDB hb1) hdisj' hng_r
           (fun v hv => ⟨(hngv v hv).1, fun hmem => (hngv v hv).2 (by
             obtain ⟨x, hx, hxb⟩ := List.mem_flatMap.mp hmem
             exact List.mem_flatMap.mpr ⟨x, List.mem_cons_of_mem _ hx, hxb⟩)⟩)
@@ -862,6 +884,7 @@ theorem steps_isInterleaving_inactiveB {ω σ : Type} (p : Prims) (O : Exec.Orac
 
 theorem steps_isInterleaving_inactiveA {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
     ∀ {A B C : List Stmt}, IsInterleaving A B C → ∀ (DA : Defs) (g : Expr) (s : Exec.State ω σ),
+      (∀ a ∈ A, isTypedStmt a = false) → (∀ b ∈ B, isTypedStmt b = false) →
       DA.Valid p s.env →
       DefsDisjoint (listBinds B) DA →
       g.eval p s.env = some 0 →
@@ -870,8 +893,8 @@ theorem steps_isInterleaving_inactiveA {ω σ : Type} (p : Prims) (O : Exec.Orac
       (∀ a ∈ A, ∀ b ∈ B, ∀ v ∈ a.binds, v ∉ lrUses b ∧ v ∉ b.binds) →
       (∀ a ∈ A, ∀ b ∈ B, ∀ v ∈ b.binds, v ∉ lrUses a ∧ v ∉ a.binds) →
       (Exec.steps p O C s).map Exec.State.obs = (Exec.steps p O (A ++ B) s).map Exec.State.obs
-  | _, _, _, .nil, _, _, _, _, _, _, _, _, _, _ => rfl
-  | _, _, _, .consL (a := a) (A := A) (B := B) (C := C) hI, DA, g, s, hDA, hdisj, hg0, hgv, hbok, ha_b, hb_a => by
+  | _, _, _, .nil, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | _, _, _, .consL (a := a) (A := A) (B := B) (C := C) hI, DA, g, s, htA, htB, hDA, hdisj, hg0, hgv, hbok, ha_b, hb_a => by
       simp only [blockGuardsOk, Bool.and_eq_true] at hbok
       have ih := steps_isInterleaving_inactiveA p O hI
       simp only [List.cons_append, Exec.steps, Option.bind_eq_bind]
@@ -892,7 +915,7 @@ theorem steps_isInterleaving_inactiveA {ω σ : Type} (p : Prims) (O : Exec.Orac
             Stmt.step_keeps a ha1 v fun hmem =>
               (hgv v hv).1 (List.mem_flatMap.mpr ⟨a, List.mem_cons_self .., hmem⟩)
           rw [Expr.eval_congr_vars p g hagr, hg0]
-        refine ih (DA.after a) g r (Defs.valid_after (exec_stepOK p O) hDA ha1) hdisj' hg_r
+        refine ih (DA.after a) g r (fun x hx => htA x (List.mem_cons_of_mem _ hx)) htB (Defs.valid_after (exec_stepOK p O) hDA ha1) hdisj' hg_r
           (fun v hv => ⟨fun hmem => (hgv v hv).1 (by
               obtain ⟨x, hx, hxb⟩ := List.mem_flatMap.mp hmem
               exact List.mem_flatMap.mpr ⟨x, List.mem_cons_of_mem _ hx, hxb⟩),
@@ -900,11 +923,11 @@ theorem steps_isInterleaving_inactiveA {ω σ : Type} (p : Prims) (O : Exec.Orac
           hbok.2
           (fun a' ha' => ha_b a' (List.mem_cons_of_mem _ ha'))
           (fun a' ha' => hb_a a' (List.mem_cons_of_mem _ ha'))
-  | _, _, _, .consR (b := b) (A := A) (B := B) (C := C) hI, DA, g, s, hDA, hdisj, hg0, hgv, hbok, ha_b, hb_a => by
+  | _, _, _, .consR (b := b) (A := A) (B := B) (C := C) hI, DA, g, s, htA, htB, hDA, hdisj, hg0, hgv, hbok, ha_b, hb_a => by
       have ih := steps_isInterleaving_inactiveA p O hI
       have hcomm : (Exec.steps p O (b :: A) s).map Exec.State.obs =
           (Exec.steps p O (A ++ [b]) s).map Exec.State.obs :=
-        steps_commute_inactive_left_list p O b DA g A s hDA hg0
+        steps_commute_inactive_left_list p O b (htB b (List.mem_cons_self ..)) DA g A s htA hDA hg0
           (fun v hv => (hgv v hv).1) hbok
           (fun a ha => ha_b a ha b (List.mem_cons_self ..))
           (fun a ha => hb_a a ha b (List.mem_cons_self ..))
@@ -934,7 +957,7 @@ theorem steps_isInterleaving_inactiveA {ω σ : Type} (p : Prims) (O : Exec.Orac
             Stmt.step_keeps b hb1 v fun hmem =>
               (hgv v hv).2 (List.mem_flatMap.mpr ⟨b, List.mem_cons_self .., hmem⟩)
           rw [Expr.eval_congr_vars p g hagr, hg0]
-        refine ih DA g r hDA_r hdisj' hg_r
+        refine ih DA g r htA (fun x hx => htB x (List.mem_cons_of_mem _ hx)) hDA_r hdisj' hg_r
           (fun v hv => ⟨(hgv v hv).1, fun hmem => (hgv v hv).2 (by
             obtain ⟨x, hx, hxb⟩ := List.mem_flatMap.mp hmem
             exact List.mem_flatMap.mpr ⟨x, List.mem_cons_of_mem _ hx, hxb⟩)⟩)
@@ -954,6 +977,7 @@ theorem guardChecked_step_none {ω σ : Type} (p : Prims) (O : Exec.Oracles ω �
   | bind => simp [guardChecked] at ha
   | assert => simp [guardChecked] at ha
   | constrain => simp [guardChecked] at ha
+  | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped => simp [guardChecked] at ha
   | witness g' name args outs sh =>
     cases outs with
     | nil => simp [guardChecked] at ha
@@ -1013,29 +1037,29 @@ theorem isNot_cases {p : Prims} {D : Defs} {env : Env} (hD : D.Valid p env) {g n
     · exact Or.inr (Or.inr (by simp [hb]))
     · refine Or.inl ⟨rfl, ?_⟩
       rcases Bool.or_eq_true _ _ |>.mp hnot with hn | hn
-      · rw [isNot_eval hD hn]; simp [Expr.eval, Option.bind_eq_bind, hg, asBool_one, Fr.ofInt_zero]
+      · rw [isNot_eval hD hn]; simp [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, hg, asBool_one, Fr.ofInt_zero]
       · have he := isNot_eval hD hn
         rw [hg] at he
         cases hng : ng.eval p env with
-        | none => simp [Expr.eval, Option.bind_eq_bind, hng] at he
+        | none => simp [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, hng] at he
         | some nv =>
           rcases asBool_cases nv with hnb | ⟨_, rfl⟩ | ⟨_, rfl⟩
-          · simp [Expr.eval, Option.bind_eq_bind, hng, hnb] at he
-          · simp [Expr.eval, Option.bind_eq_bind, hng, asBool_one, Fr.ofInt_zero] at he
+          · simp [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, hng, hnb] at he
+          · simp [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, hng, asBool_one, Fr.ofInt_zero] at he
             exact absurd he Fr.zero_ne_one.symm
           · rfl
     · refine Or.inr (Or.inl ⟨rfl, ?_⟩)
       rcases Bool.or_eq_true _ _ |>.mp hnot with hn | hn
-      · rw [isNot_eval hD hn]; simp [Expr.eval, Option.bind_eq_bind, hg, asBool_zero, Fr.ofInt_one]
+      · rw [isNot_eval hD hn]; simp [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, hg, asBool_zero, Fr.ofInt_one]
       · have he := isNot_eval hD hn
         rw [hg] at he
         cases hng : ng.eval p env with
-        | none => simp [Expr.eval, Option.bind_eq_bind, hng] at he
+        | none => simp [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, hng] at he
         | some nv =>
           rcases asBool_cases nv with hnb | ⟨_, rfl⟩ | ⟨_, rfl⟩
-          · simp [Expr.eval, Option.bind_eq_bind, hng, hnb] at he
+          · simp [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, hng, hnb] at he
           · rfl
-          · simp [Expr.eval, Option.bind_eq_bind, hng, asBool_zero, Fr.ofInt_one] at he
+          · simp [Expr.eval_select, Expr.eval_const, Option.bind_eq_bind, hng, asBool_zero, Fr.ofInt_one] at he
             exact absurd he Fr.zero_ne_one
 
 private theorem guardChecked_not_forbidden {D : Defs} {g : Expr} {forbidden : List Var}
@@ -1046,6 +1070,7 @@ private theorem guardChecked_not_forbidden {D : Defs} {g : Expr} {forbidden : Li
   | bind => simp [guardChecked] at ha
   | assert => simp [guardChecked] at ha
   | constrain => simp [guardChecked] at ha
+  | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped => simp [guardChecked] at ha
   | witness g'' name args outs sh =>
       cases outs with
       | nil => simp [guardChecked] at ha
@@ -1066,7 +1091,9 @@ theorem steps_interleave {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
     (hcan : canInterleave D g ng A B = true) (hI : IsInterleaving A B C) :
     (Exec.steps p O C s).map Exec.State.obs = (Exec.steps p O (A ++ B) s).map Exec.State.obs := by
   simp only [canInterleave, Bool.and_eq_true] at hcan
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hchk⟩, _⟩, _⟩, hbA⟩, hbB⟩, hgv⟩, hngv⟩, hab⟩, hbb⟩ := hcan
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hchk⟩, _⟩, _⟩, hbA⟩, hbB⟩, hgv⟩, hngv⟩, hab⟩, hbb⟩, hnA⟩, hnB⟩ := hcan
+  have htA : ∀ a ∈ A, isTypedStmt a = false := by simpa using hnA
+  have htB : ∀ b ∈ B, isTypedStmt b = false := by simpa using hnB
   have hgv' : ∀ v ∈ g.vars, v ∉ listBinds A ∧ v ∉ listBinds B := by
     intro v hv
     have h1 := List.all_eq_true.mp hgv v hv
@@ -1092,9 +1119,9 @@ theorem steps_interleave {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
     exact ⟨fun hlu => h1.1 (List.mem_flatMap.mpr ⟨a, ha, hlu⟩),
       fun hab_m => h1.2 (List.mem_flatMap.mpr ⟨a, ha, hab_m⟩)⟩
   rcases isNot_cases hD hnot with ⟨_, hng0⟩ | ⟨hg0, _⟩ | hfail
-  · exact steps_isInterleaving_inactiveB p O hI (defsForget (listBinds A) D) ng s
+  · exact steps_isInterleaving_inactiveB p O hI (defsForget (listBinds A) D) ng s htA htB
       (defsForget_valid _ hD) (defsForget_disjoint _ D) hng0 hngv' hbB hab' hbb'
-  · exact steps_isInterleaving_inactiveA p O hI (defsForget (listBinds B) D) g s
+  · exact steps_isInterleaving_inactiveA p O hI (defsForget (listBinds B) D) g s htA htB
       (defsForget_valid _ hD) (defsForget_disjoint _ D) hg0 hgv' hbA hab' hbb'
   · obtain ⟨aChk, haChk, hchk'⟩ := List.any_eq_true.mp hchk
     obtain ⟨gChk, hgChk⟩ : ∃ g', stmtGuard? aChk = some g' := by
@@ -1305,7 +1332,7 @@ end LedgerInterleave
 theorem Circuit.ledgerInterleave_soundLedger : Pass.SoundLedger Circuit.ledgerInterleave := by
   refine ⟨fun {ω} H p w _ c inputs pr σ _ => ?_⟩
   simp only [Exec.run, Circuit.ledgerInterleave, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env =>
     simp only [Option.bind_some]
@@ -1320,7 +1347,7 @@ theorem Circuit.ledgerInterleave_soundLedger : Pass.SoundLedger Circuit.ledgerIn
     simp only [Exec.State.obs, Prod.mk.injEq] at e
     obtain ⟨he, hp, hw, hl⟩ := e
     rw [he]
-    cases Expr.evalList p r2.env c.outputs <;> simp [Exec.Result.ledgerObservable, hp, hw, hl]
+    cases evalOutputs p r2.env c.outputs <;> simp [Exec.Result.ledgerObservable, hp, hw, hl]
 
 /-- `Circuit.ledgerInterleave` keeps a circuit's ledger statements well formed: it only reorders them. -/
 theorem Circuit.ledgerInterleave_checkLedger : Pass.KeepsLedger Circuit.ledgerInterleave := by

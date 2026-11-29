@@ -20,7 +20,7 @@ def outputs (c : Circuit) (inputs priv pub : List Fr) : Option (List Nat) :=
   (c.run prims inputs priv pub).map fun o => o.outputs.map (·.val)
 
 /-- Value of an expression in the all-zero environment. -/
-def ev (e : Expr) : Option Nat := (e.eval prims fun _ => 0).map (·.val)
+def ev (e : Expr) : Option Nat := (e.eval prims fun _ => .native 0).map (·.val)
 
 /-! ### Checked operations in a branch that is not taken (bug, fixed)
 

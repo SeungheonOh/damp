@@ -34,6 +34,9 @@ circuits run through `zkir-v3`'s `check`) and against the runtime's
 import Damp.Zkir.Semantics
 import Damp.Crypto.Sha256
 import Damp.Crypto.Poseidon
+import Damp.Crypto.Keccak256
+import Damp.Crypto.Sha512
+import Damp.Crypto.Curves
 
 namespace Damp.Crypto
 open Damp Damp.Zkir
@@ -77,10 +80,36 @@ def binaryRepr : Alignment → List Fr → Option (List Nat)
 def persistentHash (al : Alignment) (xs : List Fr) : Option (List Nat) :=
   (binaryRepr al xs).map Sha256.hashNat
 
+/-- `keccak256` on field elements read under an alignment. -/
+def keccak256 (al : Alignment) (xs : List Fr) : Option (List Nat) :=
+  (binaryRepr al xs).map Keccak256.hashNat
+
+/-- `sha512` on field elements read under an alignment. -/
+def sha512 (al : Alignment) (xs : List Fr) : Option (List Nat) :=
+  (binaryRepr al xs).map Sha512.hashNat
+
 /-- Midnight's cryptography, as the ZKIR reference evaluator uses it. -/
 def prims : Zkir.Prims where
   transientHash := transientHash
   persistentHash := persistentHash
   transientCommit := transientCommit
+  keccak256 := keccak256
+  sha512 := sha512
+  decode := Curves.decodeValue
+  encode := Curves.encodeValue
+  ecAdd := Curves.ecAdd
+  ecNeg := Curves.ecNeg
+  ecMul := Curves.ecMul
+  ecMulGen := Curves.ecMulGen
+  hashToCurve := Curves.hashToCurve
+  fromCoords := Curves.fromCoords
+  intoCoords := Curves.intoCoords
+  ffAdd := Curves.ffAdd
+  ffMul := Curves.ffMul
+  ffNeg := Curves.ffNeg
+  ffInv := Curves.ffInv
+  jubjubScalarFromNative := Curves.jubjubScalarFromNative
+  toBytes := Curves.toBytesVal
+  fromBytes := Curves.fromBytesVal
 
 end Damp.Crypto

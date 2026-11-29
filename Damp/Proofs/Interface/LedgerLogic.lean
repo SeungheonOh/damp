@@ -11,9 +11,10 @@ is that description:
 
 * building `m` from `s` appends statements `T`, keeps the guard and does not move
   the counter back;
-* the executor runs `T` from `st` to completion exactly when `ok` holds;
+* the executor, from an `st` whose environment holds only field elements,
+  runs `T` to completion exactly when `ok` holds;
 * when it does, it changes the environment only at variables numbered `s.next`
-  or above, and `Q r env w l` holds of the result `r`, stably in the
+  or above, binding only field elements, and `Q r env w l` holds of the result `r`, stably in the
   environment (as in `Runs`), with `w` the private state and `l` the ledger
   state afterwards.
 
@@ -98,8 +99,11 @@ theorem step_quiet {x : Stmt} (hx : x.quiet = true) (st : Exec.State ω σ) :
     cases he : e.eval p st.env with
     | none => simp [he, Option.bind]
     | some v => by_cases hr : r.holds v <;> simp [hr, Option.bind, he]
-  | witness => simp [Stmt.quiet] at hx
-  | ledger => simp [Stmt.quiet] at hx
+  | _ => simp [Stmt.quiet] at hx
+
+/-- A quiet statement binds only field elements. -/
+theorem Stmt.quiet_typedDefs {x : Stmt} (hx : x.quiet = true) : x.typedDefs = [] := by
+  cases x <;> first | rfl | simp [Stmt.quiet] at hx
 
 /-- The executor on quiet statements is the semantics. -/
 theorem steps_quiet : ∀ (T : List Stmt), (∀ x ∈ T, x.quiet = true) → ∀ st : Exec.State ω σ,
@@ -205,10 +209,11 @@ structure XRuns (p : Zkir.Prims) (O : Exec.Oracles ω σ) {α : Type} (m : Circu
   next_le : s.next ≤ (m.run s).2.next
   guard : (m.run s).2.guard = s.guard
   exec : ∃ T, (m.run s).2.stmts.toList = s.stmts.toList ++ T ∧
-    ((Exec.steps p O T st).isSome = true ↔ ok) ∧
-    ∀ st', Exec.steps p O T st = some st' →
-      Agree s.next st.env st'.env ∧
-      Stable (m.run s).2.next st'.env (fun e => Q (m.run s).1 e st'.private_ st'.ledger)
+    (Env.NativesExcept st.env [] →
+      ((Exec.steps p O T st).isSome = true ↔ ok) ∧
+      ∀ st', Exec.steps p O T st = some st' →
+        Agree s.next st.env st'.env ∧ Env.NativesExcept st'.env [] ∧
+        Stable (m.run s).2.next st'.env (fun e => Q (m.run s).1 e st'.private_ st'.ledger))
 
 namespace XRuns
 
@@ -223,19 +228,21 @@ theorem conseq {α : Type} {m : CircuitM α} {s : Build} {st : Exec.State ω σ}
     {Q Q' : α → Env → ω → σ → Prop}
     (h : XRuns p O m s st ok Q) (hok : ok ↔ ok') (hq : ∀ a e w l, Q a e w l → Q' a e w l) :
     XRuns p O m s st ok' Q' := by
-  obtain ⟨hn, hg, T, hT, hs, hst⟩ := h
-  refine ⟨hn, hg, T, hT, hs.trans hok, fun st' h' => ?_⟩
-  obtain ⟨a, b⟩ := hst st' h'
-  exact ⟨a, b.imp fun e => hq _ _ _ _⟩
+  obtain ⟨hn, hg, T, hT, hx⟩ := h
+  refine ⟨hn, hg, T, hT, fun hnat => ?_⟩
+  obtain ⟨hs, hst⟩ := hx hnat
+  refine ⟨hs.trans hok, fun st' h' => ?_⟩
+  obtain ⟨a, n, b⟩ := hst st' h'
+  exact ⟨a, n, b.imp fun e => hq _ _ _ _⟩
 
 /-- `pure a`. -/
 theorem pure {α : Type} {a : α} {s : Build} {st : Exec.State ω σ} {Q : α → Env → ω → σ → Prop}
     (h : Stable s.next st.env (fun e => Q a e st.private_ st.ledger)) :
     XRuns p O (Pure.pure a : CircuitM α) s st True Q :=
-  ⟨Nat.le_refl _, rfl, [], by simp [CircuitM.pure_run], by simp [Exec.steps],
+  ⟨Nat.le_refl _, rfl, [], by simp [CircuitM.pure_run], fun hn => ⟨by simp [Exec.steps],
     fun st' h' => by
       simp only [Exec.steps, Option.some.injEq] at h'; subst h'
-      exact ⟨Agree.refl _ _, h⟩⟩
+      exact ⟨Agree.refl _ _, hn, h⟩⟩⟩
 
 /-- **The pure fragment.** A computation that builds only quiet statements,
     described under the semantics by `Runs`, is described the same way for the
@@ -248,7 +255,9 @@ theorem lift {α : Type} {m : CircuitM α} {s : Build} {st : Exec.State ω σ} {
   have e : T' = T := List.append_cancel_left (hT'.symm.trans hT)
   subst e
   have hsteps := steps_quiet (p := p) (O := O) T' hqT st
-  refine ⟨hn, hg, T', hT, by rw [hsteps]; simpa using hs, fun st' h' => ?_⟩
+  refine ⟨hn, hg, T', hT, fun hnat => ⟨by rw [hsteps]; simpa using hs, fun st' h' => ?_⟩⟩
+  have hnat' := Exec.steps_nativesExcept T' st st' hnat
+    (fun x hx v hv => by simp [Stmt.quiet_typedDefs (hqT x hx)] at hv) h'
   rw [hsteps] at h'
   cases he : execAll p T' st.runState with
   | none => simp [he] at h'
@@ -256,7 +265,7 @@ theorem lift {α : Type} {m : CircuitM α} {s : Build} {st : Exec.State ω σ} {
     simp only [he, Option.map_some, Option.some.injEq] at h'
     subst h'
     obtain ⟨ha, -, -, -, hQ⟩ := hst r he
-    exact ⟨ha, hQ.imp fun e h => ⟨h, rfl, rfl⟩⟩
+    exact ⟨ha, hnat', hQ.imp fun e h => ⟨h, rfl, rfl⟩⟩
 
 /-- Sequencing. -/
 theorem bind {α β : Type} {m : CircuitM α} {f : α → CircuitM β} {s : Build} {st : Exec.State ω σ}
@@ -266,31 +275,33 @@ theorem bind {α β : Type} {m : CircuitM α} {f : α → CircuitM β} {s : Buil
       Stable (m.run s).2.next st'.env (fun e => Q₁ (m.run s).1 e st'.private_ st'.ledger) →
       XRuns p O (f (m.run s).1) (m.run s).2 st' ok₂ Q₂) :
     XRuns p O (m >>= f) s st (ok₁ ∧ ok₂) Q₂ := by
-  obtain ⟨hn₁, hg₁, T₁, hT₁, hs₁, hst₁⟩ := h₁
+  obtain ⟨hn₁, hg₁, T₁, hT₁, hx₁⟩ := h₁
   have hr := CircuitM.bind_run m f s
+  obtain ⟨hn₂, hg₂, T₂, hT₂⟩ := hg (m.run s).2
+  refine ⟨?_, ?_, ?_⟩ <;> rw [hr]
+  · exact Nat.le_trans hn₁ hn₂
+  · exact hg₂.trans hg₁
+  refine ⟨T₁ ++ T₂, by rw [hT₂, hT₁, List.append_assoc], fun hnat => ?_⟩
+  obtain ⟨hs₁, hst₁⟩ := hx₁ hnat
   cases he : Exec.steps p O T₁ st with
   | none =>
     have hno : ¬ ok₁ := by rw [← hs₁, he]; simp
-    obtain ⟨hn₂, hg₂, T₂, hT₂⟩ := hg (m.run s).2
-    refine ⟨?_, ?_, ?_⟩ <;> rw [hr]
-    · exact Nat.le_trans hn₁ hn₂
-    · exact hg₂.trans hg₁
-    refine ⟨T₁ ++ T₂, by rw [hT₂, hT₁, List.append_assoc], ?_, ?_⟩
+    refine ⟨?_, ?_⟩
     · rw [steps_append, he]; simp [hno]
     · intro st' h'; rw [steps_append, he] at h'; cases h'
   | some st₁ =>
     have hok₁ : ok₁ := hs₁.1 (by rw [he]; rfl)
-    obtain ⟨ha, hQ⟩ := hst₁ st₁ he
-    obtain ⟨hn₂, hg₂, T₂, hT₂, hs₂, hst₂⟩ := h₂ st₁ ha hQ
-    refine ⟨?_, ?_, ?_⟩ <;> rw [hr]
-    · exact Nat.le_trans hn₁ hn₂
-    · exact hg₂.trans hg₁
-    refine ⟨T₁ ++ T₂, by rw [hT₂, hT₁, List.append_assoc], ?_, ?_⟩
+    obtain ⟨ha, hn, hQ⟩ := hst₁ st₁ he
+    obtain ⟨-, -, T₂', hT₂', hx₂⟩ := h₂ st₁ ha hQ
+    rw [hT₂] at hT₂'
+    obtain rfl := List.append_cancel_left hT₂'
+    obtain ⟨hs₂, hst₂⟩ := hx₂ hn
+    refine ⟨?_, ?_⟩
     · rw [steps_append, he, Option.bind_some, hs₂]; simp [hok₁]
     · intro st' h'
       rw [steps_append, he, Option.bind_some] at h'
-      obtain ⟨ha', hQ'⟩ := hst₂ st' h'
-      exact ⟨ha.trans (ha'.mono hn₁), hQ'⟩
+      obtain ⟨ha', hn', hQ'⟩ := hst₂ st' h'
+      exact ⟨ha.trans (ha'.mono hn₁), hn', hQ'⟩
 
 /-- Sequencing after a computation that always completes. -/
 theorem bind' {α β : Type} {m : CircuitM α} {f : α → CircuitM β} {s : Build} {st : Exec.State ω σ}
@@ -359,7 +370,8 @@ theorem XRuns.ledgerOp {ops : List (Impact.Op Expr)} {s : Build} {st : Exec.Stat
       cases vals with
       | nil => simp [Exec.assign, hgs]
       | cons v vs => simp [Exec.assign]
-  refine ⟨Nat.le_refl _, rfl, [.ledger s.guard [] ops], by rw [ledgerOp_run]; exact Array.toList_push, ?_, ?_⟩
+  refine ⟨Nat.le_refl _, rfl, [.ledger s.guard [] ops], by rw [ledgerOp_run]; exact Array.toList_push,
+    fun hnat => ⟨?_, ?_⟩⟩
   · rw [hstep]
     cases res with
     | none => simp
@@ -375,7 +387,7 @@ theorem XRuns.ledgerOp {ops : List (Impact.Op Expr)} {s : Build} {st : Exec.Stat
       | nil =>
         simp only [Option.bind_some, ↓reduceIte, Option.some.injEq] at h'
         subst h'
-        exact ⟨Agree.refl _ _, Stable.const ⟨rfl, rfl⟩⟩
+        exact ⟨Agree.refl _ _, hnat, Stable.const ⟨rfl, rfl⟩⟩
 
 /-- A ledger operation that reads nothing, under a guard that is off: the
     oracle is not asked, and nothing changes (the operands must evaluate). -/
@@ -394,10 +406,10 @@ theorem XRuns.ledgerOp_off {ops : List (Impact.Op Expr)} {s : Build} {st : Exec.
       ledgerGroups_off _ ops gs hgs]
     rfl
   refine ⟨Nat.le_refl _, rfl, [.ledger s.guard [] ops], by rw [ledgerOp_run]; exact Array.toList_push,
-    by rw [hstep]; simp, fun st' h' => ?_⟩
+    fun hnat => ⟨by rw [hstep]; simp, fun st' h' => ?_⟩⟩
   rw [hstep, Option.some.injEq] at h'
   subst h'
-  exact ⟨Agree.refl _ _, Stable.const ⟨rfl, rfl⟩⟩
+  exact ⟨Agree.refl _ _, hnat, Stable.const ⟨rfl, rfl⟩⟩
 
 /-! ### Reading operations -/
 
@@ -434,7 +446,7 @@ theorem readVarsAt_ge {k w v : Nat} (h : v ∈ readVarsAt k w) : k ≤ v ∧ v <
     below them and maps them to the values. -/
 theorem assign_readVarsAt {k w : Nat} {env env' : Env} {vals : List Fr}
     (h : Exec.assign env ((readVarsAt k w).map fun v => (v, none)) vals = some env') :
-    Agree k env env' ∧ (readVarsAt k w).map env' = vals := by
+    Agree k env env' ∧ (readVarsAt k w).map env' = vals.map .native := by
   obtain ⟨h1, h2⟩ := Exec.assign_reads (readVarsAt k w) env env' vals (readVarsAt_nodup k w) h
   exact ⟨fun v hv => (h2 v fun hm => by have := (readVarsAt_ge hm).1; omega).symm, h1⟩
 
@@ -459,7 +471,7 @@ theorem assign_none_length : ∀ (reads : List Var) (env env' : Env) (vals : Lis
 
 /-- The value a reading operation returns, from the variables it read into. -/
 theorem read_value_is {α : Type} [Value α] (hrt : Value.RoundTrip α) {k : Nat} {env : Env} {ys : List Fr}
-    (hys : (readVarsAt k (Value.width α)).map env = ys) :
+    (hys : (readVarsAt k (Value.width α)).map env = ys.map .native) :
     Stable (k + Value.width α) env
       (fun e => Value.Is p e (Value.ofExprs ((readVarsAt k (Value.width α)).map Expr.var) : α) ys) := by
   intro e he
@@ -468,18 +480,19 @@ theorem read_value_is {α : Type} [Value α] (hrt : Value.RoundTrip α) {k : Nat
   rw [readVarsAt_eq_range'] at hys ⊢
   have := evalList_argVars (p := p) e k (Value.width α)
   unfold argVars at this
-  rw [this, ← hys]
+  rw [this, ← asNatives_map_native ys, ← hys]
   congr 1
   exact List.map_congr_left fun v hv => by
     have := List.mem_range'_1.1 hv; exact (he v (by omega)).symm
 
 /-- A reading operation's instructions depend on the variables read into only
     through the `popeq`s, which the request blanks: the request is the same
-    whichever variables they are. True of every reading operation of
+    whichever variables they are, as long as they hold field elements. True of every reading operation of
     `Damp/Lang/Ledger.lean`, whose instructions end with the `popeq`
     (`ReadOps.request`). -/
 def ReadOps (mk : List Expr → List (Impact.Op Expr)) : Prop :=
   ∀ (p : Zkir.Prims) (e : Env) (vs vs' : List Var),
+    (∀ v ∈ vs, ∃ x, e v = .native x) → (∀ v ∈ vs', ∃ x, e v = .native x) →
     Exec.request p e (mk (vs.map Expr.var)) = Exec.request p e (mk (vs'.map Expr.var))
 
 theorem request_append (e : Env) : ∀ (l₁ l₂ : List (Impact.Op Expr)),
@@ -492,36 +505,37 @@ theorem request_append (e : Env) : ∀ (l₁ l₂ : List (Impact.Op Expr)),
 /-- Instructions ending with a `popeq` into the read variables are `ReadOps`. -/
 theorem ReadOps.popeq_last (pre : List (Impact.Op Expr)) (c : Bool) (a : List Zkir.AlignAtom) :
     ReadOps fun es => pre ++ [.popeq c a es] := by
-  intro p e vs vs'
-  have h : ∀ vs : List Var, Exec.request p e [.popeq c a (vs.map Expr.var)] = some [.popeq c a []] := by
-    intro vs
-    have hv : ∀ vs : List Var, vs.mapM (Expr.eval p e ∘ Expr.var) = some (vs.map e) := by
-      intro vs; induction vs with
-      | nil => rfl
-      | cons v vs ih => simp [List.mapM_cons, Expr.eval, ih]
-    simp [Exec.request, Impact.Op.mapM, hv, Exec.blank]
-  simp only [request_append, h]
+  intro p e vs vs' hvs hvs'
+  have h : ∀ vs : List Var, (∀ v ∈ vs, ∃ x, e v = .native x) →
+      Exec.request p e [.popeq c a (vs.map Expr.var)] = some [.popeq c a []] := by
+    intro vs hvs
+    obtain ⟨xs, hxs⟩ := Ledger.mapM_eval_vars p e vs hvs
+    simp only [Exec.request, Impact.Op.mapM, hxs]
+    rfl
+  simp only [request_append, h vs hvs, h vs' hvs']
 
 /-- **A reading operation**, under a guard that holds: as `XRuns.ledgerOp`,
-    the answer `res` given in every environment agreeing below the counter (to
+    the answer `res` given in every environment agreeing below the counter
+    whose read variables hold field elements (`Ledger.ReadsNative`; to
     the request of the instructions read into `readVars α`, the form the
     specifications of `Damp/Proofs/Ledger/` take); it completes exactly when the
     answer has the type's width, and the result means the values read. -/
 theorem XRuns.ledgerRead {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk : List Expr → List (Impact.Op Expr)}
     (hmk : ReadOps mk) {s : Build} {st : Exec.State ω σ} {res : Option (List Fr × σ)}
     (hw : 0 < Value.width α) (hg : GuardIs p s st.runState true)
-    (hreq : ∀ e, Agree s.next st.env e →
+    (hreq : ∀ e, Agree s.next st.env e → Ledger.ReadsNative α e →
       ∃ req, Exec.request p e (mk (Ledger.readVars α)) = some req ∧ O.ledger req st.ledger = res) :
     XRuns p O (Damp.ledgerRead α mk) s st (∃ ys l, res = some (ys, l) ∧ ys.length = Value.width α)
       (fun r e w l => w = st.private_ ∧ ∃ ys, res = some (ys, l) ∧ Value.Is p e r ys) := by
   have hrv : Ledger.readVars α = (List.range (Value.width α)).map Expr.var := rfl
   let vs := readVarsAt s.next (Value.width α)
-  have hreq' : ∀ e, Agree s.next st.env e →
+  have hreq' : ∀ e, Agree s.next st.env e → Env.NativesExcept e [] →
       ∃ req, Exec.request p e (mk (vs.map Expr.var)) = some req ∧ O.ledger req st.ledger = res := by
-    intro e he
-    obtain ⟨req, h1, h2⟩ := hreq e he
-    exact ⟨req, by rw [hmk p e vs (List.range (Value.width α)), ← hrv]; exact h1, h2⟩
-  obtain ⟨req, hr, ho⟩ := hreq' st.env (Agree.refl _ _)
+    intro e he hn
+    obtain ⟨req, h1, h2⟩ := hreq e he (fun v _ => hn v (by simp))
+    exact ⟨req, by
+      rw [hmk p e vs (List.range (Value.width α)) (fun v _ => hn v (by simp)) (fun v _ => hn v (by simp)), ← hrv]
+      exact h1, h2⟩
   have hne : (vs.isEmpty && (mk (vs.map Expr.var)).isEmpty) = false := by
     have : vs ≠ [] := by
       show readVarsAt s.next (Value.width α) ≠ []
@@ -533,7 +547,9 @@ theorem XRuns.ledgerRead {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk :
     | cons => rfl
   have hrun := ledgerRead_run α mk s
   refine ⟨by rw [hrun]; exact Nat.le_add_right _ _, by rw [hrun], [.ledger s.guard vs (mk (vs.map Expr.var))],
-    by rw [hrun]; exact Array.toList_push, ?_, ?_⟩
+    by rw [hrun]; exact Array.toList_push, fun hnat => ?_⟩
+  obtain ⟨req, hr, ho⟩ := hreq' st.env (Agree.refl _ _) hnat
+  refine ⟨?_, ?_⟩
   · rw [steps_single]
     simp only [Exec.step, guard_eval hg, hne, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_bind,
       Option.bind_some, show asBool (Fr.ofBool true) = some true from rfl, hr, ho]
@@ -551,7 +567,7 @@ theorem XRuns.ledgerRead {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk :
     · rintro ⟨ys, l, rfl, hl⟩
       obtain ⟨env', ha⟩ := assign_none_some vs st.env ys (by simpa [vs, readVarsAt] using hl)
       obtain ⟨hag, -⟩ := assign_readVarsAt ha
-      obtain ⟨req', hr', -⟩ := hreq' env' hag
+      obtain ⟨req', hr', -⟩ := hreq' env' hag (Exec.assign_nativesExcept _ _ _ hnat ha)
       obtain ⟨gs, hgs⟩ := ledgerGroups_of_request hr'
       simp [ha, hgs]
   · intro st' h'
@@ -574,14 +590,16 @@ theorem XRuns.ledgerRead {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk :
           subst h'
           obtain ⟨hag, hvals⟩ := assign_readVarsAt ha
           rw [hrun]
-          exact ⟨hag, (read_value_is hrt hvals).imp fun e h => ⟨rfl, vals, rfl, h⟩⟩
+          exact ⟨hag, Exec.assign_nativesExcept _ _ _ hnat ha,
+            (read_value_is hrt hvals).imp fun e h => ⟨rfl, vals, rfl, h⟩⟩
 
 /-- A reading operation under a guard that is off: the oracle is not asked,
     nothing changes, and the result is zero. -/
 theorem XRuns.ledgerRead_off {α : Type} [Value α] (hrt : Value.RoundTrip α)
     {mk : List Expr → List (Impact.Op Expr)} (hmk : ReadOps mk) {s : Build} {st : Exec.State ω σ}
     (hw : 0 < Value.width α) (hg : GuardIs p s st.runState false)
-    (hreq : ∀ e, Agree s.next st.env e → ∃ req, Exec.request p e (mk (Ledger.readVars α)) = some req) :
+    (hreq : ∀ e, Agree s.next st.env e → Ledger.ReadsNative α e →
+      ∃ req, Exec.request p e (mk (Ledger.readVars α)) = some req) :
     XRuns p O (Damp.ledgerRead α mk) s st True
       (fun r e w l => w = st.private_ ∧ l = st.ledger ∧ Value.Is p e r (List.replicate (Value.width α) 0)) := by
   have hrv : Ledger.readVars α = (List.range (Value.width α)).map Expr.var := rfl
@@ -595,14 +613,17 @@ theorem XRuns.ledgerRead_off {α : Type} [Value α] (hrt : Value.RoundTrip α)
     cases hv : vs with
     | nil => exact absurd hv this
     | cons => rfl
+  have hrun := ledgerRead_run α mk s
+  refine ⟨by rw [hrun]; exact Nat.le_add_right _ _, by rw [hrun], [.ledger s.guard vs (mk (vs.map Expr.var))],
+    by rw [hrun]; exact Array.toList_push, fun hnat => ?_⟩
   obtain ⟨env', ha⟩ := assign_none_some vs st.env (vs.map fun _ => 0) (by simp)
   obtain ⟨hag, hvals⟩ := assign_readVarsAt ha
-  obtain ⟨req', hr', -⟩ := (fun e he => (hreq e he).imp fun req h => ⟨h, trivial⟩ : ∀ e, Agree s.next st.env e →
-    ∃ req, Exec.request p e (mk (Ledger.readVars α)) = some req ∧ True) env' hag
-  rw [hrv, hmk p env' (List.range (Value.width α)) vs] at hr'
+  have hn' := Exec.assign_nativesExcept _ _ _ hnat ha
+  obtain ⟨req', hr'⟩ := hreq env' hag (fun v _ => hn' v (by simp))
+  rw [hrv, hmk p env' (List.range (Value.width α)) vs (fun v _ => hn' v (by simp)) (fun v _ => hn' v (by simp))]
+    at hr'
   obtain ⟨gs, hgs⟩ := ledgerGroups_of_request hr'
   have hgs' := ledgerGroups_off (p := p) env' _ gs hgs
-  have hrun := ledgerRead_run α mk s
   have hstep : Exec.steps p O [.ledger s.guard vs (mk (vs.map Expr.var))] st =
       some { st with env := env',
                      groups := st.groups ++ gs.map fun g => { active := false, vals := g.vals.map fun _ => 0 } } := by
@@ -610,12 +631,11 @@ theorem XRuns.ledgerRead_off {α : Type} [Value α] (hrt : Value.RoundTrip α)
     simp only [Exec.step, guard_eval hg, hne, Bool.false_eq_true, ↓reduceIte, Option.bind_eq_bind,
       Option.bind_some, show asBool (Fr.ofBool false) = some false from rfl, ha, hgs']
     rfl
-  refine ⟨by rw [hrun]; exact Nat.le_add_right _ _, by rw [hrun], [.ledger s.guard vs (mk (vs.map Expr.var))],
-    by rw [hrun]; exact Array.toList_push, by rw [hstep]; simp, fun st' h' => ?_⟩
+  refine ⟨by rw [hstep]; simp, fun st' h' => ?_⟩
   rw [hstep, Option.some.injEq] at h'
   subst h'
   rw [hrun]
-  refine ⟨hag, (read_value_is hrt ?_).imp fun e h => ⟨rfl, rfl, h⟩⟩
+  refine ⟨hag, hn', (read_value_is hrt ?_).imp fun e h => ⟨rfl, rfl, h⟩⟩
   rw [hvals]; simp [vs, readVarsAt, Function.comp_def, List.map_const']
 
 /-! ## Witness calls -/
@@ -668,7 +688,7 @@ theorem askWitness_run (name : String) (α : Type) [Value α] (args : List Expr)
 /-- Binding fresh variables to values checked against ranges. -/
 theorem assign_range' : ∀ (rs : List (Option Range)) (k : Nat) (env : Env) (ys : List Fr) (env' : Env),
     Exec.assign env ((List.range' k rs.length).zip rs) ys = some env' →
-      (List.range' k rs.length).map env' = ys ∧ Agree k env env' ∧ rangesHold rs ys = true
+      (List.range' k rs.length).map env' = ys.map .native ∧ Agree k env env' ∧ rangesHold rs ys = true
   | [], k, env, [], env', h => by simp [Exec.assign] at h; subst h; exact ⟨rfl, Agree.refl _ _, rfl⟩
   | [], _, _, _ :: _, _, h => by simp [Exec.assign] at h
   | _ :: _, _, _, [], _, h => by simp [Exec.assign] at h
@@ -687,7 +707,7 @@ theorem assign_range' : ∀ (rs : List (Option Range)) (k : Nat) (env : Env) (ys
     have hag : Agree k env env' := (Agree.set (Nat.le_refl k) y).trans (h2.mono (Nat.le_succ k))
     refine ⟨?_, hag, ?_⟩
     · simp only [List.length_cons, List.range'_succ, List.map_cons, h1, List.cons.injEq, and_true]
-      rw [← h2 k (Nat.lt_succ_self k)]; simp [Env.set]
+      rw [← h2 k (Nat.lt_succ_self k)]; simp [Env.set, Env.setVal]
     · simp only [rangesHold, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h3 ⊢
       exact ⟨hgo.2, h3⟩
 
@@ -743,7 +763,7 @@ theorem XRuns.askWitness {α : Type} [Value α] (hrt : Value.RoundTrip α) (name
       obtain ⟨vals, w', l'⟩ := r
       simp only [Option.bind_some]
       cases Exec.assign st.env ((List.range' s.next (Value.width α)).zip (Value.ranges α)) vals <;> rfl
-  refine ⟨by rw [h2]; exact Nat.le_add_right _ _, h3, _, h4, ?_, ?_⟩
+  refine ⟨by rw [h2]; exact Nat.le_add_right _ _, h3, _, h4, fun hnat => ⟨?_, ?_⟩⟩
   · rw [hstep]
     constructor
     · intro h
@@ -756,7 +776,9 @@ theorem XRuns.askWitness {α : Type} [Value α] (hrt : Value.RoundTrip α) (name
         | none => simp [ha] at h
         | some env' =>
           obtain ⟨hv, -, hr⟩ := assign_range' (Value.ranges α) s.next st.env vals env' ha
-          exact ⟨vals, w', l', rfl, by rw [← hv]; simp [Value.width], hr⟩
+          exact ⟨vals, w', l', rfl, by
+            have := congrArg List.length hv; simp only [List.length_map, List.length_range'] at this
+            exact this.symm, hr⟩
     · rintro ⟨ys, w', l', hw', hl, hr⟩
       obtain ⟨env', ha⟩ := assign_range'_some (Value.ranges α) s.next st.env ys hl hr
       rw [hw']
@@ -774,9 +796,9 @@ theorem XRuns.askWitness {α : Type} [Value α] (hrt : Value.RoundTrip α) (name
         simp only [ha, Option.bind_some, Option.map_some, Option.some.injEq] at h'
         subst h'
         obtain ⟨hv, hag, hr⟩ := assign_range' (Value.ranges α) s.next st.env vals env' ha
-        refine ⟨hag, ?_⟩
+        refine ⟨hag, Exec.assign_nativesExcept _ _ _ hnat ha, ?_⟩
         rw [h1, h2]
-        have hv' : (readVarsAt s.next (Value.width α)).map env' = vals := by
+        have hv' : (readVarsAt s.next (Value.width α)).map env' = vals.map .native := by
           rw [readVarsAt_eq_range']; exact hv
         have := read_value_is (p := p) hrt hv'
         rw [readVarsAt_eq_range'] at this
@@ -806,14 +828,14 @@ theorem XRuns.askWitness_off {α : Type} [Value α] (hrt : Value.RoundTrip α) (
       Option.bind_some, show asBool (Fr.ofBool false) = some false from rfl, hz]
     rw [hW] at ha ⊢
     simp [ha]
-  refine ⟨by rw [h2]; exact Nat.le_add_right _ _, h3, _, h4, by rw [hstep]; simp, fun st' h' => ?_⟩
+  refine ⟨by rw [h2]; exact Nat.le_add_right _ _, h3, _, h4, fun hnat => ⟨by rw [hstep]; simp, fun st' h' => ?_⟩⟩
   rw [hstep, Option.some.injEq] at h'
   subst h'
   rw [hW] at ha
   obtain ⟨hv, hag, -⟩ := assign_range' (Value.ranges α) s.next st.env _ env' ha
-  refine ⟨hag, ?_⟩
+  refine ⟨hag, Exec.assign_nativesExcept _ _ _ hnat ha, ?_⟩
   rw [h1, h2]
-  have hv' : (readVarsAt s.next (Value.width α)).map env' = List.replicate (Value.width α) 0 := by
+  have hv' : (readVarsAt s.next (Value.width α)).map env' = (List.replicate (Value.width α) 0).map .native := by
     rw [readVarsAt_eq_range']; rw [hW]; exact hv
   have := read_value_is (p := p) hrt hv'
   rw [readVarsAt_eq_range'] at this
@@ -841,8 +863,8 @@ theorem XRuns.underGuard {α : Type} {g : Expr} {body : CircuitM α} {s : Build}
     XRuns p O (Damp.underGuard g body) s st ok Q := by
   have hrun : (Damp.underGuard g body).run s =
       ((body.run { s with guard := g }).1, { (body.run { s with guard := g }).2 with guard := s.guard }) := rfl
-  obtain ⟨hn, -, T, hT, hs, hst⟩ := h
-  exact ⟨by rw [hrun]; exact hn, by rw [hrun], T, by rw [hrun]; exact hT, hs, by rw [hrun]; exact hst⟩
+  obtain ⟨hn, -, T, hT, hx⟩ := h
+  exact ⟨by rw [hrun]; exact hn, by rw [hrun], T, by rw [hrun]; exact hT, by rw [hrun]; exact hx⟩
 
 /-- What a branch may assume about the state it is built in: no earlier than the
     branch point, an environment agreeing below the branch point's counter, the
@@ -970,7 +992,7 @@ theorem mkCircuit_exec {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Str
       if xs.length = (CircuitFnSpec.ranges φ).length ∧ rangesHold (CircuitFnSpec.ranges φ) xs = true then
         let r := (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length)).run
           { next := (CircuitFnSpec.ranges φ).length }
-        (Exec.steps p O r.2.stmts.toList (Exec.State.start (fun v => xs.getD v 0) w l)).bind
+        (Exec.steps p O r.2.stmts.toList (Exec.State.start (fun v => .native (xs.getD v 0)) w l)).bind
           fun s => (Expr.evalList p s.env (Value.toExprs r.1)).map fun outputs =>
             { outputs, priv := s.priv, pub := s.pub, groups := s.groups, private_ := s.private_, ledger := s.ledger }
       else none := by
@@ -978,7 +1000,7 @@ theorem mkCircuit_exec {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Str
   unfold mkCircuit
   generalize (CircuitFn.build f names).run {} = q at hb
   obtain ⟨sig, st⟩ := q
-  obtain ⟨hi, ho, -, hst⟩ := hb
+  obtain ⟨hi, ho, -, hst, hty⟩ := hb
   have h0 : ({ ({} : Build) with next := ({} : Build).next + (CircuitFnSpec.ranges φ).length } : Build)
       = { next := (CircuitFnSpec.ranges φ).length } := by simp
   rw [h0] at ho hst
@@ -992,11 +1014,12 @@ theorem mkCircuit_exec {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Str
     have := congrArg (List.map Prod.fst) hi
     rw [List.map_map, List.map_fst_zip (by simp)] at this
     rw [hlen]; exact this
-  simp only [Exec.run]
-  rw [bindInputs_consecutive _ 0 _ xs hvars, hlen]
+  simp only [Exec.run, evalOutputs_native]
+  rw [bindInputs_consecutive _ 0 _ xs hvars hty, hlen]
   by_cases hx : xs.length = rs.length
-  · have henv : (fun v => if 0 ≤ v ∧ v < 0 + rs.length then xs.getD (v - 0) 0 else (fun _ => (0 : Fr)) v)
-        = fun v => xs.getD v 0 := by
+  · have henv : (fun v => if 0 ≤ v ∧ v < 0 + rs.length then .native (xs.getD (v - 0) 0)
+          else (fun _ => Zkir.Value.native 0) v)
+        = fun v => .native (xs.getD v 0) := by
       funext v; split
       · simp
       · rename_i h; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (show xs.length ≤ v by omega)]
@@ -1009,8 +1032,8 @@ theorem mkCircuit_exec {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Str
       | none => simp [hr] at hi
       | some r => simp [hr] at hi; subst hi; rfl
     change ((Exec.steps p O (inputChecks sig.inputs ++ st.stmts.toList)
-      (Exec.State.start (fun v => xs.getD v 0) w l)).bind _) = _
-    rw [steps_append, steps_quiet _ hq, execAll_inputChecks_eq]
+      (Exec.State.start (fun v => .native (xs.getD v 0)) w l)).bind _) = _
+    rw [steps_append, steps_quiet _ hq, execAll_inputChecks_eq _ _ (fun v => xs.getD v 0) fun _ _ => rfl]
     have hall : (sig.inputs.all fun i => i.range.all (·.holds (xs.getD i.var 0))) = rangesHold rs xs := by
       have := congrArg (List.all · fun (vr : Nat × Option Range) => vr.2.all (·.holds (xs.getD vr.1 0))) hi
       simp only [List.all_map] at this
@@ -1035,23 +1058,24 @@ theorem mkCircuit_exec_of_XRuns {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (n
     (hlen : xs.length = (CircuitFnSpec.ranges φ).length)
     (hr : rangesHold (CircuitFnSpec.ranges φ) xs = true)
     (h : XRuns p O (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length))
-      { next := (CircuitFnSpec.ranges φ).length } (Exec.State.start (fun v => xs.getD v 0) w l) ok
+      { next := (CircuitFnSpec.ranges φ).length } (Exec.State.start (fun v => .native (xs.getD v 0)) w l) ok
       (fun r e w' l' => Value.Is p e r outs ∧ P w' l')) :
     ((Exec.run p O (mkCircuit name names f) xs w l).isSome = true ↔ ok) ∧
       ∀ r, Exec.run p O (mkCircuit name names f) xs w l = some r → r.outputs = outs ∧ P r.private_ r.ledger := by
   rw [mkCircuit_exec]
   simp only [hlen, hr, and_self, ↓reduceIte]
-  obtain ⟨-, -, T, hT, hs, hst⟩ := h
+  obtain ⟨-, -, T, hT, hx⟩ := h
+  obtain ⟨hs, hst⟩ := hx fun v _ => ⟨_, rfl⟩
   have hT' : ((CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length)).run
       { next := (CircuitFnSpec.ranges φ).length }).2.stmts.toList = T := by rw [hT]; rfl
   rw [hT']
-  cases he : Exec.steps p O T (Exec.State.start (fun v => xs.getD v 0) w l) with
+  cases he : Exec.steps p O T (Exec.State.start (fun v => .native (xs.getD v 0)) w l) with
   | none =>
     have : ¬ ok := by rw [← hs, he]; simp
     simp [this]
   | some st' =>
     have hok : ok := hs.1 (by rw [he]; rfl)
-    obtain ⟨-, hQ⟩ := hst st' he
+    obtain ⟨-, -, hQ⟩ := hst st' he
     have hQ' := hQ.holds
     have hout := hQ'.1
     unfold Value.Is at hout

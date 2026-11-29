@@ -28,8 +28,10 @@ namespace Damp.IR
 open Damp.Impact Damp.Exec Damp.Ledger
 open Damp.Zkir (Prims Group)
 
-theorem total_nil_eval (p : Prims) (env : Env) (e : Expr) (h : e.total [] = true) : ∃ x, e.eval p env = some x :=
-  Expr.total_eval (p := p) (env := env) (bools := []) (fun v hv => by simp at hv) e h
+theorem total_nil_eval (p : Prims) (env : Env) {typed : List Var} (hn : Env.NativesExcept env typed) (e : Expr)
+    (h : e.total [] typed = true) : ∃ x, e.eval p env = some x :=
+  Expr.total_eval (p := p) (env := env) (bools := []) (nonNatives := typed) (hb := fun v hv => by simp at hv)
+    (hn := hn) e h
 
 theorem const_vals_eval (p : Prims) (env env' : Env) :
     ∀ xs : List Expr, xs.all Expr.isConst = true → xs.mapM (Expr.eval p env) = xs.mapM (Expr.eval p env')
@@ -38,14 +40,14 @@ theorem const_vals_eval (p : Prims) (env env' : Env) :
       rw [List.all_cons, Bool.and_eq_true] at h
       obtain ⟨h1, h2⟩ := h
       cases x <;> simp [Expr.isConst] at h1
-      simp [List.mapM_cons, Expr.eval, const_vals_eval p env env' xs h2]
+      simp [List.mapM_cons, Expr.eval_const, const_vals_eval p env env' xs h2]
 
 section
 variable {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
 
 /-- A statement that is neither a ledger statement nor a witness runs the same on any ledger state, and keeps it. -/
 theorem step_ledger_indep (s : Exec.State ω σ) (l : σ) (st : Stmt) (hst : ∀ g rs ops, st ≠ .ledger g rs ops)
-    (hw : ∀ g n a o sh, st ≠ .witness g n a o sh) :
+    (hstT : ∀ g rs ops, st ≠ .ledgerTyped g rs ops) (hw : st.witnessName? = none) :
     Exec.step p O { s with ledger := l } st = (Exec.step p O s st).map fun r => { r with ledger := l } := by
   obtain ⟨env, priv, pub, groups, private_, ledger⟩ := s
   cases st with
@@ -65,14 +67,31 @@ theorem step_ledger_indep (s : Exec.State ω σ) (l : σ) (st : Stmt) (hst : ∀
     cases he : e.eval p env with
     | none => simp
     | some x => by_cases hr : r.holds x <;> simp [hr]
-  | witness g name args outs sh => exact absurd rfl (hw g name args outs sh)
+  | bindVal v _ e =>
+    simp only [Exec.step]
+    cases e.evalVal p env <;> simp
+  | constrainEq a b =>
+    simp only [Exec.step]
+    cases a.evalVal p env <;> cases b.evalVal p env <;> simp
+  | unpack op inp outs =>
+    simp only [Exec.step]
+    cases hv : inp.evalVal p env with
+    | none => simp
+    | some v =>
+      cases hu : op.eval p v with
+      | none => simp [hu]
+      | some vs => by_cases hl : outs.length = vs.length <;> simp [hu, hl]
+  | witness g n a o sh => simp [Stmt.witnessName?] at hw
+  | witnessTyped g n a o sh => simp [Stmt.witnessName?] at hw
   | ledger g rs ops => exact absurd rfl (hst g rs ops)
+  | ledgerTyped g rs ops => exact absurd rfl (hstT g rs ops)
 
 end
 
 /-- The statements a dead store looks past: no ledger statement, no user's witness. -/
 def DSQuiet (st : Stmt) : Prop :=
-  (∀ g rs ops, st ≠ .ledger g rs ops) ∧ ∀ g n a o sh, st = .witness g n a o sh → witnessClass n ≠ .user
+  (∀ g rs ops, st ≠ .ledger g rs ops) ∧ (∀ g rs ops, st ≠ .ledgerTyped g rs ops) ∧
+    ∀ n, st.witnessName? = some n → witnessClass n ≠ .user
 
 section
 variable {ω : Type} (p : Prims) (H : Hooks) (wit : WitnessOracle ω LedgerState)
@@ -86,17 +105,18 @@ theorem step_ctxmap (hW : WitnessesOK wit) (st : Stmt) (hst : DSQuiet st) (s : E
       (Exec.step p (oracles H wit) s st).map fun r => { r with ledger := { l with context := r.ledger.context } } := by
   have hll : ({ l with context := s.ledger.context } : LedgerState) = l := by rw [← hl]
   cases st with
-  | witness g name args outs sh =>
-    have hc := hW.ctxOnly (hst.2 g name args outs sh rfl)
-    exact step_witness_map p (oracles H wit) (fun l' => { l with context := l'.context }) s l hll
-      (fun a x => hc.map s.ledger l hl a x) g args outs sh
+  | witness g name args outs sh | witnessTyped g name args outs sh =>
+    have hc := hW.ctxOnly (hst.2.2 name rfl)
+    exact step_asks_map p (oracles H wit) (fun l' => { l with context := l'.context }) s l hll
+      (fun a x => hc.map s.ledger l hl a x) rfl
   | ledger g rs ops => exact absurd rfl (hst.1 g rs ops)
+  | ledgerTyped g rs ops => exact absurd rfl (hst.2.1 g rs ops)
   | _ =>
-    rw [step_ledger_indep p _ s l _ hst.1 (by intros; simp)]
+    rw [step_ledger_indep p _ s l _ hst.1 hst.2.1 rfl]
     cases h : Exec.step p (oracles H wit) s _ with
     | none => rfl
     | some r =>
-      have hr := step_ledger_same p _ h hst.1 (by intros; simp_all)
+      have hr := step_ledger_same p _ h hst.1 (by intros; simp_all) hst.2.1 (by intros; simp_all)
       simp [hr, hll]
 
 theorem steps_ctxmap (hW : WitnessesOK wit) : ∀ (P : List Stmt) (s : Exec.State ω LedgerState) (l : LedgerState),
@@ -129,20 +149,23 @@ theorem steps_quiet_frame (hW : WitnessesOK wit) : ∀ (P : List Stmt) (s r : Ex
         have hst := hq st (List.mem_cons_self ..)
         have e : r₁.ledger.state = s.ledger.state ∧ r₁.ledger.effects = s.ledger.effects := by
           cases st with
-          | witness g name args outs sh =>
-            exact step_witness_rel p (oracles H wit) (fun l l' => l'.state = l.state ∧ l'.effects = l.effects)
-              (fun _ => ⟨rfl, rfl⟩) ((hW.ctxOnly (hst.2 g name args outs sh rfl)).step) hs
+          | witness g name args outs sh | witnessTyped g name args outs sh =>
+            exact step_asks_rel p (oracles H wit) (fun l l' => l'.state = l.state ∧ l'.effects = l.effects)
+              (fun _ => ⟨rfl, rfl⟩) ((hW.ctxOnly (hst.2.2 name rfl)).step) rfl hs
           | ledger g rs ops => exact absurd rfl (hst.1 g rs ops)
-          | _ => rw [step_ledger_same p _ hs hst.1 (by intros; simp_all)]; exact ⟨rfl, rfl⟩
+          | ledgerTyped g rs ops => exact absurd rfl (hst.2.1 g rs ops)
+          | _ =>
+            rw [step_ledger_same p _ hs hst.1 (by intros; simp_all) hst.2.1 (by intros; simp_all)]
+            exact ⟨rfl, rfl⟩
         exact ⟨h1.trans e.1, h2.trans e.2⟩
 
 end
 
 /-! ## Recognizing the pattern -/
 
-theorem droppableWrite?_spec {s : Stmt} {k : Aligned Expr} (h : droppableWrite? s = some k) :
+theorem droppableWrite?_spec {typed : List Var} {s : Stmt} {k : Aligned Expr} (h : droppableWrite? typed s = some k) :
     ∃ v, s = .ledger (.const 1) [] [.push false k, .push true v, .ins false 1] ∧
-      k.vals.all Expr.isConst = true ∧ droppableValue v = true := by
+      k.vals.all Expr.isConst = true ∧ droppableValue typed v = true := by
   unfold droppableWrite? at h
   split at h
   · rename_i k' v
@@ -155,14 +178,15 @@ theorem droppableWrite?_spec {s : Stmt} {k : Aligned Expr} (h : droppableWrite? 
   · simp at h
 
 /-- A value the pass may drop always evaluates, fits its alignment and is hashable. -/
-theorem droppableValue_spec (p : Prims) {v : Aligned Expr} (h : droppableValue v = true) (env : Env) :
+theorem droppableValue_spec (p : Prims) {typed : List Var} {v : Aligned Expr} (h : droppableValue typed v = true)
+    (env : Env) (hn : Env.NativesExcept env typed) :
     ∃ v' vv, v.mapM (Expr.eval p env) = some v' ∧ AV.ofAligned v' = some vv ∧ vv.toHash.isSome = true := by
   unfold droppableValue at h
   simp only [Bool.or_eq_true] at h
   rcases h with h | h
   · split at h
     · rename_i e
-      obtain ⟨x, hx⟩ := total_nil_eval p env e h
+      obtain ⟨x, hx⟩ := total_nil_eval p env hn e h
       have hb : byteLen x.val ≤ 64 := by
         unfold byteLen
         split
@@ -207,18 +231,31 @@ theorem overwrites_spec {k : Aligned Expr} : ∀ {n : Nat} {rest : List Stmt}, o
           have := alignedSame_eq h; subst this
           exact ⟨[], v₂, rest, rfl, by simp⟩
         · simp at h
-        · rename_i h1 h2 _
-          exfalso
-          first | exact h2 g rs ops rfl | exact h1 g rs ops rfl | exact absurd rfl (h2 g rs ops) | simp_all
-        · simp_all
-      | bind v hint e => exact quiet ⟨by intros; simp, by intros; simp_all⟩ (by simpa [overwrites] using h)
-      | assert c m => exact quiet ⟨by intros; simp, by intros; simp_all⟩ (by simpa [overwrites] using h)
-      | constrain e r => exact quiet ⟨by intros; simp, by intros; simp_all⟩ (by simpa [overwrites] using h)
-      | witness g name args outs sh =>
+        all_goals simp_all
+      | ledgerTyped => simp [overwrites] at h
+      | bind _ _ _ =>
+        exact quiet ⟨by intros; simp, by intros; simp, by intro n hn; simp [Stmt.witnessName?] at hn⟩
+          (by simpa [overwrites] using h)
+      | bindVal _ _ _ =>
+        exact quiet ⟨by intros; simp, by intros; simp, by intro n hn; simp [Stmt.witnessName?] at hn⟩
+          (by simpa [overwrites] using h)
+      | assert _ _ =>
+        exact quiet ⟨by intros; simp, by intros; simp, by intro n hn; simp [Stmt.witnessName?] at hn⟩
+          (by simpa [overwrites] using h)
+      | constrain _ _ =>
+        exact quiet ⟨by intros; simp, by intros; simp, by intro n hn; simp [Stmt.witnessName?] at hn⟩
+          (by simpa [overwrites] using h)
+      | constrainEq _ _ =>
+        exact quiet ⟨by intros; simp, by intros; simp, by intro n hn; simp [Stmt.witnessName?] at hn⟩
+          (by simpa [overwrites] using h)
+      | unpack _ _ _ =>
+        exact quiet ⟨by intros; simp, by intros; simp, by intro n hn; simp [Stmt.witnessName?] at hn⟩
+          (by simpa [overwrites] using h)
+      | witness _ name _ _ _ | witnessTyped _ name _ _ _ =>
         simp only [overwrites, Bool.and_eq_true] at h
-        refine quiet ⟨by intros; simp, fun g' n a o sh' he => ?_⟩ h.2
-        simp only [Stmt.witness.injEq] at he
-        obtain ⟨-, rfl, -⟩ := he
+        refine quiet ⟨by intros; simp, by intros; simp, fun n he => ?_⟩ h.2
+        simp only [Stmt.witnessName?, Option.some.injEq] at he
+        subst he
         have := h.1
         simp only [stateWitness, Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq] at this
         exact this
@@ -230,9 +267,9 @@ variable (p : Prims) (H : Hooks) {ω : Type} (wit : Damp.Exec.WitnessOracle ω L
 
 theorem const_aligned_eval (p : Prims) {k : Aligned Expr} (hk : k.vals.all Expr.isConst = true) :
     ∃ k', ∀ env : Env, k.mapM (Expr.eval p env) = some k' := by
-  have h0 : ∀ env : Env, k.vals.mapM (Expr.eval p env) = k.vals.mapM (Expr.eval p (fun _ => 0)) :=
+  have h0 : ∀ env : Env, k.vals.mapM (Expr.eval p env) = k.vals.mapM (Expr.eval p (fun _ => .native 0)) :=
     fun env => const_vals_eval p env _ k.vals hk
-  have hs : (k.vals.mapM (Expr.eval p (fun _ => 0))).isSome := by
+  have hs : (k.vals.mapM (Expr.eval p (fun _ => .native 0))).isSome := by
     rw [← evalList_eq_mapM, evalList_isSome_iff]
     intro x hx
     have := List.all_eq_true.mp hk x hx
@@ -250,9 +287,9 @@ theorem step_W2_eq {k : Aligned Expr} {k' : Aligned Fr} (hk : ∀ env : Env, k.m
         (.ledger (.const 1) [] [.push false k, .push true v₂, .ins false 1]) =
       Exec.step p (oracles H wit) sP (.ledger (.const 1) [] [.push false k, .push true v₂, .ins false 1]) := by
   have h1 : asBool (Fr.ofInt 1) = some true := rfl
-  simp only [Exec.step, Expr.eval, Option.bind_eq_bind, Option.bind_some, h1, request_write, hk]
-  simp only [List.isEmpty_nil, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, if_false, ite_false,
-    if_true, ite_true]
+  simp only [Exec.step, Expr.eval_const, Option.bind_eq_bind, Option.bind_some, h1, request_write, hk]
+  simp only [List.isEmpty_nil, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ite_false,
+    ite_true]
   cases hv : v₂.mapM (Expr.eval p sP.env) with
   | none => rfl
   | some w => simp only [Option.map_some, Option.bind_some, oracles, heq w]
@@ -273,17 +310,18 @@ theorem ledger_eta_ctx {q q' : LedgerState} (h1 : q'.state = q.state) (h2 : q'.e
   cases q; cases q'; simp_all
 
 theorem window (hW : WitnessesOK wit) {k : Aligned Expr} {v : Aligned Expr} (hk : k.vals.all Expr.isConst = true)
-    (hv : ∀ env : Env, ∃ v' vv, v.mapM (Expr.eval p env) = some v' ∧ AV.ofAligned v' = some vv ∧
-      vv.toHash.isSome = true)
+    {typed : List Var}
+    (hv : ∀ env : Env, Env.NativesExcept env typed → ∃ v' vv, v.mapM (Expr.eval p env) = some v' ∧
+      AV.ofAligned v' = some vv ∧ vv.toHash.isSome = true)
     {P R : List Stmt} {v₂ : Aligned Expr} (hP : ∀ st ∈ P, DSQuiet st)
-    (s : Exec.State ω LedgerState) :
+    (s : Exec.State ω LedgerState) (hn : Env.NativesExcept s.env typed) :
     (Exec.steps p (oracles H wit)
         (.ledger (.const 1) [] [.push false k, .push true v, .ins false 1] ::
           (P ++ .ledger (.const 1) [] [.push false k, .push true v₂, .ins false 1] :: R)) s).map Exec.State.obs =
       (Exec.steps p (oracles H wit)
         (P ++ .ledger (.const 1) [] [.push false k, .push true v₂, .ins false 1] :: R) s).map Exec.State.obs := by
   obtain ⟨k', hk'⟩ := const_aligned_eval p hk
-  obtain ⟨v', vv, hv1, hof, hhash⟩ := hv s.env
+  obtain ⟨v', vv, hv1, hof, hhash⟩ := hv s.env hn
   have hvv : ∀ y ∈ v.vals, (y.eval p s.env).isSome := by
     have := (aligned_mapM_vals _ _ _ hv1).2
     rw [← evalList_eq_mapM] at this
@@ -315,7 +353,7 @@ theorem window (hW : WitnessesOK wit) {k : Aligned Expr} {v : Aligned Expr} (hk 
     · simp only [Op.encode, Aligned.encode, evalList_isSome_iff, List.mem_cons, List.mem_append, List.mem_map]
       rintro y (rfl | rfl | (rfl | ⟨_, _, rfl⟩) | hy)
       all_goals first | rfl | exact hvv y hy
-    · simp [Op.encode, Expr.evalList, Expr.eval]
+    · simp [Op.encode, Expr.evalList, Expr.eval_const]
   obtain ⟨gs, hgs⟩ := Option.isSome_iff_exists.mp hgr
   have h1 : asBool (Fr.ofInt 1) = some true := rfl
   have hstep : Exec.step p (oracles H wit) s
@@ -324,7 +362,7 @@ theorem window (hW : WitnessesOK wit) {k : Aligned Expr} {v : Aligned Expr} (hk 
         (Exec.assign s.env [] r.1).bind fun env =>
           (ledgerGroups p env true [.push false k, .push true v, .ins false 1]).bind fun gs =>
             some { s with env, ledger := r.2, pub := s.pub ++ r.1, groups := s.groups ++ gs } := by
-    simp only [Exec.step, Expr.eval, Option.bind_eq_bind, Option.bind_some, h1, request_write, hk', hv1]
+    simp only [Exec.step, Expr.eval_const, Option.bind_eq_bind, Option.bind_some, h1, request_write, hk', hv1]
     simp [oracles]
   rw [Exec.steps_append p (oracles H wit)]
   cases ho : ledgerOracle H (writeOps k' v') s.ledger with
@@ -338,9 +376,9 @@ theorem window (hW : WitnessesOK wit) {k : Aligned Expr} {v : Aligned Expr} (hk 
       simp only [Option.bind_some]
       have : Exec.step p (oracles H wit) sP
           (.ledger (.const 1) [] [.push false k, .push true v₂, .ins false 1]) = none := by
-        simp only [Exec.step, Expr.eval, Option.bind_eq_bind, Option.bind_some, h1, request_write, hk']
-        simp only [List.isEmpty_nil, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, if_false, ite_false,
-          if_true, ite_true]
+        simp only [Exec.step, Expr.eval_const, Option.bind_eq_bind, Option.bind_some, h1, request_write, hk']
+        simp only [List.isEmpty_nil, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ite_false,
+          ite_true]
         cases hv : v₂.mapM (Expr.eval p sP.env) with
         | none => rfl
         | some w => simp only [Option.map_some, Option.bind_some, oracles, hW2 w, Option.bind_none]
@@ -377,20 +415,23 @@ theorem window (hW : WitnessesOK wit) {k : Aligned Expr} {v : Aligned Expr} (hk 
       simp only [Option.map_some, Option.bind_some, Exec.steps,
         step_W2_eq p H wit hk' v₂ sP { σ₁ with context := sP.ledger.context } heq]
 
-theorem deadStore_go (hW : WitnessesOK wit) : ∀ (stmts : List Stmt) (s t : Exec.State ω LedgerState), s.obs = t.obs →
-    (Exec.steps p (oracles H wit) (deadStoreGo stmts) t).map Exec.State.obs =
+theorem deadStore_go (hW : WitnessesOK wit) (typed : List Var) : ∀ (stmts : List Stmt) (s t : Exec.State ω LedgerState),
+    (∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ typed) → Env.NativesExcept s.env typed → s.obs = t.obs →
+    (Exec.steps p (oracles H wit) (deadStoreGo typed stmts) t).map Exec.State.obs =
       (Exec.steps p (oracles H wit) stmts s).map Exec.State.obs
-  | [], s, t, hobs => by simp [deadStoreGo, Exec.steps, hobs]
-  | st :: rest, s, t, hobs => by
-      have keep : (Exec.steps p (oracles H wit) (st :: deadStoreGo rest) t).map Exec.State.obs =
+  | [], s, t, _, _, hobs => by simp [deadStoreGo, Exec.steps, hobs]
+  | st :: rest, s, t, hsub, hn, hobs => by
+      have hsub' : ∀ st ∈ rest, ∀ v ∈ st.typedDefs, v ∈ typed := fun x hx => hsub x (List.mem_cons_of_mem _ hx)
+      have keep : (Exec.steps p (oracles H wit) (st :: deadStoreGo typed rest) t).map Exec.State.obs =
           (Exec.steps p (oracles H wit) (st :: rest) s).map Exec.State.obs := by
         have e := step_obs p (oracles H wit) hobs st
         simp only [Exec.steps, Option.bind_eq_bind]
         cases h1 : Exec.step p (oracles H wit) s st <;> cases h2 : Exec.step p (oracles H wit) t st <;>
           rw [h1, h2] at e <;> simp at e ⊢
         rename_i r1 r2
-        exact deadStore_go hW rest r1 r2 e
-      cases hd : droppableWrite? st with
+        exact deadStore_go hW typed rest r1 r2 hsub'
+          (step_nativesExcept hn (hsub st (List.mem_cons_self ..)) h1) e
+      cases hd : droppableWrite? typed st with
       | none =>
         simp only [deadStoreGo, hd]; exact keep
       | some k =>
@@ -398,7 +439,8 @@ theorem deadStore_go (hW : WitnessesOK wit) : ∀ (stmts : List Stmt) (s t : Exe
         · simp only [deadStoreGo, hd, ho, ite_true]
           obtain ⟨v, rfl, hk, hv⟩ := droppableWrite?_spec hd
           obtain ⟨P, v₂, R, rfl, hP⟩ := overwrites_spec ho
-          rw [deadStore_go hW _ s t hobs, window p H wit hW hk (droppableValue_spec p hv) hP s]
+          rw [deadStore_go hW typed _ s t hsub' hn hobs,
+            window p H wit hW hk (droppableValue_spec p hv) hP s hn]
         · simp only [deadStoreGo, hd, ho, Bool.false_eq_true, ite_false]; exact keep
 
 end Window
@@ -408,18 +450,19 @@ end Window
 theorem Circuit.ledgerDeadStore_soundLedger : Pass.SoundLedger Circuit.ledgerDeadStore := by
   refine ⟨fun {ω} H p w hW c inputs pr σ _ => ?_⟩
   simp only [Exec.run, Circuit.ledgerDeadStore, List.toList_toArray, Option.bind_eq_bind]
-  cases hb : bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => simp
   | some env =>
     simp only [Option.bind_some]
-    have e := deadStore_go p H w hW c.body.toList ⟨env, [], [], [], pr, σ⟩ ⟨env, [], [], [], pr, σ⟩ rfl
-    cases h1 : Exec.steps p (oracles H w) (deadStoreGo c.body.toList) ⟨env, [], [], [], pr, σ⟩ <;>
+    have e := deadStore_go p H w hW c.typedVars c.body.toList ⟨env, [], [], [], pr, σ⟩ ⟨env, [], [], [], pr, σ⟩
+      c.typedDefs_typedVars (c.bindInputs_typedVars hb) rfl
+    cases h1 : Exec.steps p (oracles H w) (deadStoreGo c.typedVars c.body.toList) ⟨env, [], [], [], pr, σ⟩ <;>
       cases h2 : Exec.steps p (oracles H w) c.body.toList ⟨env, [], [], [], pr, σ⟩ <;>
       rw [h1, h2] at e <;> simp at e ⊢
     rename_i r1 r2
     simp only [Exec.State.obs, Prod.mk.injEq] at e
     obtain ⟨he, hp, hw, hl⟩ := e
     rw [he]
-    cases Expr.evalList p r2.env c.outputs <;> simp [Result.ledgerObservable, hp, hw, hl]
+    cases evalOutputs p r2.env c.outputs <;> simp [Result.ledgerObservable, hp, hw, hl]
 
 end Damp.IR

@@ -75,6 +75,7 @@ def deadPhashList (ss : List (Stmt × Bounds.UB)) (out : List Var) : DeadPhashAc
 
 /-- Replace dead `persistent_hash` bindings with their alignment range checks (`--O3`). -/
 def Circuit.deadPhash (c : Circuit) : Circuit :=
-  { c with body := (deadPhashList (Emit.annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept.toArray }
+  { c with body := (deadPhashList (Emit.annotate (Bounds.init c.inputs []) c.body.toList)
+    (c.outputs.flatMap (·.1.vars))).kept.toArray }
 
 end Damp.IR

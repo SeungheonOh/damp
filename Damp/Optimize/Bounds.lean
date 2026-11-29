@@ -23,6 +23,14 @@ Every statement that binds a variable first forgets what was known about it,
 so the pass needs no hypothesis that variables are bound once: a bound only
 ever mentions the one variable it is about. Ledger reads have no bound.
 
+A recorded bound also says that the variable holds a native field element: a
+variable may hold any typed ZKIR value, and only a native one has a canonical
+value to bound. So every native definition (a native input, `bind`, the
+results of a `witness` or `ledger` statement, the results of an `unpack` other
+than `intoCoords`, the native results of a `witnessTyped`) records the trivial
+bound `Fr.modulus - 1`, and a variable without any bound might not be native
+(`totalB` does not take it to have a native value).
+
 The bound of an expression (`ub`), valid whenever the expression has a value:
 constants; variables from the facts; `a + b` and `a * b` when the bound of the
 result is below the field modulus (no wrap-around); the larger branch of a
@@ -47,9 +55,9 @@ Rules, each with its exact side condition:
    `ub a < lower b` (to 1) or `lower a ≥ ub b` (to 0), where the lower bound
    `lower` is a constant's value and 0 otherwise.
 
-Only `bind`, `assert` and `constrain` statements and the outputs are rewritten
-(their expressions in place); witness and ledger statements are kept exactly as they
-are, so oracle questions, `popeq` results and `IR.Circuit.checkLedger` are
+Only `bind`, `assert` and `constrain` statements and the native outputs are
+rewritten (their expressions in place); witness, ledger and typed statements
+and the typed outputs are kept exactly as they are, so oracle questions, `popeq` results and `IR.Circuit.checkLedger` are
 untouched. The environment is never changed, so the rewritten circuit runs
 through exactly the same states as the original: `Circuit.bounds_sound` in
 `Damp/Proofs/Optimize/Bounds.lean`.
@@ -59,16 +67,29 @@ checks see the expressions they test) and run `simplify` again afterwards to
 fold the constants this pass introduces.
 -/
 import Damp.IR.Semantics
+import Damp.IR.LedgerCheck
 
 namespace Damp.IR
 namespace Bounds
-open Damp.Zkir (fitsBits)
+open Damp.Zkir (fitsBits IrType)
 
 /-- Upper bounds on variables: `(v, B)` says `(env v).val ≤ B`. -/
 abbrev UB := List (Var × Nat)
 
 /-- Forget the bounds of variables that are about to be bound. -/
 def forget (f : UB) (vs : List Var) : UB := f.filter fun (u, _) => !vs.contains u
+
+/-- The trivial bound of variables just bound to native field elements. -/
+def natives (vs : List Var) : UB := vs.map (·, Fr.modulus - 1)
+
+/-- The bounds of a circuit's inputs: a native input holds a field element,
+    nothing is known of a typed one. -/
+def init : List Input → UB → UB
+  | [], f => f
+  | i :: rest, f =>
+      match i.ty with
+      | .wire .native => init rest ((i.var, Fr.modulus - 1) :: forget f [i.var])
+      | _ => init rest (forget f [i.var])
 
 /-- An upper bound on the canonical value of an expression, valid whenever the
     expression has a value. -/
@@ -117,16 +138,17 @@ def isBit (f : UB) (e : Expr) : Bool :=
 mutual
 /-- Whether an expression certainly has a value, given the bounds: `Expr.total`
     with comparisons whose operands fit and conditionals whose condition is
-    known to be 0 or 1. -/
+    known to be 0 or 1. A variable has a native value when it has a bound. -/
 def totalB (f : UB) : Expr → Bool
-  | .var _ | .const _ => true
+  | .var v => (f.lookup v).isSome
+  | .const _ => true
   | .add a b | .mul a b | .eq a b => totalB f a && totalB f b
   | .neg a | .disclose a => totalB f a
   | .divmod _ bits a => decide (bits ≤ 248) && totalB f a
   | .select c a b => isBit f c && totalB f c && totalB f a && totalB f b
   | .lt bits a b => decide (bits < 255) && fits f bits a && fits f bits b && totalB f a && totalB f b
   | .hash xs => totalBList f xs
-  | .phash .. | .invalid _ => false
+  | .phash .. | .invalid _ | .zop .. => false
 /-- Every expression in the list is `totalB`. -/
 def totalBList (f : UB) : List Expr → Bool
   | [] => true
@@ -210,17 +232,37 @@ def constrainFacts (f : UB) (e : Expr) (r : Range) : UB :=
 def implied (f : UB) (e : Expr) (r : Range) : Bool :=
   totalB f e && (match ub f e with | some x => within x r | none => false)
 
+/-- The trivial bounds of the native results of a typed witness call, when
+    each result is named once. -/
+def typedNatives (outs : List (Var × IrType × Option Range)) : UB :=
+  if (outs.map (·.1)).Nodup then
+    outs.filterMap fun (v, ty, _) =>
+      match ty with
+      | .wire .native => some (v, Fr.modulus - 1)
+      | _ => none
+  else []
+
 /-- Rewrite one statement: the statements replacing it and the bounds after it. -/
 def stmt (f : UB) : Stmt → List Stmt × UB
-  | .bind v hint e => ([.bind v hint (tighten f e)], learn (forget f [v]) v (ub f e))
+  | .bind v hint e =>
+      ([.bind v hint (tighten f e)], learn ((v, Fr.modulus - 1) :: forget f [v]) v (ub f e))
   | .assert c msg => ([.assert (tighten f c) msg], assertFacts f c)
   | .constrain e r =>
       if implied f e r then
         ([], constrainFacts f e r)
       else ([.constrain (tighten f e) r], constrainFacts f e r)
   | .witness g name args outs shape =>
-      ([.witness g name args outs shape], witnessBounds outs ++ forget f (outs.map (·.1)))
-  | .ledger g reads ops => ([.ledger g reads ops], forget f reads)
+      ([.witness g name args outs shape],
+        witnessBounds outs ++ natives (outs.map (·.1)) ++ forget f (outs.map (·.1)))
+  | .ledger g reads ops => ([.ledger g reads ops], natives reads ++ forget f reads)
+  | .bindVal v hint e => ([.bindVal v hint e], forget f [v])
+  | .constrainEq a b => ([.constrainEq a b], f)
+  | .unpack .intoCoords inp outs => ([.unpack .intoCoords inp outs], forget f outs)
+  | .unpack op inp outs => ([.unpack op inp outs], natives outs ++ forget f outs)
+  | .witnessTyped g name args outs shape =>
+      ([.witnessTyped g name args outs shape], typedNatives outs ++ forget f (outs.map (·.1)))
+  | .ledgerTyped g reads ops =>
+      ([.ledgerTyped g reads ops], forget f (ledgerTypedBoundVars reads))
 
 /-- Rewrite a list of statements in order. -/
 def stmts (f : UB) : List Stmt → List Stmt
@@ -236,9 +278,10 @@ end Bounds
 
 /-- Value-range analysis: drop range checks implied by derived upper bounds,
     and fold `divmod` and comparisons that the bounds decide, in the body and
-    in the outputs (with the bounds known at the end). -/
+    in the native outputs (with the bounds known at the end). -/
 def Circuit.bounds (c : Circuit) : Circuit :=
-  { c with body := (Bounds.stmts [] c.body.toList).toArray,
-           outputs := c.outputs.map (Bounds.tighten (Bounds.final [] c.body.toList)) }
+  let f0 := Bounds.init c.inputs []
+  { c with body := (Bounds.stmts f0 c.body.toList).toArray,
+           outputs := c.mapNativeOutputs (Bounds.tighten (Bounds.final f0 c.body.toList)) }
 
 end Damp.IR

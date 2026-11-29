@@ -6,8 +6,11 @@ Soundness of `Circuit.algebra` (`Damp/Optimize/Algebra.lean`).
   unchanged, not just their observable parts (`Circuit.mapExprs_run`,
   `Circuit.mapExprs_exec`), so it is a sound pass (`Circuit.mapExprs_sound`);
   and it keeps `checkLedger` (`Circuit.mapExprs_checkLedger`), whatever the
-  function.
-* The rewrite `Expr.algebra` preserves `Expr.eval` exactly (`Expr.algebra_eval`).
+  function. The function may be chosen from the circuit's `typedVars`, and
+  then has to preserve `Expr.eval` only where every other variable is native
+  (`EvalPreservingOn`, `Circuit.mapExprs_soundOn`).
+* The rewrite `Expr.algebra typed` preserves `Expr.eval` exactly where every
+  variable outside `typed` is native (`Expr.algebra_eval`).
   Linear normalization is proved through a denotation of linear forms
   (`Algebra.D`): each operation on linear forms preserves it, and the rebuilt
   expression evaluates to it.
@@ -107,7 +110,7 @@ theorem obind_some {α β : Type} (x : α) (f : α → Option β) : (some x).bin
 /-! ## Linear forms: the denotation -/
 
 section Lin
-variable (p : Prims) (env : Env)
+variable (p : Prims) (env : Env) {typed : List Var}
 
 /-- `k + Σ c·a`: fails exactly when one of the atoms does. -/
 def D (k : Fr) : List (Fr × Expr) → Option Fr
@@ -181,17 +184,18 @@ theorem D_combine (k : Fr) : ∀ (ts acc : List (Fr × Expr)),
       rw [combine, D_combine k ts, D_prefix p env k (D_insert p env t acc), List.append_assoc,
         List.singleton_append]
 
-theorem D_filter (k : Fr) : ∀ ts : List (Fr × Expr), D p env k (ts.filter keepTerm) = D p env k ts
+theorem D_filter (hn : Env.NativesExcept env typed) (k : Fr) :
+    ∀ ts : List (Fr × Expr), D p env k (ts.filter (keepTerm typed)) = D p env k ts
   | [] => rfl
   | (c, a) :: ts => by
       rw [List.filter_cons]
       split
-      · rw [D_cons, D_cons, D_filter k ts]
+      · rw [D_cons, D_cons, D_filter hn k ts]
       · rename_i h
-        have h' : c = 0 ∧ a.total [] = true := by simpa [keepTerm] using h
+        have h' : c = 0 ∧ a.total [] typed = true := by simpa [keepTerm] using h
         obtain ⟨hc, ht⟩ := h'
-        obtain ⟨x, hx⟩ := Expr.total_eval p env [] (boolsHold_nil env) a ht
-        rw [D_cons, D_filter k ts, hx, hc]
+        obtain ⟨x, hx⟩ := Expr.total_eval p env [] typed (boolsHold_nil env) hn a ht
+        rw [D_cons, D_filter hn k ts, hx, hc]
         cases D p env k ts <;> simp [Fr.zero_mul, Fr.zero_add]
 
 theorem term_eval (t : Fr × Expr) : (term t).eval p env = (t.2.eval p env).map (t.1 * ·) := by
@@ -202,9 +206,9 @@ theorem term_eval (t : Fr × Expr) : (term t).eval p env = (t.2.eval p env).map 
     cases a.eval p env <;> simp [Fr.one_mul]
   · split
     · rename_i _ h; subst h
-      simp only [Expr.eval]
+      simp only [Expr.eval_neg]
       cases a.eval p env <;> simp [fr_neg_one_mul]
-    · simp only [Expr.eval, canon_eval]
+    · simp only [Expr.eval_mul, canon_eval]
       cases a.eval p env <;> simp
 
 theorem sumTerms_eval : ∀ ts : List (Fr × Expr), (sumTerms ts).eval p env = D p env 0 ts
@@ -216,7 +220,7 @@ theorem sumTerms_eval : ∀ ts : List (Fr × Expr), (sumTerms ts).eval p env = D
       cases a.eval p env <;> simp [Fr.add_zero]
   | t :: t' :: ts => by
       show Expr.eval p env (.add (term t) (sumTerms (t' :: ts))) = _
-      rw [Expr.eval, term_eval, sumTerms_eval (t' :: ts)]
+      rw [Expr.eval_add, term_eval, sumTerms_eval (t' :: ts)]
       obtain ⟨c, a⟩ := t
       rw [D_cons p env 0 c a (t' :: ts)]
       cases a.eval p env <;> cases D p env 0 (t' :: ts) <;> simp
@@ -232,11 +236,12 @@ theorem mkSum_eval (ts : List (Fr × Expr)) (k : Fr) : (mkSum ts k).eval p env =
     · rename_i _ h; subst h; exact sumTerms_eval p env ts
     · have h := D_shift p env k 0 ts
       rw [Fr.add_zero] at h
-      rw [h, Expr.eval, sumTerms_eval, canon_eval]
+      rw [h, Expr.eval_add, sumTerms_eval, canon_eval]
       cases D p env 0 ts <;> simp [fr_add_comm]
 
-theorem Lin.rebuild_eval (L : Lin) : L.rebuild.eval p env = D p env L.k L.ts := by
-  rw [Lin.rebuild, mkSum_eval, D_filter, D_combine, List.nil_append]
+theorem Lin.rebuild_eval (hn : Env.NativesExcept env typed) (L : Lin) :
+    (L.rebuild typed).eval p env = D p env L.k L.ts := by
+  rw [Lin.rebuild, mkSum_eval, D_filter p env hn, D_combine, List.nil_append]
 
 /-- A linear form and a rewritten expression, both meaning `e`. -/
 structure Good (q : Lin × Expr) (e : Expr) : Prop where
@@ -245,10 +250,11 @@ structure Good (q : Lin × Expr) (e : Expr) : Prop where
 
 variable {p env}
 
-theorem fin_eval {q : Lin × Expr} {e : Expr} (h : Good p env q e) : (fin q).eval p env = e.eval p env := by
+theorem fin_eval (hn : Env.NativesExcept env typed) {q : Lin × Expr} {e : Expr} (h : Good p env q e) :
+    (fin typed q).eval p env = e.eval p env := by
   simp only [fin]
   split
-  · rw [Lin.rebuild_eval, h.den]
+  · rw [Lin.rebuild_eval p env hn, h.den]
   · exact h.eval
 
 theorem atomOf_good {e' e : Expr} (h : e'.eval p env = e.eval p env) : Good p env (atomOf e') e where
@@ -262,42 +268,42 @@ theorem linAdd_good {qa qb : Lin × Expr} {a b : Expr} (ha : Good p env qa a) (h
     Good p env (linAdd qa qb) (.add a b) where
   den := by
     show D p env (qa.1.k + qb.1.k) (qa.1.ts ++ qb.1.ts) = _
-    rw [D_append, ha.den, hb.den]; rfl
+    rw [D_append, ha.den, hb.den, Expr.eval_add]; rfl
   eval := by
     show Expr.eval p env (.add qa.2 qb.2) = _
-    simp only [Expr.eval, ha.eval, hb.eval]
+    simp only [Expr.eval_add, ha.eval, hb.eval]
 
 theorem linNeg_good {qa : Lin × Expr} {a : Expr} (ha : Good p env qa a) :
     Good p env (linNeg qa) (.neg a) where
   den := by
     show D p env (-1 * qa.1.k) (qa.1.ts.map fun t => (-1 * t.1, t.2)) = _
-    rw [D_scale, ha.den, Expr.eval]
+    rw [D_scale, ha.den, Expr.eval_neg]
     cases a.eval p env <;> simp [fr_neg_one_mul]
   eval := by
     show Expr.eval p env (.neg qa.2) = _
-    simp only [Expr.eval, ha.eval]
+    simp only [Expr.eval_neg, ha.eval]
 
-theorem linMul_good {qa qb : Lin × Expr} {a b : Expr} (ha : Good p env qa a) (hb : Good p env qb b) :
-    Good p env (linMul a b qa qb) (.mul a b) := by
+theorem linMul_good (hn : Env.NativesExcept env typed) {qa qb : Lin × Expr} {a b : Expr}
+    (ha : Good p env qa a) (hb : Good p env qb b) : Good p env (linMul typed a b qa qb) (.mul a b) := by
   unfold linMul
   split
   · rename_i k
     constructor
     · show D p env (Fr.ofInt k * qb.1.k) (qb.1.ts.map fun t => (Fr.ofInt k * t.1, t.2)) = _
       rw [D_scale, hb.den]
-      simp only [Expr.eval]
+      simp only [Expr.eval_mul, Expr.eval_const]
       cases b.eval p env <;> rfl
     · show Expr.eval p env (.mul (.const k) qb.2) = _
-      simp only [Expr.eval, hb.eval]
+      simp only [Expr.eval_mul, hb.eval]
   · rename_i k _
     constructor
     · show D p env (Fr.ofInt k * qa.1.k) (qa.1.ts.map fun t => (Fr.ofInt k * t.1, t.2)) = _
       rw [D_scale, ha.den]
-      simp only [Expr.eval]
+      simp only [Expr.eval_mul, Expr.eval_const]
       cases a.eval p env <;> simp [fr_mul_comm]
     · show Expr.eval p env (.mul qa.2 (.const k)) = _
-      simp only [Expr.eval, ha.eval]
-  · exact atomOf_good (by simp only [Expr.eval, fin_eval ha, fin_eval hb])
+      simp only [Expr.eval_mul, ha.eval]
+  · exact atomOf_good (by simp only [Expr.eval_mul, fin_eval hn ha, fin_eval hn hb])
 
 /-! ## Comparisons -/
 
@@ -310,7 +316,7 @@ theorem eqOne_eval {e orig : Expr} (horig : orig.eval p env = (Expr.eq e (.const
   simp only [eqOne]
   split
   · rename_i hb
-    simp only [Expr.eval]
+    simp only [Expr.eval_eq, Expr.eval_const]
     cases he : e.eval p env with
     | none => rfl
     | some x =>
@@ -322,7 +328,7 @@ theorem eqOne_eval' {e orig : Expr} (horig : orig.eval p env = (Expr.eq (.const 
   simp only [eqOne]
   split
   · rename_i hb
-    simp only [Expr.eval]
+    simp only [Expr.eval_eq, Expr.eval_const]
     cases he : e.eval p env with
     | none => rfl
     | some x =>
@@ -336,7 +342,7 @@ theorem eqScaled_eval (k c : Int) (x orig : Expr)
   split
   · rename_i hk
     rw [horig]
-    simp only [Expr.eval, canon_eval]
+    simp only [Expr.eval_eq, Expr.eval_mul, Expr.eval_const, canon_eval]
     cases x.eval p env with
     | none => rfl
     | some v => exact congrArg some (ofBool_decide_congr (fr_mul_eq_iff hk v _)).symm
@@ -346,19 +352,19 @@ theorem mkEqA_eval (a b : Expr) : (mkEqA a b).eval p env = (Expr.eq a b).eval p 
   unfold mkEqA
   split
   · rename_i x k c
-    simp only [Expr.eval, canon_eval]
+    simp only [Expr.eval_eq, Expr.eval_add, Expr.eval_const, canon_eval]
     cases x.eval p env with
     | none => rfl
     | some v => exact congrArg some (ofBool_decide_congr (fr_add_eq_iff v _ _).symm)
   · rename_i c x k
-    simp only [Expr.eval, canon_eval]
+    simp only [Expr.eval_eq, Expr.eval_add, Expr.eval_const, canon_eval]
     cases x.eval p env with
     | none => rfl
     | some v =>
         exact congrArg some (ofBool_decide_congr
           (eq_comm.trans ((fr_add_eq_iff v _ _).symm.trans eq_comm)))
   · rename_i x y
-    simp only [Expr.eval]
+    simp only [Expr.eval_eq, Expr.eval_neg]
     cases x.eval p env with
     | none => rfl
     | some u =>
@@ -369,7 +375,7 @@ theorem mkEqA_eval (a b : Expr) : (mkEqA a b).eval p env = (Expr.eq a b).eval p 
     exact eqScaled_eval k c x _ rfl
   · rename_i x k c _
     refine eqScaled_eval k c x _ ?_
-    simp only [Expr.eval]
+    simp only [Expr.eval_eq, Expr.eval_mul, Expr.eval_const]
     cases x.eval p env with
     | none => rfl
     | some v => exact congrArg some (by rw [fr_mul_comm])
@@ -380,10 +386,10 @@ theorem mkEqA_eval (a b : Expr) : (mkEqA a b).eval p env = (Expr.eq a b).eval p 
 /-! ## Conditionals -/
 
 /-- `select c (select c a b) d` is `select c a d` when `b` cannot fail. -/
-theorem select_then_eval (c a b d : Expr) (hb : b.total [] = true) :
+theorem select_then_eval (hn : Env.NativesExcept env typed) (c a b d : Expr) (hb : b.total [] typed = true) :
     (Expr.select c (.select c a b) d).eval p env = (Expr.select c a d).eval p env := by
-  obtain ⟨y, hy⟩ := Expr.total_eval p env [] (boolsHold_nil env) b hb
-  simp only [Expr.eval, hy]
+  obtain ⟨y, hy⟩ := Expr.total_eval p env [] typed (boolsHold_nil env) hn b hb
+  simp only [Expr.eval_select, hy]
   cases c.eval p env <;> cases a.eval p env <;> cases d.eval p env <;> simp
   rename_i x _ _
   cases asBool x <;> simp
@@ -391,17 +397,18 @@ theorem select_then_eval (c a b d : Expr) (hb : b.total [] = true) :
   cases bc <;> rfl
 
 /-- `select c a (select c b d)` is `select c a d` when `b` cannot fail. -/
-theorem select_else_eval (c a b d : Expr) (hb : b.total [] = true) :
+theorem select_else_eval (hn : Env.NativesExcept env typed) (c a b d : Expr) (hb : b.total [] typed = true) :
     (Expr.select c a (.select c b d)).eval p env = (Expr.select c a d).eval p env := by
-  obtain ⟨y, hy⟩ := Expr.total_eval p env [] (boolsHold_nil env) b hb
-  simp only [Expr.eval, hy]
+  obtain ⟨y, hy⟩ := Expr.total_eval p env [] typed (boolsHold_nil env) hn b hb
+  simp only [Expr.eval_select, hy]
   cases c.eval p env <;> cases a.eval p env <;> cases d.eval p env <;> simp
   rename_i x _ _
   cases asBool x <;> simp
   rename_i bc
   cases bc <;> rfl
 
-theorem selElse_eval (c a b : Expr) : (selElse c a b).eval p env = (Expr.select c a b).eval p env := by
+theorem selElse_eval (hn : Env.NativesExcept env typed) (c a b : Expr) :
+    (selElse typed c a b).eval p env = (Expr.select c a b).eval p env := by
   unfold selElse
   split
   · rename_i c' b1 d
@@ -410,7 +417,7 @@ theorem selElse_eval (c a b : Expr) : (selElse c a b).eval p env = (Expr.select 
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨h1, h2⟩ := h
       subst h1
-      exact (select_else_eval c' a b1 d h2).symm
+      exact (select_else_eval hn c' a b1 d h2).symm
     · rfl
   · rfl
 
@@ -418,13 +425,14 @@ theorem selElse_eval (c a b : Expr) : (selElse c a b).eval p env = (Expr.select 
 theorem select_self_eval (c a b : Expr) (hc : c.isBool [] = true)
     (h : (a = c ∧ b = .const 0) ∨ (a = .const 1 ∧ b = c)) :
     c.eval p env = (Expr.select c a b).eval p env := by
-  rcases h with ⟨ha, hb⟩ | ⟨ha, hb⟩ <;> rw [ha, hb] <;> simp only [Expr.eval] <;>
+  rcases h with ⟨ha, hb⟩ | ⟨ha, hb⟩ <;> rw [ha, hb] <;> simp only [Expr.eval_select, Expr.eval_const] <;>
   · cases he : c.eval p env with
     | none => rfl
     | some x =>
         rcases Expr.isBool_eval p env [] (boolsHold_nil env) c x hc he with h | h <;> subst h <;> decide
 
-theorem mkSelectA_eval (c a b : Expr) : (mkSelectA c a b).eval p env = (Expr.select c a b).eval p env := by
+theorem mkSelectA_eval (hn : Env.NativesExcept env typed) (c a b : Expr) :
+    (mkSelectA typed c a b).eval p env = (Expr.select c a b).eval p env := by
   unfold mkSelectA
   split
   · rename_i h
@@ -441,48 +449,54 @@ theorem mkSelectA_eval (c a b : Expr) : (mkSelectA c a b).eval p env = (Expr.sel
           simp only [Bool.and_eq_true, beq_iff_eq] at h
           obtain ⟨h1, h2⟩ := h
           subst h1
-          rw [selElse_eval, select_then_eval c' a1 b1 b h2]
-        · exact selElse_eval _ _ _
-      · exact selElse_eval c a b
+          rw [selElse_eval hn, select_then_eval hn c' a1 b1 b h2]
+        · exact selElse_eval hn _ _ _
+      · exact selElse_eval hn c a b
 
 /-! ## The rewrite -/
 
 mutual
-theorem algL_good : ∀ e : Expr, Good p env (algL e) e
+theorem algL_good (hn : Env.NativesExcept env typed) : ∀ e : Expr, Good p env (algL typed e) e
   | .var v => atomOf_good rfl
   | .const k => ⟨rfl, rfl⟩
   | .invalid m => atomOf_good rfl
-  | .add a b => by rw [algL]; exact linAdd_good (algL_good a) (algL_good b)
-  | .neg a => by rw [algL]; exact linNeg_good (algL_good a)
-  | .mul a b => by rw [algL]; exact linMul_good (algL_good a) (algL_good b)
+  | .zop op args => atomOf_good rfl
+  | .add a b => by rw [algL]; exact linAdd_good (algL_good hn a) (algL_good hn b)
+  | .neg a => by rw [algL]; exact linNeg_good (algL_good hn a)
+  | .mul a b => by rw [algL]; exact linMul_good hn (algL_good hn a) (algL_good hn b)
   | .lt n a b => by
       rw [algL]
-      exact atomOf_good (by simp only [Expr.eval, fin_eval (algL_good a), fin_eval (algL_good b)])
+      exact atomOf_good (by
+        simp only [Expr.eval_lt, fin_eval hn (algL_good hn a), fin_eval hn (algL_good hn b)])
   | .eq a b => by
       rw [algL]
-      exact atomOf_good (by rw [mkEqA_eval]; simp only [Expr.eval, fin_eval (algL_good a), fin_eval (algL_good b)])
+      exact atomOf_good (by
+        rw [mkEqA_eval]
+        simp only [Expr.eval_eq, fin_eval hn (algL_good hn a), fin_eval hn (algL_good hn b)])
   | .select c a b => by
       rw [algL]
       exact atomOf_good (by
-        rw [mkSelectA_eval]
-        simp only [Expr.eval, fin_eval (algL_good c), fin_eval (algL_good a), fin_eval (algL_good b)])
+        rw [mkSelectA_eval hn]
+        simp only [Expr.eval_select, fin_eval hn (algL_good hn c), fin_eval hn (algL_good hn a),
+          fin_eval hn (algL_good hn b)])
   | .divmod q n a => by
       rw [algL]
-      exact atomOf_good (by simp only [Expr.eval, fin_eval (algL_good a)])
+      exact atomOf_good (by simp only [Expr.eval_divmod, fin_eval hn (algL_good hn a)])
   | .hash xs => by
       rw [algL]
-      exact atomOf_good (by simp only [Expr.eval, algList_eval xs])
+      exact atomOf_good (by simp only [Expr.eval_hash, algList_eval hn xs])
   | .phash h al xs => by
       rw [algL]
-      exact atomOf_good (by simp only [Expr.eval, algList_eval xs])
+      exact atomOf_good (by simp only [Expr.eval_phash, algList_eval hn xs])
   | .disclose e => by
       rw [algL]
-      exact atomOf_good (by simp only [Expr.eval, fin_eval (algL_good e)])
-theorem algList_eval : ∀ xs : List Expr, Expr.evalList p env (algList xs) = Expr.evalList p env xs
+      exact atomOf_good (by simp only [Expr.eval_disclose, fin_eval hn (algL_good hn e)])
+theorem algList_eval (hn : Env.NativesExcept env typed) :
+    ∀ xs : List Expr, Expr.evalList p env (algList typed xs) = Expr.evalList p env xs
   | [] => rfl
   | x :: xs => by
       rw [algList]
-      simp only [Expr.evalList, fin_eval (algL_good x), algList_eval xs]
+      simp only [Expr.evalList, fin_eval hn (algL_good hn x), algList_eval hn xs]
 end
 
 end Lin
@@ -493,57 +507,87 @@ end Damp.IR.Algebra
 /-! ## The generic vehicle -/
 
 namespace Damp.IR
-open Damp.Zkir (Prims Outcome)
+open Damp.Zkir (Prims Outcome IrType)
 
 section Vehicle
-variable (f : Expr → Expr)
 
 /-- `f` preserves evaluation exactly, failures included. -/
-def EvalPreserving : Prop := ∀ (p : Prims) (env : Env) (e : Expr), (f e).eval p env = e.eval p env
+def EvalPreserving (f : Expr → Expr) : Prop :=
+  ∀ (p : Prims) (env : Env) (e : Expr), (f e).eval p env = e.eval p env
 
-variable {f}
+/-- `f` preserves evaluation at `p` exactly, failures included, wherever every
+    variable outside `typed` holds a native value. -/
+def EvalPreservingOn (p : Prims) (typed : List Var) (f : Expr → Expr) : Prop :=
+  ∀ env : Env, Env.NativesExcept env typed → ∀ e : Expr, (f e).eval p env = e.eval p env
 
-theorem Expr.keepLeaves_eval (hf : EvalPreserving f) : EvalPreserving (Expr.keepLeaves f) := by
-  intro p env e
-  cases e <;> first | rfl | exact hf p env _
+variable {f : Expr → Expr} {p : Prims} {typed : List Var}
+
+theorem EvalPreserving.on (hf : EvalPreserving f) (p : Prims) (typed : List Var) :
+    EvalPreservingOn p typed f := fun env _ e => hf p env e
+
+/-! What follows from `f` preserving evaluation in one environment. -/
+
+theorem Expr.keepLeaves_eval_of {env : Env} (hf : ∀ e, (f e).eval p env = e.eval p env) (e : Expr) :
+    (Expr.keepLeaves f e).eval p env = e.eval p env := by
+  cases e <;> first | rfl | exact hf _
+
+theorem evalList_map_of {env : Env} (hf : ∀ e, (f e).eval p env = e.eval p env) :
+    ∀ xs : List Expr, Expr.evalList p env (xs.map f) = Expr.evalList p env xs
+  | [] => rfl
+  | x :: xs => by
+      simp only [List.map_cons, Expr.evalList, hf x, evalList_map_of hf xs]
+
+theorem request_map_of {env : Env} (hf : ∀ e, (f e).eval p env = e.eval p env) :
+    ∀ ops : List (Impact.Op Expr), Exec.request p env (ops.map (·.map f)) = Exec.request p env ops
+  | [] => rfl
+  | op :: ops => by
+      simp only [List.map_cons, Exec.request]
+      rw [Exec.Op.mapM_map f (Expr.eval p env) (Expr.eval p env) hf op, request_map_of hf ops]
+
+theorem ledgerGroups_map_of {env : Env} (hf : ∀ e, (f e).eval p env = e.eval p env)
+    (hc : ∀ k, f (.const k) = .const k) (active : Bool) :
+    ∀ ops : List (Impact.Op Expr), ledgerGroups p env active (ops.map (·.map f)) = ledgerGroups p env active ops
+  | [] => rfl
+  | op :: ops => by
+      simp only [List.map_cons, ledgerGroups]
+      rw [Op.encode_map f hc, evalList_map_of hf, ledgerGroups_map_of hf hc active ops]
+
+theorem Expr.keepLeaves_eval (hf : EvalPreserving f) : EvalPreserving (Expr.keepLeaves f) :=
+  fun p env => Expr.keepLeaves_eval_of (hf p env)
+
+theorem Expr.keepLeaves_evalOn (hf : EvalPreservingOn p typed f) :
+    EvalPreservingOn p typed (Expr.keepLeaves f) :=
+  fun env hn => Expr.keepLeaves_eval_of (hf env hn)
 
 theorem Expr.keepLeaves_const (k : Int) : Expr.keepLeaves f (.const k) = .const k := rfl
 
 theorem evalList_map (hf : EvalPreserving f) (p : Prims) (env : Env) :
-    ∀ xs : List Expr, Expr.evalList p env (xs.map f) = Expr.evalList p env xs
-  | [] => rfl
-  | x :: xs => by
-      simp only [List.map_cons, Expr.evalList, hf p env x, evalList_map hf p env xs]
+    ∀ xs : List Expr, Expr.evalList p env (xs.map f) = Expr.evalList p env xs :=
+  evalList_map_of (hf p env)
 
 /-- Two lists of ledger instructions that behave the same in every respect a
-    ledger statement looks at. -/
-structure OpsSame (ops' ops : List (Impact.Op Expr)) : Prop where
+    ledger statement looks at, at `p` and wherever every variable outside
+    `typed` holds a native value. -/
+structure OpsSame (p : Prims) (typed : List Var) (ops' ops : List (Impact.Op Expr)) : Prop where
   empty : ops'.isEmpty = ops.isEmpty
-  request : ∀ p env, Exec.request p env ops' = Exec.request p env ops
-  groups : ∀ p env active, ledgerGroups p env active ops' = ledgerGroups p env active ops
+  request : ∀ env, Env.NativesExcept env typed → Exec.request p env ops' = Exec.request p env ops
+  groups : ∀ env active, Env.NativesExcept env typed →
+    ledgerGroups p env active ops' = ledgerGroups p env active ops
 
-theorem OpsSame.refl (ops : List (Impact.Op Expr)) : OpsSame ops ops := ⟨rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
+theorem OpsSame.refl (ops : List (Impact.Op Expr)) : OpsSame p typed ops ops :=
+  ⟨rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
 
-theorem OpsSame.map (hf : EvalPreserving f) (hc : ∀ k, f (.const k) = .const k)
-    (ops : List (Impact.Op Expr)) : OpsSame (ops.map (·.map f)) ops where
+theorem OpsSame.map (hf : EvalPreservingOn p typed f) (hc : ∀ k, f (.const k) = .const k)
+    (ops : List (Impact.Op Expr)) : OpsSame p typed (ops.map (·.map f)) ops where
   empty := by cases ops <;> rfl
-  request p env := by
-    induction ops with
-    | nil => rfl
-    | cons op ops ih =>
-        simp only [List.map_cons, Exec.request]
-        rw [Exec.Op.mapM_map f (Expr.eval p env) (Expr.eval p env) (hf p env) op, ih]
-  groups p env active := by
-    induction ops with
-    | nil => rfl
-    | cons op ops ih =>
-        simp only [List.map_cons, ledgerGroups]
-        rw [Op.encode_map f hc, evalList_map hf, ih]
+  request env hn := request_map_of (hf env hn) ops
+  groups env active hn := ledgerGroups_map_of (hf env hn) hc active ops
 
-/-- The instructions `Stmt.mapExprs` puts in a ledger statement. -/
-theorem OpsSame.mapExprs (hf : EvalPreserving f) (hc : ∀ k, f (.const k) = .const k)
-    (reads : List Var) (ops : List (Impact.Op Expr)) :
-    OpsSame (if (IR.ledgerProblem reads (ops.map (·.map f))).isNone then ops.map (·.map f) else ops) ops := by
+/-- The instructions `Stmt.mapExprs` puts in a ledger statement: the rewritten
+    ones or the original ones, whatever decides. -/
+theorem OpsSame.mapExprs (hf : EvalPreservingOn p typed f) (hc : ∀ k, f (.const k) = .const k)
+    (keep : Bool) (ops : List (Impact.Op Expr)) :
+    OpsSame p typed (if keep then ops.map (·.map f) else ops) ops := by
   split
   · exact OpsSame.map hf hc ops
   · exact OpsSame.refl ops
@@ -553,65 +597,140 @@ theorem Stmt.mapExprs_ledger (reads : List Var) (guard : Expr) (ops : List (Impa
       .ledger (f guard) reads
         (if (IR.ledgerProblem reads (ops.map (·.map f))).isNone then ops.map (·.map f) else ops) := rfl
 
+/-- The reads of a typed ledger statement whose `typedDefs` are in `typed`:
+    each is native or bound to a variable in `typed`. -/
+theorem Stmt.ledgerTyped_reads_typed {guard : Expr} {reads : List (Var × IrType × List Var)}
+    {ops : List (Impact.Op Expr)}
+    (hsub : ∀ v ∈ (Stmt.ledgerTyped guard reads ops).typedDefs, v ∈ typed) :
+    ∀ v ty ev, (v, ty, ev) ∈ reads →
+      (match ty with | .wire .native => none | _ => some v) = none ∨ v ∈ typed := by
+  intro v ty ev hm
+  cases ty with
+  | wire wt => cases wt with
+    | native => exact Or.inl rfl
+    | _ => exact Or.inr (hsub v (List.mem_filterMap.mpr ⟨_, hm, rfl⟩))
+  | bytes _ => exact Or.inr (hsub v (List.mem_filterMap.mpr ⟨_, hm, rfl⟩))
+
 /-- A statement with its expressions rewritten runs exactly as the original. -/
-theorem Stmt.mapExprs_exec (hf : EvalPreserving f) (hc : ∀ k, f (.const k) = .const k)
-    (p : Prims) (s : RunState) (st : Stmt) : (st.mapExprs f).exec p s = st.exec p s := by
+theorem Stmt.mapExprs_exec (hf : EvalPreservingOn p typed f) (hc : ∀ k, f (.const k) = .const k)
+    (s : RunState) (hn : Env.NativesExcept s.env typed) (st : Stmt)
+    (hsub : ∀ v ∈ st.typedDefs, v ∈ typed) : (st.mapExprs f).exec p s = st.exec p s := by
+  have hfe := hf s.env hn
   cases st with
-  | bind v hint e => simp only [Stmt.mapExprs, Stmt.exec, hf p]
-  | assert c msg => simp only [Stmt.mapExprs, Stmt.exec, hf p]
-  | constrain e r => simp only [Stmt.mapExprs, Stmt.exec, hf p]
-  | witness guard name args outs shape => simp only [Stmt.mapExprs, Stmt.exec, hf p]
-  | ledger guard reads ops =>
-      rw [Stmt.mapExprs_ledger]
-      have h := OpsSame.mapExprs hf hc reads ops
-      generalize (if (IR.ledgerProblem reads (ops.map (·.map f))).isNone then ops.map (·.map f) else ops) = ops' at h
-      simp only [Stmt.exec, hf p, h.empty, h.groups]
+  | bind | assert | constrain | witness | witnessTyped =>
+      simp only [Stmt.mapExprs, Stmt.exec, hfe]
+  | bindVal | constrainEq | unpack => rfl
+  | ledger guard reads ops | ledgerTyped guard reads ops =>
+      have h := fun keep => OpsSame.mapExprs hf hc keep ops
+      simp only [Stmt.mapExprs, Stmt.exec, hfe, (h _).empty, Option.bind_eq_bind]
+      refine Option.bind_congr fun g _ => ?_
+      split
+      · rfl
+      · refine Option.bind_congr fun active _ => Option.bind_congr fun r hr => ?_
+        obtain ⟨env, pub⟩ := r
+        have hn' : Env.NativesExcept env typed := by
+          first
+          | exact readAll_nativesExcept _ _ _ hn hr
+          | exact readLedgerTyped_nativesExcept _ _ _ hn (Stmt.ledgerTyped_reads_typed hsub) hr
+        simp only [(h _).groups env active hn']
 
 /-- The executor runs a statement with its expressions rewritten exactly as the original. -/
-theorem Stmt.mapExprs_step (hf : EvalPreserving f) (hc : ∀ k, f (.const k) = .const k)
-    {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (s : Exec.State ω σ) (st : Stmt) :
+theorem Stmt.mapExprs_step (hf : EvalPreservingOn p typed f) (hc : ∀ k, f (.const k) = .const k)
+    {ω σ : Type} (O : Exec.Oracles ω σ) (s : Exec.State ω σ) (hn : Env.NativesExcept s.env typed)
+    (st : Stmt) (hsub : ∀ v ∈ st.typedDefs, v ∈ typed) :
     Exec.step p O s (st.mapExprs f) = Exec.step p O s st := by
+  have hfe := hf s.env hn
   cases st with
-  | bind v hint e => simp only [Stmt.mapExprs, Exec.step, hf p]
-  | assert c msg => simp only [Stmt.mapExprs, Exec.step, hf p]
-  | constrain e r => simp only [Stmt.mapExprs, Exec.step, hf p]
+  | bind | assert | constrain | witnessTyped => simp only [Stmt.mapExprs, Exec.step, hfe]
   | witness guard name args outs shape =>
-      simp only [Stmt.mapExprs, Exec.step, hf p, evalList_map hf p]
-  | ledger guard reads ops =>
-      rw [Stmt.mapExprs_ledger]
-      have h := OpsSame.mapExprs hf hc reads ops
-      generalize (if (IR.ledgerProblem reads (ops.map (·.map f))).isNone then ops.map (·.map f) else ops) = ops' at h
-      simp only [Exec.step, hf p, h.empty, h.groups, h.request]
+      simp only [Stmt.mapExprs, Exec.step, hfe, evalList_map_of hfe]
+  | bindVal | constrainEq | unpack => rfl
+  | ledger guard reads ops | ledgerTyped guard reads ops =>
+      have h := fun keep => OpsSame.mapExprs hf hc keep ops
+      simp only [Stmt.mapExprs, Exec.step, hfe, (h _).empty, (h _).request s.env hn, Option.bind_eq_bind]
+      refine Option.bind_congr fun g _ => ?_
+      split
+      · rfl
+      · refine Option.bind_congr fun active _ => ?_
+        split
+        · refine Option.bind_congr fun req _ => Option.bind_congr fun r _ => ?_
+          obtain ⟨vals, ledger⟩ := r
+          refine Option.bind_congr fun env ha => ?_
+          have hn' : Env.NativesExcept env typed := by
+            first
+            | exact Exec.assign_nativesExcept _ _ _ hn ha
+            | exact Exec.assignLedgerTyped_nativesExcept _ _ _ hn (Stmt.ledgerTyped_reads_typed hsub) ha
+          simp only [(h _).groups env true hn']
+        · refine Option.bind_congr fun r ha => ?_
+          first
+          | simp only [(h _).groups r false (Exec.assign_nativesExcept _ _ _ hn ha)]
+          | simp only [(h _).groups r.1 false
+              (readLedgerTyped_nativesExcept _ _ _ hn (Stmt.ledgerTyped_reads_typed hsub) ha)]
 
-theorem execAll_mapExprs (hf : EvalPreserving f) (hc : ∀ k, f (.const k) = .const k) (p : Prims) :
-    ∀ (stmts : List Stmt) (s : RunState), execAll p (stmts.map (Stmt.mapExprs f)) s = execAll p stmts s
-  | [], _ => rfl
-  | st :: rest, s => by
-      simp only [List.map_cons, execAll, Stmt.mapExprs_exec hf hc, execAll_mapExprs hf hc p rest]
+theorem execAll_mapExprs (hf : EvalPreservingOn p typed f) (hc : ∀ k, f (.const k) = .const k) :
+    ∀ (stmts : List Stmt) (s : RunState), Env.NativesExcept s.env typed →
+      (∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ typed) →
+      execAll p (stmts.map (Stmt.mapExprs f)) s = execAll p stmts s
+  | [], _, _, _ => rfl
+  | st :: rest, s, hn, hsub => by
+      have hst := hsub st List.mem_cons_self
+      simp only [List.map_cons, execAll, Stmt.mapExprs_exec hf hc s hn st hst, Option.bind_eq_bind]
+      exact Option.bind_congr fun s' hs' =>
+        execAll_mapExprs hf hc rest s' (Stmt.exec_nativesExcept hn hst hs')
+          fun st' hm => hsub st' (List.mem_cons_of_mem _ hm)
 
-theorem steps_mapExprs (hf : EvalPreserving f) (hc : ∀ k, f (.const k) = .const k)
-    {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
-    ∀ (stmts : List Stmt) (s : Exec.State ω σ), Exec.steps p O (stmts.map (Stmt.mapExprs f)) s = Exec.steps p O stmts s
-  | [], _ => rfl
-  | st :: rest, s => by
-      simp only [List.map_cons, Exec.steps, Stmt.mapExprs_step hf hc, steps_mapExprs hf hc p O rest]
+theorem steps_mapExprs (hf : EvalPreservingOn p typed f) (hc : ∀ k, f (.const k) = .const k)
+    {ω σ : Type} (O : Exec.Oracles ω σ) :
+    ∀ (stmts : List Stmt) (s : Exec.State ω σ), Env.NativesExcept s.env typed →
+      (∀ st ∈ stmts, ∀ v ∈ st.typedDefs, v ∈ typed) →
+      Exec.steps p O (stmts.map (Stmt.mapExprs f)) s = Exec.steps p O stmts s
+  | [], _, _, _ => rfl
+  | st :: rest, s, hn, hsub => by
+      have hst := hsub st List.mem_cons_self
+      simp only [List.map_cons, Exec.steps, Stmt.mapExprs_step hf hc O s hn st hst, Option.bind_eq_bind]
+      exact Option.bind_congr fun s' hs' =>
+        steps_mapExprs hf hc O rest s' (Exec.step_nativesExcept hn hst hs')
+          fun st' hm => hsub st' (List.mem_cons_of_mem _ hm)
+
+/-- Rewriting every expression with a function that preserves evaluation where
+    the circuit's variables outside `typedVars` are native does not change a
+    run at all. -/
+theorem Circuit.mapExprs_runOn {c : Circuit} (hf : EvalPreservingOn p c.typedVars f)
+    (inputs priv pub : List Fr) : (c.mapExprs f).run p inputs priv pub = c.run p inputs priv pub := by
+  have hk := Expr.keepLeaves_evalOn hf
+  simp only [Circuit.run, Circuit.mapExprs, Circuit.mapNativeOutputs, Array.toList_map, Option.bind_eq_bind]
+  refine Option.bind_congr fun env he => ?_
+  have hn := c.bindInputs_typedVars he
+  rw [execAll_mapExprs hk (fun k => Expr.keepLeaves_const k) _ _ hn c.typedDefs_typedVars]
+  refine Option.bind_congr fun s hs => ?_
+  rw [evalOutputs_mapNativeOutputs p s.env _
+    (hk s.env (execAll_nativesExcept _ _ _ hn c.typedDefs_typedVars hs))]
+
+/-- ... nor what the executor does. -/
+theorem Circuit.mapExprs_execOn {c : Circuit} (hf : EvalPreservingOn p c.typedVars f) {ω σ : Type}
+    (O : Exec.Oracles ω σ) (inputs : List Fr) (private_ : ω) (ledger : σ) :
+    Exec.run p O (c.mapExprs f) inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
+  have hk := Expr.keepLeaves_evalOn hf
+  simp only [Exec.run, Circuit.mapExprs, Circuit.mapNativeOutputs, Array.toList_map, Option.bind_eq_bind]
+  refine Option.bind_congr fun env he => ?_
+  have hn := c.bindInputs_typedVars he
+  rw [steps_mapExprs hk (fun k => Expr.keepLeaves_const k) O _ _ hn c.typedDefs_typedVars]
+  refine Option.bind_congr fun s hs => ?_
+  rw [evalOutputs_mapNativeOutputs p s.env _
+    (hk s.env (Exec.steps_nativesExcept _ _ _ hn c.typedDefs_typedVars hs))]
 
 /-- Rewriting every expression with an evaluation-preserving function does not
     change a run at all. -/
 theorem Circuit.mapExprs_run (hf : EvalPreserving f) (p : Prims) (c : Circuit) (inputs priv pub : List Fr) :
-    (c.mapExprs f).run p inputs priv pub = c.run p inputs priv pub := by
-  have hk := Expr.keepLeaves_eval hf
-  simp only [Circuit.run, Circuit.mapExprs, Array.toList_map,
-    execAll_mapExprs hk (fun k => Expr.keepLeaves_const k), evalList_map hk]
+    (c.mapExprs f).run p inputs priv pub = c.run p inputs priv pub :=
+  Circuit.mapExprs_runOn (hf.on p _) inputs priv pub
 
 /-- Rewriting every expression with an evaluation-preserving function does not
     change what the executor does at all. -/
 theorem Circuit.mapExprs_exec (hf : EvalPreserving f) {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
     (c : Circuit) (inputs : List Fr) (private_ : ω) (ledger : σ) :
-    Exec.run p O (c.mapExprs f) inputs private_ ledger = Exec.run p O c inputs private_ ledger := by
-  have hk := Expr.keepLeaves_eval hf
-  simp only [Exec.run, Circuit.mapExprs, Array.toList_map,
-    steps_mapExprs hk (fun k => Expr.keepLeaves_const k), evalList_map hk]
+    Exec.run p O (c.mapExprs f) inputs private_ ledger = Exec.run p O c inputs private_ ledger :=
+  Circuit.mapExprs_execOn (hf.on p _) O inputs private_ ledger
 
 /-- The generic vehicle: rewriting every expression of a circuit with a
     function that preserves `Expr.eval` is a sound pass. -/
@@ -619,21 +738,27 @@ theorem Circuit.mapExprs_sound (hf : EvalPreserving f) : Pass.Sound (Circuit.map
   ⟨fun p c inputs priv pub => by rw [Circuit.mapExprs_run hf],
    fun p O c inputs private_ ledger => by rw [Circuit.mapExprs_exec hf]⟩
 
-omit f in
+/-- The generic vehicle, with the rewrite chosen from the circuit's
+    `typedVars`: it is a sound pass when the rewrite preserves `Expr.eval`
+    wherever every other variable is native. -/
+theorem Circuit.mapExprs_soundOn {F : List Var → Expr → Expr}
+    (hF : ∀ p typed, EvalPreservingOn p typed (F typed)) :
+    Pass.Sound fun c => c.mapExprs (F c.typedVars) :=
+  ⟨fun p c inputs priv pub => by rw [Circuit.mapExprs_runOn (hF p _)],
+   fun p O c inputs private_ ledger => by rw [Circuit.mapExprs_execOn (hF p _)]⟩
+
 /-- A rewritten statement has no ledger problem when the original had none. -/
 theorem Stmt.mapExprs_ledgerProblem (g : Expr → Expr) (st : Stmt) (h : st.ledgerProblem = none) :
     (st.mapExprs g).ledgerProblem = none := by
   cases st with
-  | ledger guard reads ops =>
-      rw [Stmt.mapExprs_ledger]
-      simp only [Stmt.ledgerProblem] at h ⊢
+  | ledger guard reads ops | ledgerTyped guard reads ops =>
+      simp only [Stmt.mapExprs, Stmt.ledgerProblem] at h ⊢
       split
       · rename_i h'
         exact Option.isNone_iff_eq_none.mp h'
       · exact h
   | _ => rfl
 
-omit f in
 theorem checkLedgerFrom_mapExprs (g : Expr → Expr) (name : String) :
     ∀ (i : Nat) (stmts : List Stmt), checkLedgerFrom name i stmts = .ok () →
       checkLedgerFrom name i (stmts.map (Stmt.mapExprs g)) = .ok ()
@@ -646,7 +771,6 @@ theorem checkLedgerFrom_mapExprs (g : Expr → Expr) (name : String) :
         simp only [List.map_cons, checkLedgerFrom, Stmt.mapExprs_ledgerProblem g st hn]
         exact checkLedgerFrom_mapExprs g name (i + 1) rest h
 
-omit f in
 /-- Rewriting expressions keeps a circuit's ledger statements well formed,
     whatever the rewrite. -/
 theorem Circuit.mapExprs_checkLedger (g : Expr → Expr) (c : Circuit) (h : c.checkLedger = .ok ()) :
@@ -661,25 +785,30 @@ end Damp.IR
 namespace Damp.IR
 open Damp.Zkir (Prims)
 
-/-- The rewrite preserves evaluation exactly, failures included. -/
-theorem Expr.alg_eval (p : Prims) (env : Env) (e : Expr) : e.alg.eval p env = e.eval p env :=
-  Algebra.fin_eval (Algebra.algL_good e)
+/-- The rewrite preserves evaluation exactly, failures included, where every
+    variable outside `typed` is native. -/
+theorem Expr.alg_eval (p : Prims) (env : Env) {typed : List Var} (hn : Env.NativesExcept env typed)
+    (e : Expr) : (e.alg typed).eval p env = e.eval p env :=
+  Algebra.fin_eval hn (Algebra.algL_good hn e)
 
-/-- The rewrite, guarded by size, preserves evaluation exactly, failures included. -/
-theorem Expr.algebra_eval (p : Prims) (env : Env) (e : Expr) : e.algebra.eval p env = e.eval p env := by
+/-- The rewrite, guarded by size, preserves evaluation exactly, failures
+    included, where every variable outside `typed` is native. -/
+theorem Expr.algebra_eval (p : Prims) (env : Env) {typed : List Var} (hn : Env.NativesExcept env typed)
+    (e : Expr) : (e.algebra typed).eval p env = e.eval p env := by
   simp only [Expr.algebra]
   split
-  · exact Expr.alg_eval p env e
+  · exact Expr.alg_eval p env hn e
   · rfl
 
 /-- `Circuit.algebra` is sound: for every circuit and input it changes neither
     what a run produces nor what the executor does. -/
 theorem Circuit.algebra_sound : Pass.Sound Circuit.algebra :=
-  Circuit.mapExprs_sound Expr.algebra_eval
+  Circuit.mapExprs_soundOn (F := fun typed => Expr.algebra typed) fun p _ env hn e =>
+    Expr.algebra_eval p env hn e
 
 /-- `Circuit.algebra` keeps a circuit's ledger statements well formed. -/
 theorem Circuit.algebra_checkLedger (c : Circuit) (h : c.checkLedger = .ok ()) :
     (Circuit.algebra c).checkLedger = .ok () :=
-  Circuit.mapExprs_checkLedger Expr.algebra c h
+  Circuit.mapExprs_checkLedger _ c h
 
 end Damp.IR

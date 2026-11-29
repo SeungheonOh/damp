@@ -70,18 +70,21 @@ def guardImplies (D : Defs) (wg g₁ : Expr) : Bool :=
 /-- Check that `s₂ = .witness g₂ ...` may commute left past statement `u`
     under defs `D` (where `g₁` has its original value). When `ledgerMode = true`,
     isolated witnesses (`ownPublicKey`, `createZswapInput`, `call:*`) may also
-    commute left past `.ledger` statements. -/
+    commute left past `.ledger` statements. The typed statements that ask no oracle
+    (`bindVal`, `constrainEq`, `unpack`) are local statements like `bind`; nothing
+    moves past a typed witness or ledger statement. -/
 def canCommutePastWith (ledgerMode : Bool) (D : Defs) (g₁ : Expr) (u s₂ : Stmt) : Bool :=
   LedgerIfMerge.disjointVars u.mUses s₂.mBinds &&
   LedgerIfMerge.disjointVars u.mBinds (g₁.vars ++ s₂.mUses ++ s₂.mBinds) &&
   (match u with
-    | .bind .. | .assert .. | .constrain .. => true
+    | .bind .. | .assert .. | .constrain .. | .bindVal .. | .constrainEq .. | .unpack .. => true
     | .witness wg .. => guardImplies D wg g₁
     | .ledger wg .. =>
         guardImplies D wg g₁ ||
           (ledgerMode && match s₂ with
             | .witness _ name₂ .. => Exec.witnessClass name₂ == .isolated
-            | _ => false))
+            | _ => false)
+    | .witnessTyped .. | .ledgerTyped .. => false)
 
 /-- Non-ledger-mode specialization (`--O3` compatibility). -/
 abbrev canCommutePast := canCommutePastWith false
@@ -204,13 +207,13 @@ end WitnessIfMerge
     (`--O3`, `Pass.Sound`, `Pass.KeepsLedger`). -/
 def Circuit.witnessIfMerge (c : Circuit) : Circuit :=
   let baseFresh := LedgerIfMerge.maxCircuitVar c + 1
-  { c with body := (WitnessIfMerge.mergeGoWith false c.body.size [] [] baseFresh c.body.toList).toArray }
+  { c with body := (WitnessIfMerge.mergeGoWith false c.body.size [] (Bounds.init c.inputs []) baseFresh c.body.toList).toArray }
 
 /-- `--ledger-opt` variant of `Circuit.witnessIfMerge`: also commutes isolated witnesses
     (`ownPublicKey`, `createZswapInput`, `call:*`) past `.ledger` operations
     (`Pass.SoundLedger`, `Pass.KeepsLedger`). -/
 def Circuit.witnessIfMergeLedger (c : Circuit) : Circuit :=
   let baseFresh := LedgerIfMerge.maxCircuitVar c + 1
-  { c with body := (WitnessIfMerge.mergeGoWith true c.body.size [] [] baseFresh c.body.toList).toArray }
+  { c with body := (WitnessIfMerge.mergeGoWith true c.body.size [] (Bounds.init c.inputs []) baseFresh c.body.toList).toArray }
 
 end Damp.IR

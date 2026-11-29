@@ -15,7 +15,7 @@ open Damp.Zkir (Prims)
 private theorem select_eval_congr (p : Prims) (env : Env) (c : Expr) {a₁ a₂ b₁ b₂ : Expr}
     (ha : a₁.eval p env = a₂.eval p env) (hb : b₁.eval p env = b₂.eval p env) :
     (Expr.select c a₁ b₁).eval p env = (Expr.select c a₂ b₂).eval p env := by
-  simp only [Expr.eval, ha, hb]
+  simp only [Expr.eval_select, ha, hb]
 
 theorem shareHashD_eval (p : Prims) {D : Defs} {env : Env} (hD : D.Valid p env)
     (c x1 x2 : Expr) :
@@ -58,7 +58,7 @@ theorem shareSelectD_eval (p : Prims) {D : Defs} {env : Env} (hD : D.Valid p env
               rw [← Defs.resolve_eval hD b, hb]
             have hs : (Expr.divmod q bits (shareHashD D c x1 x2)).eval p env =
                 (Expr.divmod q bits (.select c x1 x2)).eval p env := by
-              simp only [Expr.eval, shareHashD_eval p hD]
+              simp only [Expr.eval_divmod, shareHashD_eval p hD]
             exact hs.trans ((shareSel_divmod_eval p env c q bits x1 x2).trans
               (select_eval_congr p env c h1.symm h2.symm))
           · rfl
@@ -83,20 +83,20 @@ theorem shareSelectD_eval (p : Prims) {D : Defs} {env : Env} (hD : D.Valid p env
 mutual
 theorem rw_eval (p : Prims) {D : Defs} {env : Env} (hD : D.Valid p env) :
     ∀ e : Expr, (rw D e).eval p env = e.eval p env
-  | .var _ | .const _ | .invalid _ => rfl
-  | .add a b => by simp only [rw, Expr.eval, rw_eval p hD a, rw_eval p hD b]
-  | .mul a b => by simp only [rw, Expr.eval, rw_eval p hD a, rw_eval p hD b]
-  | .neg a => by simp only [rw, Expr.eval, rw_eval p hD a]
-  | .lt n a b => by simp only [rw, Expr.eval, rw_eval p hD a, rw_eval p hD b]
-  | .eq a b => by simp only [rw, Expr.eval, rw_eval p hD a, rw_eval p hD b]
+  | .var _ | .const _ | .invalid _ | .zop _ _ => rfl
+  | .add a b => by simp only [rw, Expr.eval_add, rw_eval p hD a, rw_eval p hD b]
+  | .mul a b => by simp only [rw, Expr.eval_mul, rw_eval p hD a, rw_eval p hD b]
+  | .neg a => by simp only [rw, Expr.eval_neg, rw_eval p hD a]
+  | .lt n a b => by simp only [rw, Expr.eval_lt, rw_eval p hD a, rw_eval p hD b]
+  | .eq a b => by simp only [rw, Expr.eval_eq, rw_eval p hD a, rw_eval p hD b]
   | .select c a b => by
       simp only [rw]
       rw [shareSelectD_eval p hD]
-      simp only [Expr.eval, rw_eval p hD c, rw_eval p hD a, rw_eval p hD b]
-  | .hash xs => by simp only [rw, Expr.eval, rwList_eval p hD xs]
-  | .phash h al xs => by simp only [rw, Expr.eval, rwList_eval p hD xs]
-  | .divmod q n a => by simp only [rw, Expr.eval, rw_eval p hD a]
-  | .disclose a => by simp only [rw, Expr.eval, rw_eval p hD a]
+      simp only [Expr.eval_select, rw_eval p hD c, rw_eval p hD a, rw_eval p hD b]
+  | .hash xs => by simp only [rw, Expr.eval_hash, rwList_eval p hD xs]
+  | .phash h al xs => by simp only [rw, Expr.eval_phash, rwList_eval p hD xs]
+  | .divmod q n a => by simp only [rw, Expr.eval_divmod, rw_eval p hD a]
+  | .disclose a => by simp only [rw, Expr.eval_disclose, rw_eval p hD a]
 theorem rwList_eval (p : Prims) {D : Defs} {env : Env} (hD : D.Valid p env) :
     ∀ xs : List Expr, Expr.evalList p env (rwList D xs) = Expr.evalList p env xs
   | [] => rfl
@@ -109,26 +109,6 @@ theorem evalList_rw (p : Prims) {D : Defs} {env : Env} (hD : D.Valid p env)
   | nil => rfl
   | cons x xs ih => simp only [List.map_cons, Expr.evalList, rw_eval p hD x, ih]
 
-private theorem exec_stepOK (p : Prims) :
-    StepOK p RunState.env (fun s t => t.exec p s) where
-  keeps _ _ t h u hu := Stmt.exec_keeps t h u hu
-  check st t ht := exec_check p st t ht
-  bind st st' v _ e h := by
-    simp only [Stmt.exec] at h
-    cases he : e.eval p st.env with
-    | none => simp [he] at h
-    | some x => simp [he] at h; subst h; simp [Env.set]
-
-private theorem step_stepOK {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
-    StepOK p Exec.State.env (Exec.step p O) where
-  keeps _ _ t h u hu := Stmt.step_keeps t h u hu
-  check st t ht := step_check p O st t ht
-  bind st st' v _ e h := by
-    simp only [Exec.step] at h
-    cases he : e.eval p st.env with
-    | none => simp [he] at h
-    | some x => simp [he] at h; subst h; simp [Env.set]
-
 theorem stmt_exec (p : Prims) {D : Defs} {s : RunState} (hd : Defs.Valid p D s.env) (st : Stmt) :
     (stmt D st).1.exec p s = st.exec p s ∧
       ∀ s', st.exec p s = some s' → Defs.Valid p (stmt D st).2 s'.env := by
@@ -138,7 +118,7 @@ theorem stmt_exec (p : Prims) {D : Defs} {s : RunState} (hd : Defs.Valid p D s.e
   | bind v hint e => exact ⟨by simp [stmt, Stmt.exec, rw_eval p hd], hdv⟩
   | assert c msg => exact ⟨by simp [stmt, Stmt.exec, rw_eval p hd], hdv⟩
   | constrain e r => exact ⟨by simp [stmt, Stmt.exec, rw_eval p hd], hdv⟩
-  | witness => exact ⟨rfl, hdv⟩
+  | witness | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped => exact ⟨rfl, hdv⟩
   | ledger g reads ops =>
       cases reads with
       | cons _ _ => exact ⟨rfl, hdv⟩
@@ -192,7 +172,7 @@ theorem stmt_step {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) {D : Defs}
   | bind v hint e => exact ⟨by simp [stmt, Exec.step, rw_eval p hd], hdv⟩
   | assert c msg => exact ⟨by simp [stmt, Exec.step, rw_eval p hd], hdv⟩
   | constrain e r => exact ⟨by simp [stmt, Exec.step, rw_eval p hd], hdv⟩
-  | witness => exact ⟨rfl, hdv⟩
+  | witness | bindVal | constrainEq | unpack | witnessTyped | ledgerTyped => exact ⟨rfl, hdv⟩
   | ledger g reads ops =>
       cases reads with
       | cons _ _ => exact ⟨rfl, hdv⟩
@@ -282,8 +262,9 @@ open Damp.Zkir (Prims)
 
 theorem Circuit.shareDivmod_run (p : Prims) (c : Circuit) (inputs priv pub : List Fr) :
     c.shareDivmod.run p inputs priv pub = c.run p inputs priv pub := by
-  simp only [Circuit.run, Circuit.shareDivmod, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  simp only [Circuit.run, Circuit.shareDivmod, Circuit.mapNativeOutputs, List.toList_toArray,
+    Option.bind_eq_bind]
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -293,14 +274,15 @@ theorem Circuit.shareDivmod_run (p : Prims) (c : Circuit) (inputs priv pub : Lis
       | some s =>
           simp only [Option.bind_some]
           have hd := ShareDivmod.stmts_final_exec p [] c.body.toList _ s (Defs.valid_nil p _) h
-          rw [ShareDivmod.evalList_rw p hd]
+          rw [evalOutputs_mapNativeOutputs p _ _ (fun e => ShareDivmod.rw_eval p hd e)]
 
 theorem Circuit.shareDivmod_exec {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
     (c : Circuit) (inputs : List Fr) (private_ : ω) (ledger : σ) :
     Exec.run p O c.shareDivmod inputs private_ ledger =
       Exec.run p O c inputs private_ ledger := by
-  simp only [Exec.run, Circuit.shareDivmod, List.toList_toArray, Option.bind_eq_bind]
-  cases bindInputs (fun _ => 0) c.inputs inputs with
+  simp only [Exec.run, Circuit.shareDivmod, Circuit.mapNativeOutputs, List.toList_toArray,
+    Option.bind_eq_bind]
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => rfl
   | some env0 =>
       simp only [Option.bind_some]
@@ -310,7 +292,7 @@ theorem Circuit.shareDivmod_exec {ω σ : Type} (p : Prims) (O : Exec.Oracles ω
       | some s =>
           simp only [Option.bind_some]
           have hd := ShareDivmod.stmts_final_steps p O [] c.body.toList _ s (Defs.valid_nil p _) h
-          rw [ShareDivmod.evalList_rw p hd]
+          rw [evalOutputs_mapNativeOutputs p _ _ (fun e => ShareDivmod.rw_eval p hd e)]
 
 /-- `Circuit.shareDivmod` is sound for all hash implementations. -/
 theorem Circuit.shareDivmod_sound : Pass.Sound Circuit.shareDivmod :=

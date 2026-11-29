@@ -112,13 +112,44 @@ def operands (j : Json) (k : String) : Parse (List Operand) := do
 def idents (j : Json) (k : String) : Parse (List Ident) := do
   ((← getArr j k).toList.mapM fun x => do parseIdent (← asStr x))
 
+def parseWireType : String → Option WireTy
+  | "Scalar<BLS12-381>" => some .native
+  | "Bool" => some .bool
+  | "Byte" => some .byte
+  | "Point<Jubjub>" => some (.point .jubjub)
+  | "Scalar<Jubjub>" => some .jubjubScalar
+  | "Point<Secp256k1>" => some (.point (.foreign .secp256k1))
+  | "Base<Secp256k1>" => some (.foreignField .secp256k1 .base)
+  | "Scalar<Secp256k1>" => some (.foreignField .secp256k1 .scalar)
+  | "Point<Secp256r1>" => some (.point (.foreign .secp256r1))
+  | "Base<Secp256r1>" => some (.foreignField .secp256r1 .base)
+  | "Scalar<Secp256r1>" => some (.foreignField .secp256r1 .scalar)
+  | "Point<Curve25519>" => some (.point (.foreign .curve25519))
+  | "Base<Curve25519>" => some (.foreignField .curve25519 .base)
+  | "Scalar<Curve25519>" => some (.foreignField .curve25519 .scalar)
+  | _ => none
+
+def parseBytesType (s : String) : Option Nat :=
+  let cs := s.toList
+  if cs.take 6 == ['B', 'y', 't', 'e', 's', '<'] && !(cs.drop 6).isEmpty && cs.getLast? == some '>' then
+    let ds := String.ofList ((cs.drop 6).dropLast)
+    match ds.toNat? with
+    | some n => if toString n == ds then some n else none
+    | none => none
+  else none
+
+def parseImmStr (s : String) : Parse Int := do
+  match (← parseOperandStr s) with
+  | .imm v => pure v
+  | .var _ => throw s!"expected immediate integer, got register {s}"
+
 def parseType (s : String) : Parse IrType :=
-  match s with
-  | "Scalar<BLS12-381>" => pure .native
-  | "Bytes<32>" => pure .bytes32
-  | "Point<Jubjub>" => pure .jubjubPoint
-  | "Scalar<Jubjub>" => pure .jubjubScalar
-  | _ => throw s!"unsupported type {s}"
+  match parseWireType s with
+  | some w => pure (.wire w)
+  | none =>
+      match parseBytesType s with
+      | some n => pure (.bytes n)
+      | none => throw s!"unsupported type {s}"
 
 def parseAtom (j : Json) : Parse AlignAtom := do
   unless (← getStr j "tag") == "atom" do throw s!"unsupported alignment segment {j.compress}"
@@ -166,6 +197,10 @@ def parseInstr (j : Json) : Parse Instr := do
   | "transient_hash" => return .transientHash (← ident j "output") (← operands j "inputs")
   | "persistent_hash" =>
       return .persistentHash (← ident j "output") (← (← getArr j "alignment").toList.mapM parseAtom) (← operands j "inputs")
+  | "keccak256" =>
+      return .keccak256 (← ident j "output") (← (← getArr j "alignment").toList.mapM parseAtom) (← operands j "inputs")
+  | "sha512" =>
+      return .sha512 (← ident j "output") (← (← getArr j "alignment").toList.mapM parseAtom) (← operands j "inputs")
   | "test_eq" => return .testEq (← ident j "output") (← operand j "a") (← operand j "b")
   | "add" => return .add (← ident j "output") (← operand j "a") (← operand j "b")
   | "mul" => return .mul (← ident j "output") (← operand j "a") (← operand j "b")
@@ -179,6 +214,29 @@ def parseInstr (j : Json) : Parse Instr := do
   | "output" => return .output (← operands j "vals")
   | "bytes_into_natives" => return .bytesIntoNatives (← idents j "outputs") (← operand j "bytes")
   | "bytes_from_natives" => return .bytesFromNatives (← ident j "output") (← operands j "inputs") (← getNat j "len")
+  | "to_bytes" => return .toBytes (← ident j "output") (← operand j "input")
+  | "from_bytes" => return .fromBytes (← parseType (← getStr j "type")) (← ident j "output") (← operand j "bytes")
+  | "into_bytes32" => return .intoBytes32 (← ident j "output") (← operand j "input")
+  | "from_bytes32" => return .fromBytes32 (← parseType (← getStr j "type")) (← ident j "output") (← operand j "bytes")
+  | "reverse_bytes" => return .reverseBytes (← ident j "output") (← operand j "bytes")
+  | "bytes32_into_low_high" =>
+      match (← idents j "outputs") with
+      | [x, y] => return .bytes32IntoLowHigh (x, y) (← operand j "bytes")
+      | _ => throw "bytes32_into_low_high: expected two outputs"
+  | "bytes32_from_low_high" =>
+      match (← operands j "inputs") with
+      | [x, y] => return .bytes32FromLowHigh (← ident j "output") (x, y)
+      | _ => throw "bytes32_from_low_high: expected two inputs"
+  | "slice" => return .slice (← ident j "output") (← operand j "bytes") (← getNat j "start") (← getNat j "len")
+  | "nth" => return .nth (← ident j "output") (← operand j "bytes") (← getNat j "index")
+  | "concat" => return .concat (← ident j "output") (← operands j "inputs")
+  | "load_constant" =>
+      let enc ← (← getArr j "encoding").toList.mapM fun x => do parseImmStr (← asStr x)
+      return .loadConstant (← parseType (← getStr j "type")) enc (← ident j "output")
+  | "and" => return .and (← ident j "output") (← operands j "inputs")
+  | "or" => return .or (← ident j "output") (← operands j "inputs")
+  | "xor" => return .xor (← ident j "output") (← operands j "inputs")
+  | "reverse" => return .reverse (← ident j "output") (← operand j "bytes")
   | _ => throw s!"unsupported instruction {op}"
 
 /-! ## Circuits -/

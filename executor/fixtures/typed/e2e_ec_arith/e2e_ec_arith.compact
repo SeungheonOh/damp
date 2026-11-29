@@ -1,0 +1,46 @@
+pragma language_version >= 0.28.0;
+import CompactStandardLibrary;
+
+// EC arithmetic on all four curves. Every circuit stores its result so that it is provable.
+export ledger jp: JubjubPoint;
+export ledger kp: Secp256k1Point;
+export ledger rp: Secp256r1Point;
+export ledger cp: Curve25519Point;
+export ledger f: Field;
+export ledger kb: Secp256k1Base;
+export ledger rb: Secp256r1Base;
+export ledger cb: Curve25519Base;
+
+// ---- Jubjub
+export circuit jAdd(a: JubjubPoint, b: JubjubPoint): JubjubPoint { const r = ecAdd(a, b); jp = disclose(r); return r; }
+export circuit jMul(a: JubjubPoint, s: JubjubScalar): JubjubPoint { const r = ecMul(a, s); jp = disclose(r); return r; }
+export circuit jMulGen(s: JubjubScalar): JubjubPoint { const r = ecMulGenerator(s); jp = disclose(r); return r; }
+export circuit jNeg(a: JubjubPoint): JubjubPoint { const r = ecNeg(a); jp = disclose(r); return r; }
+export circuit jX(a: JubjubPoint): Field { const r = jubjubPointX(a); f = disclose(r); return r; }
+export circuit jY(a: JubjubPoint): Field { const r = jubjubPointY(a); f = disclose(r); return r; }
+export circuit jConstruct(x: Field, y: Field): JubjubPoint { const r = constructJubjubPoint(x, y); jp = disclose(r); return r; }
+export circuit jHashToCurve(x: Bytes<32>): JubjubPoint { const r = hashToCurve<Bytes<32>>(x); jp = disclose(r); return r; }
+export circuit jHashToCurveStruct(x: [Field, JubjubPoint, Secp256k1Scalar]): JubjubPoint { const r = hashToCurve<[Field, JubjubPoint, Secp256k1Scalar]>(x); jp = disclose(r); return r; }
+export circuit jMulField(a: JubjubPoint, s: Field): JubjubPoint { const r = ecMul(a, s as JubjubScalar); jp = disclose(r); return r; }
+export circuit jCombo(a: JubjubPoint, b: JubjubPoint, s: JubjubScalar, t: JubjubScalar): JubjubPoint { const r = ecAdd(ecMul(a, s), ecAdd(ecMulGenerator(t), ecNeg(b))); jp = disclose(r); return r; }
+
+// ---- secp256k1
+export circuit kAdd(a: Secp256k1Point, b: Secp256k1Point): Secp256k1Point { const r = ecAdd(a, b); kp = disclose(r); return r; }
+export circuit kMul(a: Secp256k1Point, s: Secp256k1Scalar): Secp256k1Point { const r = ecMul(a, s); kp = disclose(r); return r; }
+export circuit kMulGen(s: Secp256k1Scalar): Secp256k1Point { const r = ecMulGenerator(s); kp = disclose(r); return r; }
+export circuit kX(a: Secp256k1Point): Secp256k1Base { const r = secp256k1PointX(a); kb = disclose(r); return r; }
+export circuit kY(a: Secp256k1Point): Secp256k1Base { const r = secp256k1PointY(a); kb = disclose(r); return r; }
+
+// ---- secp256r1
+export circuit rAdd(a: Secp256r1Point, b: Secp256r1Point): Secp256r1Point { const r = ecAdd(a, b); rp = disclose(r); return r; }
+export circuit rMul(a: Secp256r1Point, s: Secp256r1Scalar): Secp256r1Point { const r = ecMul(a, s); rp = disclose(r); return r; }
+export circuit rMulGen(s: Secp256r1Scalar): Secp256r1Point { const r = ecMulGenerator(s); rp = disclose(r); return r; }
+export circuit rX(a: Secp256r1Point): Secp256r1Base { const r = secp256r1PointX(a); rb = disclose(r); return r; }
+export circuit rY(a: Secp256r1Point): Secp256r1Base { const r = secp256r1PointY(a); rb = disclose(r); return r; }
+
+// ---- Curve25519 (Ed25519 twisted Edwards form)
+export circuit cAdd(a: Curve25519Point, b: Curve25519Point): Curve25519Point { const r = ecAdd(a, b); cp = disclose(r); return r; }
+export circuit cMul(a: Curve25519Point, s: Curve25519Scalar): Curve25519Point { const r = ecMul(a, s); cp = disclose(r); return r; }
+export circuit cMulGen(s: Curve25519Scalar): Curve25519Point { const r = ecMulGenerator(s); cp = disclose(r); return r; }
+export circuit cX(a: Curve25519Point): Curve25519Base { const r = curve25519PointX(a); cb = disclose(r); return r; }
+export circuit cY(a: Curve25519Point): Curve25519Base { const r = curve25519PointY(a); cb = disclose(r); return r; }

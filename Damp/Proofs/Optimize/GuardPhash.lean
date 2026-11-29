@@ -357,14 +357,14 @@ theorem unwrapArg_spec {D : Defs} {S : List (Expr × Nat)} {env : Env} (hD : D.V
           · rw [← h1, Defs.resolve_eval hD]; exact hg
           · rw [← Defs.resolve_eval hD c, ← h1, Defs.resolve_eval hD]; exact hg
         rw [hres]
-        cases b <;> simp [Expr.eval, hce, hva, hb, Fr.ofInt_zero]
+        cases b <;> simp [hce, hva, hb, Fr.ofInt_zero]
       · have hne : notv (c.eval Crypto.prims env) = some gv := by
           rcases hgc with h1 | h1
           · rw [← eval_not, ← isNot_eval hD h1, hg]
           · rw [← Defs.resolve_eval hD c, ← eval_not, ← isNot_eval hD h1, hg]
         obtain ⟨cv, hcv, hcb⟩ := asBool_notv hne hb
         rw [hres]
-        cases b <;> simp [Expr.eval, hcv, hva, hcb, Fr.ofInt_zero]
+        cases b <;> simp [hcv, hva, hcb, Fr.ofInt_zero]
     refine ⟨fun hbt => by subst hbt; simp [hxe, hva'], ?_, ?_⟩
     · rw [hxe, hva']; rfl
     · intro w₀ vx vy hweq hvy hvx hbf
@@ -433,7 +433,8 @@ theorem guardPhashStmt_exec {D : Defs} (S : List (Expr × Nat)) (st : RunState)
                 (fun hbt e => (guardPhashExpr_spec hD hS hg hb env' hkeep e).1 hbt)
                 (fun hbf e => (guardPhashExpr_spec hD hS hg hb env' hkeep e).2 hbf)]
       · rfl
-  | .bind .. | .assert .. | .constrain .. | .witness .. => rfl
+  | .bind .. | .assert .. | .constrain .. | .witness .. | .bindVal .. | .constrainEq .. | .unpack ..
+  | .witnessTyped .. | .ledgerTyped .. => rfl
 
 theorem guardPhashStmt_step {ω σ : Type} {D : Defs} (S : List (Expr × Nat)) (O : Exec.Oracles ω σ)
     (st : Exec.State ω σ) (hD : D.Valid Crypto.prims st.env) (hS : SlotsValid Crypto.prims S st.env) :
@@ -486,7 +487,8 @@ theorem guardPhashStmt_step {ω σ : Type} {D : Defs} (S : List (Expr × Nat)) (
                   (fun hbt e => (guardPhashExpr_spec hD hS hg hb env' hkeep e).1 hbt)
                   (fun hbf e => (guardPhashExpr_spec hD hS hg hb env' hkeep e).2 hbf)]
       · rfl
-  | .bind .. | .assert .. | .constrain .. | .witness .. => rfl
+  | .bind .. | .assert .. | .constrain .. | .witness .. | .bindVal .. | .constrainEq .. | .unpack ..
+  | .witnessTyped .. | .ledgerTyped .. => rfl
 
 /-! ## The pass -/
 
@@ -545,7 +547,8 @@ theorem guardPhashStmt_ledgerProblem (D : Defs) (sl : List (Expr × Nat)) :
         simp only [Stmt.ledgerProblem]
         exact Option.isNone_iff_eq_none.mp hp
       · exact h
-  | .bind .., h | .assert .., h | .constrain .., h | .witness .., h => h
+  | .bind .., h | .assert .., h | .constrain .., h | .witness .., h | .bindVal .., h | .constrainEq .., h
+  | .unpack .., h | .witnessTyped .., h | .ledgerTyped .., h => h
 
 theorem guardPhashGo_ledgerProblem : ∀ (D : Defs) (sl : List (Expr × Nat)) (L : List Stmt),
     (∀ s ∈ L, s.ledgerProblem = none) → ∀ s ∈ guardPhashGo D sl L, s.ledgerProblem = none

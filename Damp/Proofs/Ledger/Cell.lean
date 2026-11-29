@@ -92,7 +92,7 @@ theorem Cell.write_spec (x : α) (vs : List Fr) (v : AV)
   rw [he]
   rw [evalList_eq_mapM] at hx
   refine ⟨[.push false ⟨[.bytes 1], [Fr.ofInt c.index]⟩, .push true ⟨alignOf α, vs⟩, .ins false 1], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hx, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hx, Exec.blank, fieldKey]
   · have hk := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hk
     rw [LedgerState.WF] at hwf
@@ -105,13 +105,14 @@ theorem Cell.write_spec (x : α) (vs : List Fr) (v : AV)
     under the type's alignment; the ledger is unchanged. -/
 theorem Cell.read_spec (w : AV) (ys : List Fr)
     (hst : σ.state = .array fields) (hf : fields[c.index]? = some (.cell w)) (hb : c.index < 256)
-    (hwf : σ.WF) (hys : fieldsOf (alignOf α) w.atoms = some ys) :
+    (hwf : σ.WF) (hys : fieldsOf (alignOf α) w.atoms = some ys) (hrn : ReadsNative α env) :
     ∃ req, (emitted c.read).bind (Exec.request p env) = some req ∧ ledgerOracle H req σ = some (ys, σ) := by
   have he : c.read = ledgerRead α (fun es =>
       [.dup 0, .idx false false [fieldKey c.index], .popeq false (alignOf α) es]) := rfl
   rw [he, emitted_ledgerRead]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt c.index]⟩], .popeq false (alignOf α) []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs]
   · have hk := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hk
     rw [LedgerState.WF] at hwf
@@ -146,7 +147,8 @@ theorem Cell.write_frame (x : α) (vs : List Fr) (v : AV) (j : Nat) (hj : j ≠ 
 theorem Cell.write_read (x : α) (vs : List Fr) (v : AV)
     (hst : σ.state = .array fields) (hi : c.index < fields.length) (hb : c.index < 256) (hwf : σ.WF)
     (hx : Expr.evalList p env (Value.toExprs x) = some vs) (hv : AV.ofFields (alignOf α) vs = some v)
-    (hsl : SingleLimb (alignOf α)) (hlen : vs.length = (alignOf α).length) (env' : Env) :
+    (hsl : SingleLimb (alignOf α)) (hlen : vs.length = (alignOf α).length) (env' : Env)
+    (hrn : ReadsNative α env') :
     ∃ req₁ req₂ σ₁, (emitted (c.write x)).bind (Exec.request p env) = some req₁ ∧
       ledgerOracle H req₁ σ = some ([], σ₁) ∧
       (emitted c.read).bind (Exec.request p env') = some req₂ ∧
@@ -157,7 +159,7 @@ theorem Cell.write_read (x : α) (vs : List Fr) (v : AV)
   have hwf' : (σ.setField c.index (.cell v)).WF := by
     simpa [LedgerState.WF, LedgerState.setField, hst] using hwf
   obtain ⟨req₂, h3, h4⟩ := Cell.read_spec H c p env' (σ.setField c.index (.cell v)) (fields.set c.index (.cell v))
-    v vs hst' (by simp [hi]) hb hwf' (fieldsOf_ofFields _ vs v hv hsl hlen)
+    v vs hst' (by simp [hi]) hb hwf' (fieldsOf_ofFields _ vs v hv hsl hlen) hrn
   exact ⟨req₁, req₂, _, h1, h2, h3, h4⟩
 
 /-- `Cell.resetToDefault` is `write` of the type's zero value, so it stores

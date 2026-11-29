@@ -55,7 +55,7 @@ theorem Map.set_insert_spec (mp : Map κ (Set α))
   rw [evalList_eq_mapM] at hk hx
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt mp.index]⟩, ⟨alignOf κ, ks⟩], .push false ⟨alignOf α, xs⟩,
     .pushNull true, .ins false 1, .ins true 2], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, hx, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, hx, Exec.blank, fieldKey]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -80,7 +80,7 @@ theorem Map.set_remove_spec (mp : Map κ (Set α))
   rw [evalList_eq_mapM] at hk hx
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt mp.index]⟩, ⟨alignOf κ, ks⟩], .push false ⟨alignOf α, xs⟩,
     .rem false, .ins true 2], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, hx, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, hx, Exec.blank, fieldKey]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -95,7 +95,8 @@ theorem Map.set_member_spec (mp : Map κ (Set α))
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
     (hget : assocGet kv m = some (.map m₂))
-    (hx : Expr.evalList p env (Value.toExprs x) = some xs) (hxv : AV.ofFields (alignOf α) xs = some xv) :
+    (hx : Expr.evalList p env (Value.toExprs x) = some xs) (hxv : AV.ofFields (alignOf α) xs = some xv)
+    (hrn : ReadsNative Boolean env) :
     ∃ req, (emitted ((((mp.lookup k).run {}).1 : Set α).member x)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (assocGet xv m₂).isSome], σ) := by
   have he : (((mp.lookup k).run {}).1 : Set α).member x = ledgerRead Boolean (fun es =>
@@ -105,7 +106,8 @@ theorem Map.set_member_spec (mp : Map κ (Set α))
   rw [evalList_eq_mapM] at hk hx
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt mp.index]⟩, ⟨alignOf κ, ks⟩],
     .push false ⟨alignOf α, xs⟩, .member, .popeq true [.bytes 1] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, hx, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, hk, hx, Exec.blank, fieldKey, hrvs]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -124,7 +126,7 @@ theorem Map.set_size_spec {α : Type} [Value α] (mp : Map κ (Set α))
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
-    (hget : assocGet kv m = some (.map m₂)) (hm₂ : m₂.length < 2 ^ 64) :
+    (hget : assocGet kv m = some (.map m₂)) (hm₂ : m₂.length < 2 ^ 64) (hrn : ReadsNative Uint64 env) :
     ∃ req, (emitted (((mp.lookup k).run {}).1 : Set α).size).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofNat m₂.length], σ) := by
   have he : (((mp.lookup k).run {}).1 : Set α).size = ledgerRead Uint64 (fun es =>
@@ -133,7 +135,8 @@ theorem Map.set_size_spec {α : Type} [Value α] (mp : Map κ (Set α))
   rw [evalList_eq_mapM] at hk
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt mp.index]⟩, ⟨alignOf κ, ks⟩], .size,
     .popeq true [.bytes 8] []], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, Expr.eval, mapM_eval_readVars]
+  · obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
+    simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey, hrvs]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf
@@ -180,7 +183,7 @@ theorem MerkleTree.insertHashIndex_spec (t : MerkleTree d α) (h : Bytes 32) (hs
       .push false ⟨[.bytes 8], [j]⟩, .push true ⟨[.bytes 32], hs⟩, .ins false 2,
       .idx false true [⟨[.bytes 1], [Fr.ofInt 1]⟩], .push false ⟨[.bytes 8], [j]⟩, .addi (Fr.ofInt 1),
       .dup 1, .dup 1, .lt, .branch 2, .pop, .jmp 2, .swap 0, .pop, .ins false 1, .ins true 1], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hh, hj, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hh, hj, Exec.blank, fieldKey]
     rfl
   · have hk := ofAligned_byteKey hb
     have hk0 := ofFields_key0
@@ -216,7 +219,7 @@ theorem MerkleTree.insertHashIndex_full (t : MerkleTree d α) (h : Bytes 32) (hs
       .push false ⟨[.bytes 8], [j]⟩, .push true ⟨[.bytes 32], hs⟩, .ins false 2,
       .idx false true [⟨[.bytes 1], [Fr.ofInt 1]⟩], .push false ⟨[.bytes 8], [j]⟩, .addi (Fr.ofInt 1),
       .dup 1, .dup 1, .lt, .branch 2, .pop, .jmp 2, .swap 0, .pop, .ins false 1, .ins true 1], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hh, hj, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hh, hj, Exec.blank, fieldKey]
     rfl
   · have hk := ofAligned_byteKey hb
     have hk0 := ofFields_key0
@@ -268,7 +271,7 @@ theorem Map.map_counter_increment_spec (mp : Map κ (Map κ₂ Counter)) (a : Li
   rw [evalList_eq_mapM] at hk hk₂
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt mp.index]⟩, ⟨alignOf κ, ks⟩, ⟨alignOf κ₂, ks₂⟩], .addi j,
     .ins true 3], ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, hk₂, hj, Exec.blank, fieldKey, Expr.eval]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, hk, hk₂, hj, Exec.blank, fieldKey]
   · have hkey := ofAligned_byteKey hb
     simp only [AV.ofAligned] at hkey
     rw [LedgerState.WF] at hwf

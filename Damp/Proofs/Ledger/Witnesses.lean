@@ -7,6 +7,9 @@ footprint of its witness (`Damp/Executor/Witnesses.lean`), and what survives it.
 * `step_witness_keeps`: a witness that keeps the ledger leaves it as it was.
 * `step_witness_ctx`: `createZswapOutput` (`CtxSlotWriter 1`) changes only
   call-context slot 1.
+* `step_asks_rel`, `step_asks_keeps`, `step_asks_map`, `step_asks_ctx`: the
+  same of any statement that asks a witness (`Stmt.witnessName?`), a typed
+  witness statement included; the `step_witness_*` are these at `.witness`.
 * `readSpec_ctx_frame`: a read of the call context whose first key is a
   constant other than 1 answers the same after such a change.
 -/
@@ -21,109 +24,116 @@ open Damp.Zkir (Prims)
 
 variable {ω σ : Type}
 
+/-- The witness a witness statement asks, plain or typed. -/
+def _root_.Damp.IR.Stmt.witnessName? : Stmt → Option String
+  | .witness _ name _ _ _ | .witnessTyped _ name _ _ _ => some name
+  | _ => none
+
 /-- **What a witness statement does to the ledger is what its oracle does**: a
     reflexive relation `R` that holds between every ledger state the witness
     `name` is asked in and the one it returns holds between the executor's
-    ledger states before and after the statement. -/
+    ledger states before and after the statement, plain or typed. -/
+theorem step_asks_rel (p : Prims) (O : Oracles ω σ) (R : σ → σ → Prop) (hrefl : ∀ l, R l l)
+    {name : String} (hR : ∀ args x l r x' l', O.witness name args x l = some (r, x', l') → R l l')
+    {s s' : State ω σ} {st : Stmt} (hn : st.witnessName? = some name)
+    (h : Exec.step p O s st = some s') : R s.ledger s'.ledger := by
+  cases st with
+  | witness guard n args outs shape | witnessTyped guard n args outs shape =>
+    cases hn
+    simp only [Exec.step, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff] at h
+    obtain ⟨g, -, h⟩ := h
+    split at h
+    · split at h
+      · simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨a, -, ⟨vals, x', l'⟩, hw, h⟩ := h
+        split at h <;> cases h
+        exact hR _ _ _ _ _ _ hw
+      · cases h; exact hrefl _
+    · simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨b, -, h⟩ := h
+      split at h
+      · simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨a, -, ⟨vals, x', l'⟩, hw, env, -, h⟩ := h
+        cases h; exact hR _ _ _ _ _ _ hw
+      · simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨env, -, h⟩ := h
+        cases h; exact hrefl _
+  | _ => cases hn
+
 theorem step_witness_rel (p : Prims) (O : Oracles ω σ) (R : σ → σ → Prop) (hrefl : ∀ l, R l l)
     {name : String} (hR : ∀ args x l r x' l', O.witness name args x l = some (r, x', l') → R l l')
     {s s' : State ω σ} {guard : Expr} {args : List Expr} {outs : List (Var × Option Range)} {shape : Shape}
-    (h : Exec.step p O s (.witness guard name args outs shape) = some s') : R s.ledger s'.ledger := by
-  simp only [Exec.step] at h
-  cases hg : guard.eval p s.env with
-  | none => simp [hg] at h
-  | some g =>
-    simp only [hg, Option.bind_eq_bind, Option.bind_some] at h
-    split at h
-    · split at h
-      · cases ha : Expr.evalList p s.env args with
-        | none => simp [ha] at h
-        | some a =>
-          cases hw : O.witness name a s.private_ s.ledger with
-          | none => simp [ha, hw] at h
-          | some r =>
-            obtain ⟨vals, w', l'⟩ := r
-            simp only [ha, hw, Option.bind_some] at h
-            split at h
-            · cases h; exact hR _ _ _ _ _ _ hw
-            · simp at h
-      · cases h; exact hrefl _
-    · cases hb : asBool g with
-      | none => simp [hb] at h
-      | some b =>
-        simp only [hb, Option.bind_some] at h
-        split at h
-        · cases ha : Expr.evalList p s.env args with
-          | none => simp [ha] at h
-          | some a =>
-            cases hw : O.witness name a s.private_ s.ledger with
-            | none => simp [ha, hw] at h
-            | some r =>
-              obtain ⟨vals, w', l'⟩ := r
-              simp only [ha, hw, Option.bind_some] at h
-              cases he : assign s.env outs vals with
-              | none => simp [he] at h
-              | some env => simp [he] at h; cases h; exact hR _ _ _ _ _ _ hw
-        · cases he : assign s.env outs (outs.map fun _ => 0) with
-          | none => simp [he] at h
-          | some env => simp [he] at h; cases h; exact hrefl _
+    (h : Exec.step p O s (.witness guard name args outs shape) = some s') : R s.ledger s'.ledger :=
+  step_asks_rel p O R hrefl hR rfl h
+
+/-- A witness that keeps the ledger leaves it as it was, asked by a plain or a typed statement. -/
+theorem step_asks_keeps (p : Prims) (O : Oracles ω σ) {name : String} (hk : KeepsLedger O.witness name)
+    {s s' : State ω σ} {st : Stmt} (hn : st.witnessName? = some name)
+    (h : Exec.step p O s st = some s') : s'.ledger = s.ledger :=
+  step_asks_rel p O (fun l l' => l' = l) (fun _ => rfl) (fun args x l r x' l' hw => hk args x l r x' l' hw) hn h
 
 theorem step_witness_keeps (p : Prims) (O : Oracles ω σ) {name : String} (hk : KeepsLedger O.witness name)
     {s s' : State ω σ} {guard : Expr} {args : List Expr} {outs : List (Var × Option Range)} {shape : Shape}
     (h : Exec.step p O s (.witness guard name args outs shape) = some s') : s'.ledger = s.ledger :=
-  (step_witness_rel p O (fun l l' => l' = l) (fun _ => rfl) (fun args x l r x' l' hw => hk args x l r x' l' hw) h)
+  step_asks_keeps p O hk rfl h
 
 /-- **A witness statement run on another ledger state**: if the witness's
     answers from `l` are its answers from `s.ledger` with `φ` applied to the
-    ledger state they return, and `φ s.ledger = l`, then the statement run from
-    `l` is the statement run from `s.ledger` with `φ` applied to the ledger
-    state it leaves. -/
-theorem step_witness_map (p : Prims) (O : Oracles ω σ) (φ : σ → σ) (s : State ω σ) (l : σ)
+    ledger state they return, and `φ s.ledger = l`, then the statement, plain
+    or typed, run from `l` is the statement run from `s.ledger` with `φ`
+    applied to the ledger state it leaves. -/
+theorem step_asks_map (p : Prims) (O : Oracles ω σ) (φ : σ → σ) (s : State ω σ) (l : σ)
     (hφ : φ s.ledger = l) {name : String}
     (hW : ∀ a x, O.witness name a x l = (O.witness name a x s.ledger).map fun (r, x', l') => (r, x', φ l'))
-    (guard : Expr) (args : List Expr) (outs : List (Var × Option Range)) (shape : Shape) :
-    Exec.step p O { s with ledger := l } (.witness guard name args outs shape) =
-      (Exec.step p O s (.witness guard name args outs shape)).map fun r => { r with ledger := φ r.ledger } := by
+    {st : Stmt} (hn : st.witnessName? = some name) :
+    Exec.step p O { s with ledger := l } st =
+      (Exec.step p O s st).map fun r => { r with ledger := φ r.ledger } := by
   obtain ⟨env, priv, pub, groups, private_, ledger⟩ := s
   simp only at hφ hW
   subst hφ
-  simp only [Exec.step]
-  cases hg : guard.eval p env with
-  | none => simp
-  | some gv =>
-    simp only [Option.bind_some, Option.bind_eq_bind]
-    by_cases ho : outs.isEmpty
-    · simp only [ho, ite_true]
-      by_cases h1 : gv = 1
-      · simp only [h1, ite_true]
-        cases ha : Expr.evalList p env args with
-        | none => simp
-        | some xs =>
-          simp only [Option.bind_some, hW]
+  cases st with
+  | witness guard n args outs shape | witnessTyped guard n args outs shape =>
+    cases hn
+    simp only [Exec.step]
+    cases hg : guard.eval p env with
+    | none => simp
+    | some gv =>
+      simp only [Option.bind_some, Option.bind_eq_bind]
+      by_cases ho : outs.isEmpty
+      · simp only [ho, ite_true]
+        by_cases h1 : gv = 1
+        · simp only [h1, ite_true, Option.map_bind]
+          refine congrArg _ (funext fun xs => ?_)
+          simp only [Function.comp, hW]
           cases hw : O.witness name xs private_ ledger with
           | none => simp
           | some res =>
             obtain ⟨vals, x', l'⟩ := res
             by_cases he : vals.isEmpty <;> simp [he]
-      · simp [h1]
-    · simp only [ho, Bool.false_eq_true, ite_false]
-      cases hb : asBool gv with
-      | none => simp
-      | some b =>
-        cases b
-        · simp
-          cases Exec.assign env outs (outs.map fun _ => 0) <;> simp
-        · simp only [Option.bind_some, ite_true]
-          cases ha : Expr.evalList p env args with
-          | none => simp
-          | some xs =>
-            simp only [Option.bind_some, hW]
+        · simp [h1]
+      · simp only [ho, Bool.false_eq_true, ite_false]
+        cases hb : asBool gv with
+        | none => simp
+        | some b =>
+          cases b
+          · simp [Option.map_bind, Function.comp_def]
+          · simp only [Option.bind_some, ite_true, Option.map_bind]
+            refine congrArg _ (funext fun xs => ?_)
+            simp only [Function.comp, hW]
             cases hw : O.witness name xs private_ ledger with
             | none => simp
             | some res =>
               obtain ⟨vals, x', l'⟩ := res
-              simp only [Option.map_some, Option.bind_some]
-              cases Exec.assign env outs vals <;> simp
+              simp [Option.map_bind, Function.comp_def]
+  | _ => cases hn
+
+theorem step_witness_map (p : Prims) (O : Oracles ω σ) (φ : σ → σ) (s : State ω σ) (l : σ)
+    (hφ : φ s.ledger = l) {name : String}
+    (hW : ∀ a x, O.witness name a x l = (O.witness name a x s.ledger).map fun (r, x', l') => (r, x', φ l'))
+    (guard : Expr) (args : List Expr) (outs : List (Var × Option Range)) (shape : Shape) :
+    Exec.step p O { s with ledger := l } (.witness guard name args outs shape) =
+      (Exec.step p O s (.witness guard name args outs shape)).map fun r => { r with ledger := φ r.ledger } :=
+  step_asks_map p O φ s l hφ hW rfl
 
 end Damp.Exec
 
@@ -153,12 +163,18 @@ theorem CtxSlotWriter.step {k : Nat} {W : WitnessOracle ω LedgerState} {n : Str
     obtain ⟨-, -, rfl⟩ := hw
     exact ⟨rfl, rfl, hk _ _ _ _ _ _ hgx⟩
 
-/-- **`createZswapOutput` changes at most call-context slot `k`** of the executor's ledger state. -/
+/-- **`createZswapOutput` changes at most call-context slot `k`** of the executor's ledger state,
+    asked by a plain or a typed statement. -/
+theorem step_asks_ctx (p : Prims) {k : Nat} {W : WitnessOracle ω LedgerState} {H : Hooks} {name : String}
+    (hW : CtxSlotWriter k W name) {s s' : State ω LedgerState} {st : Stmt} (hn : st.witnessName? = some name)
+    (h : Exec.step p (oracles H W) s st = some s') : CtxStep k s.ledger s'.ledger :=
+  step_asks_rel p (oracles H W) (CtxStep k) (CtxStep.refl k) hW.step hn h
+
 theorem step_witness_ctx (p : Prims) {k : Nat} {W : WitnessOracle ω LedgerState} {H : Hooks} {name : String}
     (hW : CtxSlotWriter k W name)
     {s s' : State ω LedgerState} {guard : Expr} {args : List Expr} {outs : List (Var × Option Range)} {shape : Shape}
     (h : Exec.step p (oracles H W) s (.witness guard name args outs shape) = some s') : CtxStep k s.ledger s'.ledger :=
-  step_witness_rel p (oracles H W) (CtxStep k) (CtxStep.refl k) hW.step h
+  step_asks_ctx p hW rfl h
 
 /-- **Sees and changes only the call context**: the witness `n`'s answer, the
     private state afterwards and the new call context depend on its arguments,

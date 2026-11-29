@@ -5,12 +5,19 @@ Expressions are flattened to one instruction per operation, operands first and
 left to right, sharing repeated subexpressions. Each ledger statement becomes
 its reads as `public_input`s followed by one `impact` per VM instruction.
 
+Typed values (`Expr.zop`, the typed statements, typed inputs and outputs) are
+emitted as the ZKIR instructions of the same meaning. The native operations
+of the IR have no value on a typed operand, but several of the instructions
+they are emitted as do (`add` also adds curve points), so a circuit that uses
+a possibly typed value there is refused (`needNative`).
+
 The functions here are written without a state monad: each takes the emitter
 state and returns the instructions it adds and the new state. That is what
 `Damp/Proofs/Emit.lean` reasons about, and it is the code that runs.
 -/
 import Damp.IR.Basic
 import Damp.IR.Disclosure
+import Damp.IR.LedgerCheck
 import Damp.Zkir.Checks
 import Damp.Optimize.Bounds
 
@@ -34,88 +41,150 @@ def finish (e : Expr) (hint : String) (mk : Ident → Instr) (pre : List Instr) 
   let out : Ident := ⟨hint, s.next⟩
   (.var out, pre ++ [mk out], { s with next := s.next + 1, memo := (e, .var out) :: s.memo })
 
+/-- Whether an expression's value, when it has one, is certainly a native field
+    element, given the variables that may hold a typed value. -/
+def isNative (typed : List Var) : Expr → Bool
+  | .var v => !typed.contains v
+  | .disclose e => isNative typed e
+  | .zop op _ =>
+      match op with
+      | .testEq | .not | .reconstituteField _ => true
+      | _ => false
+  | _ => true
+
+/-- Refuse code unless one of `es` certainly has a native value. The ZKIR
+    `add`, `mul`, `neg`, `test_eq`, `cond_select` and `constrain_eq` also take
+    typed operands, where the native IR operation they are emitted for has no
+    value; with one operand certainly native, the instruction fails on a typed
+    one as the IR does. Likewise a value that no instruction looks at must
+    certainly be native where the IR asks for a field element. -/
+def needNative {α : Type} (typed : List Var) (es : List Expr) (r : Res α) : Res α :=
+  if es.any (isNative typed) then r
+  else .error "a typed value is used where a field element is expected"
+
+/-- The instruction computing a typed operation of the operands into a
+    register, when there are as many operands as the operation takes. -/
+def zopInstr : ZOp → List Operand → Option (Ident → Instr)
+  | .copy, [a] => some (Instr.copy · a)
+  | .loadConstant ty enc, [] => some (Instr.loadConstant ty enc ·)
+  | .condSelect, [c, a, b] => some (Instr.condSelect · c a b)
+  | .testEq, [a, b] => some (Instr.testEq · a b)
+  | .add, [a, b] => some (Instr.add · a b)
+  | .mul, [a, b] => some (Instr.mul · a b)
+  | .neg, [a] => some (Instr.neg · a)
+  | .inv, [a] => some (Instr.inv · a)
+  | .not, [a] => some (Instr.not · a)
+  | .reconstituteField bits, [d, m] => some (Instr.reconstituteField · d m bits)
+  | .byteHash .persistent align, os => some (Instr.persistentHash · align os)
+  | .byteHash .keccak256 align, os => some (Instr.keccak256 · align os)
+  | .byteHash .sha512 align, os => some (Instr.sha512 · align os)
+  | .bytesFromNatives len, os => some (Instr.bytesFromNatives · os len)
+  | .toBytes, [a] => some (Instr.toBytes · a)
+  | .intoBytes32, [a] => some (Instr.intoBytes32 · a)
+  | .fromBytes ty, [a] => some (Instr.fromBytes ty · a)
+  | .fromBytes32 ty, [a] => some (Instr.fromBytes32 ty · a)
+  | .reverseBytes, [a] => some (Instr.reverseBytes · a)
+  | .reverse, [a] => some (Instr.reverse · a)
+  | .bytes32FromLowHigh, [lo, hi] => some (Instr.bytes32FromLowHigh · (lo, hi))
+  | .slice start len, [a] => some (Instr.slice · a start len)
+  | .nth idx, [a] => some (Instr.nth · a idx)
+  | .concat, os => some (Instr.concat · os)
+  | .boolAnd, os => some (Instr.and · os)
+  | .boolOr, os => some (Instr.or · os)
+  | .boolXor, os => some (Instr.xor · os)
+  | .ecMul, [a, scalar] => some (Instr.ecMul · a scalar)
+  | .ecMulGen, [scalar] => some (Instr.ecMulGenerator · scalar)
+  | .hashToCurve, os => some (Instr.hashToCurve · os)
+  | .fromCoords, [x, y] => some (Instr.fromCoordinates · (x, y))
+  | .jubjubScalarFromNative, [a] => some (Instr.jubjubScalarFromNative · a)
+  | _, _ => none
+
 mutual
-def expr (hint : String) : Expr → State → Res Operand
+def expr (typed : List Var) (hint : String) : Expr → State → Res Operand
   | .var v, s =>
       match s.vars.lookup v with
       | some o => .ok (o, [], s)
       | none => .error s!"variable {v} used before it is bound"
   | .const c, s => .ok (.imm c, [], s)
   | .invalid msg, _ => .error msg
-  | .disclose e, s => expr hint e s
+  | .disclose e, s => expr typed hint e s
   | e@(.add a b), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr "t" a s with
+        match expr typed "t" a s with
         | .error m => .error m
         | .ok (a', is1, s1) =>
-          match expr "t" b s1 with
+          match expr typed "t" b s1 with
           | .error m => .error m
-          | .ok (b', is2, s2) => .ok (finish e hint (Instr.add · a' b') (is1 ++ is2) s2)
+          | .ok (b', is2, s2) =>
+              needNative typed [a, b] (.ok (finish e hint (Instr.add · a' b') (is1 ++ is2) s2))
   | e@(.mul a b), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr "t" a s with
+        match expr typed "t" a s with
         | .error m => .error m
         | .ok (a', is1, s1) =>
-          match expr "t" b s1 with
+          match expr typed "t" b s1 with
           | .error m => .error m
-          | .ok (b', is2, s2) => .ok (finish e hint (Instr.mul · a' b') (is1 ++ is2) s2)
+          | .ok (b', is2, s2) =>
+              needNative typed [a, b] (.ok (finish e hint (Instr.mul · a' b') (is1 ++ is2) s2))
   | e@(.neg a), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr "t" a s with
+        match expr typed "t" a s with
         | .error m => .error m
-        | .ok (a', is1, s1) => .ok (finish e hint (Instr.neg · a') is1 s1)
+        | .ok (a', is1, s1) => needNative typed [a] (.ok (finish e hint (Instr.neg · a') is1 s1))
   | e@(.lt bits a b), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr "t" a s with
+        match expr typed "t" a s with
         | .error m => .error m
         | .ok (a', is1, s1) =>
-          match expr "t" b s1 with
+          match expr typed "t" b s1 with
           | .error m => .error m
           | .ok (b', is2, s2) => .ok (finish e hint (Instr.lessThan · a' b' bits) (is1 ++ is2) s2)
   | e@(.eq a b), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr "t" a s with
+        match expr typed "t" a s with
         | .error m => .error m
         | .ok (a', is1, s1) =>
-          match expr "t" b s1 with
+          match expr typed "t" b s1 with
           | .error m => .error m
-          | .ok (b', is2, s2) => .ok (finish e hint (Instr.testEq · a' b') (is1 ++ is2) s2)
+          | .ok (b', is2, s2) =>
+              needNative typed [a, b] (.ok (finish e hint (Instr.testEq · a' b') (is1 ++ is2) s2))
   | e@(.select c a b), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr "t" c s with
+        match expr typed "t" c s with
         | .error m => .error m
         | .ok (c', is0, s0) =>
-          match expr "t" a s0 with
+          match expr typed "t" a s0 with
           | .error m => .error m
           | .ok (a', is1, s1) =>
-            match expr "t" b s1 with
+            match expr typed "t" b s1 with
             | .error m => .error m
             | .ok (b', is2, s2) =>
-                .ok (finish e hint (Instr.condSelect · c' a' b') (is0 ++ is1 ++ is2) s2)
+                needNative typed [a, b]
+                  (.ok (finish e hint (Instr.condSelect · c' a' b') (is0 ++ is1 ++ is2) s2))
   | e@(.hash xs), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match exprs xs s with
+        match exprs typed xs s with
         | .error m => .error m
         | .ok (xs', is1, s1) => .ok (finish e hint (Instr.transientHash · xs') is1 s1)
   | e@(.phash high align xs), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match exprs xs s with
+        match exprs typed xs s with
         | .error m => .error m
         | .ok (xs', is1, s1) =>
             -- One hash yields both halves: `bytes_into_natives` returns the low
@@ -131,7 +200,7 @@ def expr (hint : String) : Expr → State → Res Operand
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr "t" a s with
+        match expr typed "t" a s with
         | .error m => .error m
         | .ok (a', is1, s1) =>
             -- One instruction yields both the quotient and the remainder.
@@ -141,13 +210,23 @@ def expr (hint : String) : Expr → State → Res Operand
               is1 ++ [.divModPowerOfTwo [q, r] a' bits],
               { s1 with next := s1.next + 2, memo :=
                   (Expr.divmod true bits a, .var q) :: (Expr.divmod false bits a, .var r) :: s1.memo })
-def exprs : List Expr → State → Res (List Operand)
+  | e@(.zop op args), s =>
+      match s.memo.lookup e with
+      | some o => .ok (o, [], s)
+      | none =>
+        match exprs typed args s with
+        | .error m => .error m
+        | .ok (os, is1, s1) =>
+          match zopInstr op os with
+          | some mk => .ok (finish e hint mk is1 s1)
+          | none => .error s!"{reprStr op} is given {os.length} operands"
+def exprs (typed : List Var) : List Expr → State → Res (List Operand)
   | [], s => .ok ([], [], s)
   | x :: xs, s =>
-      match expr "t" x s with
+      match expr typed "t" x s with
       | .error m => .error m
       | .ok (x', is1, s1) =>
-        match exprs xs s1 with
+        match exprs typed xs s1 with
         | .error m => .error m
         | .ok (xs', is2, s2) => .ok (x' :: xs', is1 ++ is2, s2)
 end
@@ -174,9 +253,9 @@ def bindVar (v : Var) (o : Operand) (s : State) : Except String State :=
   else .ok { s with vars := (v, o) :: s.vars }
 
 /-- One input instruction per variable, each followed by its range check. -/
-def reads (mk : Ident → Instr) : List (Var × Option Range) → State → Res Unit
+def reads (mk : IrType → Ident → Instr) : List (Var × IrType × Option Range) → State → Res Unit
   | [], s => .ok ((), [], s)
-  | (v, range) :: rest, s =>
+  | (v, ty, range) :: rest, s =>
       let o : Ident := ⟨"t", s.next⟩
       match bindVar v (.var o) { s with next := s.next + 1 } with
       | .error m => .error m
@@ -186,18 +265,70 @@ def reads (mk : Ident → Instr) : List (Var × Option Range) → State → Res 
           | none => ([], s1)
         match reads mk rest s2 with
         | .error m => .error m
-        | .ok ((), is, s3) => .ok ((), mk o :: cs ++ is, s3)
+        | .ok ((), is, s3) => .ok ((), mk ty o :: cs ++ is, s3)
 
-/-- Compile the operands of each on-chain instruction, in order. -/
-def operands : List (List Expr) → State → Res (List (List Operand))
+/-- Give each variable a fresh register, in order. -/
+def bindFresh : List Var → State → Except String (List Ident × State)
+  | [], s => .ok ([], s)
+  | v :: vs, s =>
+      let o : Ident := ⟨"t", s.next⟩
+      match bindVar v (.var o) { s with next := s.next + 1 } with
+      | .error m => .error m
+      | .ok s1 =>
+        match bindFresh vs s1 with
+        | .error m => .error m
+        | .ok (os, s2) => .ok (o :: os, s2)
+
+/-- The instruction unpacking `o` into the registers `ids`, when there are as
+    many as the instruction takes. -/
+def unpackInstr : UnpackOp → Operand → List Ident → Option Instr
+  | .encode, o, ids => some (.encode o ids)
+  | .bytesIntoNatives, o, ids => some (.bytesIntoNatives ids o)
+  | .bytes32IntoLowHigh, o, [lo, hi] => some (.bytes32IntoLowHigh (lo, hi) o)
+  | .intoCoords, o, [x, y] => some (.intoCoordinates (x, y) o)
+  | _, _, _ => none
+
+/-- Unpack `o` into fresh registers, one per output variable. -/
+def unpack (op : UnpackOp) (o : Operand) (outs : List Var) (s : State) : Res Unit :=
+  match bindFresh outs s with
+  | .error m => .error m
+  | .ok (ids, s1) =>
+    match unpackInstr op o ids with
+    | some i => .ok ((), [i], s1)
+    | none => .error s!"{reprStr op} is given {outs.length} outputs"
+
+/-- One `public_input` per typed ledger read, each followed by the `encode` of
+    the value into its encoded variables unless it is a native read that is its
+    own encoding (`IR.readLedgerTyped`). -/
+def ledgerReads (g : Option Operand) : List (Var × IrType × List Var) → State → Res Unit
+  | [], s => .ok ((), [], s)
+  | (v, ty, encVars) :: rest, s =>
+      let o : Ident := ⟨"t", s.next⟩
+      match bindVar v (.var o) { s with next := s.next + 1 } with
+      | .error m => .error m
+      | .ok s1 =>
+        match (if ty == .native && encVars == [v] then .ok ((), [], s1)
+          else unpack .encode (.var o) encVars s1) with
+        | .error m => .error m
+        | .ok ((), es, s2) =>
+          match ledgerReads g rest s2 with
+          | .error m => .error m
+          | .ok ((), is, s3) => .ok ((), .publicInput ty o g :: es ++ is, s3)
+
+/-- Compile the operands of each on-chain instruction, in order. Every operand
+    must certainly be native: an `impact` whose guard does not hold does not
+    look at its operands, where the IR still asks for field elements. -/
+def operands (typed : List Var) : List (List Expr) → State → Res (List (List Operand))
   | [], s => .ok ([], [], s)
   | xs :: rest, s =>
-      match exprs xs s with
+      match exprs typed xs s with
       | .error m => .error m
       | .ok (os, is1, s1) =>
-        match operands rest s1 with
+        match operands typed rest s1 with
         | .error m => .error m
-        | .ok (oss, is2, s2) => .ok (os :: oss, is1 ++ is2, s2)
+        | .ok (oss, is2, s2) =>
+            if xs.all (isNative typed) then .ok (os :: oss, is1 ++ is2, s2)
+            else .error "a typed value is used where a field element is expected"
 
 /-- A check `constrain (a + k) zero` with `k` a constant, as `(a, k)`: emitted
     as one `constrain_eq a (-k)` instead of an `add` and a `constrain_eq`
@@ -218,65 +349,115 @@ def zeroDiff : Expr → Range → Option (Expr × Expr)
 /-- The immediate `-k`, as the canonical field element. -/
 def negImm (k : Int) : Operand := .imm ((-(Fr.ofInt k)).val : Int)
 
-def stmt : Stmt → State → Res Unit
+/-- A witness call: the guard, then one `private_input` per result, each
+    followed by its range check. With nothing to read no instruction looks at
+    the guard, so it must certainly be native. -/
+def witnessCall (typed : List Var) (guard : Expr) (outs : List (Var × IrType × Option Range))
+    (s : State) : Res Unit :=
+  match expr typed "t" guard s with
+  | .error m => .error m
+  | .ok (g, is, s1) =>
+    match reads (fun ty o => .privateInput ty o (optGuard g)) outs s1 with
+    | .error m => .error m
+    | .ok ((), rs, s2) =>
+        if outs.isEmpty then needNative typed [guard] (.ok ((), is ++ rs, s2))
+        else .ok ((), is ++ rs, s2)
+
+/-- A ledger statement: the guard, its reads, the operands of every
+    instruction, then one `impact` per instruction. With nothing to read or run
+    no instruction looks at the guard, so it must certainly be native. -/
+def ledgerCall (typed : List Var) (guard : Expr) (rds : List (Var × IrType × List Var))
+    (ops : List (Impact.Op Expr)) (s : State) : Res Unit :=
+  match expr typed "t" guard s with
+  | .error m => .error m
+  | .ok (g, is, s1) =>
+    match ledgerReads (optGuard g) rds s1 with
+    | .error m => .error m
+    | .ok ((), rs, s2) =>
+      -- Operands of every instruction are computed before the first `impact`.
+      match operands typed (ops.map fun op => op.encode Expr.const) s2 with
+      | .error m => .error m
+      | .ok (oss, os, s3) =>
+          if rds.isEmpty && ops.isEmpty then
+            needNative typed [guard] (.ok ((), is ++ rs ++ os ++ oss.map (Instr.impact g), s3))
+          else .ok ((), is ++ rs ++ os ++ oss.map (Instr.impact g), s3)
+
+/-- A native witness result, as a typed one. -/
+def typedOut (o : Var × Option Range) : Var × IrType × Option Range := (o.1, .native, o.2)
+
+/-- A native ledger read, as a typed one that is its own encoding. -/
+def typedRead (v : Var) : Var × IrType × List Var := (v, .native, [v])
+
+/-- `typed` lists the variables that may hold a typed value (`Circuit.typedVars`). -/
+def stmt (typed : List Var) : Stmt → State → Res Unit
   | .bind v hint e, s =>
-      match expr hint e s with
+      match expr typed hint e s with
       | .error m => .error m
       | .ok (o, is, s1) =>
         match bindVar v o s1 with
         | .error m => .error m
-        | .ok s2 => .ok ((), is, s2)
+        | .ok s2 => needNative typed [e] (.ok ((), is, s2))
   | .assert cond _, s =>
-      match expr "t" cond s with
+      match expr typed "t" cond s with
       | .error m => .error m
       | .ok (o, is, s1) => .ok ((), is ++ [.assert o], s1)
   | .constrain e r, s =>
       match zeroShift e r with
       | some (a, k) =>
-          match expr "t" a s with
+          match expr typed "t" a s with
           | .error m => .error m
           | .ok (o, is, s1) => .ok ((), is ++ [.constrainEq o (negImm k)], s1)
       | none =>
       match zeroDiff e r with
       | some (a, b) =>
-          match expr "t" a s with
+          match expr typed "t" a s with
           | .error m => .error m
           | .ok (oa, is1, s1) =>
-            match expr "t" b s1 with
+            match expr typed "t" b s1 with
             | .error m => .error m
-            | .ok (ob, is2, s2) => .ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2)
+            | .ok (ob, is2, s2) =>
+                needNative typed [a, b] (.ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2))
       | none =>
-      match expr "t" e s with
+      match expr typed "t" e s with
       | .error m => .error m
       | .ok (o, is, s1) =>
         let (cs, s2) := constrain o r s1
         .ok ((), is ++ cs, s2)
   | .witness guard _ _ outs _, s =>
-      match expr "t" guard s with
-      | .error m => .error m
-      | .ok (g, is, s1) =>
-        match reads (fun o => .privateInput .native o (optGuard g)) outs s1 with
-        | .error m => .error m
-        | .ok ((), rs, s2) => .ok ((), is ++ rs, s2)
+      witnessCall typed guard (outs.map typedOut) s
   | .ledger guard rds ops, s =>
-      match expr "t" guard s with
+      ledgerCall typed guard (rds.map typedRead) ops s
+  | .bindVal v hint e, s =>
+      match expr typed hint e s with
       | .error m => .error m
-      | .ok (g, is, s1) =>
-        match reads (fun o => .publicInput .native o (optGuard g)) (rds.map fun v => (v, none)) s1 with
+      | .ok (o, is, s1) =>
+        match bindVar v o s1 with
         | .error m => .error m
-        | .ok ((), rs, s2) =>
-          -- Operands of every instruction are computed before the first `impact`.
-          match operands (ops.map fun op => op.encode Expr.const) s2 with
-          | .error m => .error m
-          | .ok (oss, os, s3) => .ok ((), is ++ rs ++ os ++ oss.map (Instr.impact g), s3)
+        | .ok s2 => .ok ((), is, s2)
+  | .constrainEq a b, s =>
+      match expr typed "t" a s with
+      | .error m => .error m
+      | .ok (oa, is1, s1) =>
+        match expr typed "t" b s1 with
+        | .error m => .error m
+        | .ok (ob, is2, s2) => .ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2)
+  | .unpack op input outs, s =>
+      match expr typed "t" input s with
+      | .error m => .error m
+      | .ok (o, is, s1) =>
+        match unpack op o outs s1 with
+        | .error m => .error m
+        | .ok ((), us, s2) => .ok ((), is ++ us, s2)
+  | .witnessTyped guard _ _ outs _, s => witnessCall typed guard outs s
+  | .ledgerTyped guard rds ops, s => ledgerCall typed guard rds ops s
 
-def stmts : List Stmt → State → Res Unit
+def stmts (typed : List Var) : List Stmt → State → Res Unit
   | [], s => .ok ((), [], s)
   | st :: rest, s =>
-      match stmt st s with
+      match stmt typed st s with
       | .error m => .error m
       | .ok ((), is1, s1) =>
-        match stmts rest s1 with
+        match stmts typed rest s1 with
         | .error m => .error m
         | .ok ((), is2, s2) => .ok ((), is1 ++ is2, s2)
 
@@ -290,20 +471,20 @@ def inputs : List Input → State → Except String (List (Ident × IrType) × S
       | .ok s1 =>
         match inputs rest s1 with
         | .error m => .error m
-        | .ok (ins, s2) => .ok ((n, IrType.native) :: ins, s2)
+        | .ok (ins, s2) => .ok ((n, i.ty) :: ins, s2)
 
 /-- Emit a circuit exactly as given. -/
 def circuitCore (c : Circuit) : Except String IrSource :=
   match inputs c.inputs {} with
   | .error m => .error m
   | .ok (ins, s0) =>
-    match stmts c.body.toList s0 with
+    match stmts c.typedVars c.body.toList s0 with
     | .error m => .error m
     | .ok ((), body, s1) =>
-      match exprs c.outputs s1 with
+      match exprs c.typedVars (c.outputs.map Prod.fst) s1 with
       | .error m => .error m
       | .ok (outs, tail, _) =>
-          .ok { inputs := ins, outputs := c.outputs.map fun _ => .native,
+          .ok { inputs := ins, outputs := c.outputs.map Prod.snd, commCommitment := c.commCommitment,
                 instructions := (body ++ tail ++ if outs.isEmpty then [] else [Instr.output outs]).toArray }
 
 /-- Variables a statement reads. -/
@@ -312,8 +493,12 @@ def uses : Stmt → List Var
   | .assert c _ => c.vars
   | .constrain e _ => e.vars
   | .witness g _ args _ _ => g.vars ++ Expr.varsList args
-  | .ledger g _ ops =>
+  | .ledger g _ ops | .ledgerTyped g _ ops =>
       g.vars ++ ops.flatMap fun op => (op.encode Expr.const).flatMap Expr.vars
+  | .bindVal _ _ e => e.vars
+  | .constrainEq a b => a.vars ++ b.vars
+  | .unpack _ input _ => input.vars
+  | .witnessTyped g _ args _ _ => g.vars ++ Expr.varsList args
 
 /-- Each statement with the facts known when control reaches it: the upper
     bounds `Bounds.stmt` establishes from the statements before it (range
@@ -335,28 +520,35 @@ def needsBool : Expr → List Var
   | .add a b | .mul a b | .eq a b | .lt _ a b => needsBool a ++ needsBool b
   | .neg a | .disclose a | .divmod _ _ a => needsBool a
   | .hash xs | .phash _ _ xs => needsBoolList xs
-  | .var _ | .const _ | .invalid _ => []
+  | .var _ | .const _ | .invalid _ | .zop .. => []
 def needsBoolList : List Expr → List Var
   | [] => []
   | x :: xs => needsBool x ++ needsBoolList xs
 end
 
 /-- Variables whose value must be 0 or 1 for the statement to run: those of its
-    expressions, an asserted variable, and the guard of a witness call or
-    ledger statement that reads or runs something. -/
+    native expressions, an asserted variable, and the guard of a witness call
+    or ledger statement that reads or runs something. -/
 def stmtNeedsBool : Stmt → List Var
   | .bind _ _ e => needsBool e
   | .assert c _ => varOf c ++ needsBool c
   | .constrain e _ => needsBool e
   | .witness g _ _ outs _ => (if outs.isEmpty then [] else varOf g) ++ needsBool g
   | .ledger g reads ops => (if reads.isEmpty && ops.isEmpty then [] else varOf g) ++ needsBool g
+  | .witnessTyped g _ _ outs _ => (if outs.isEmpty then [] else varOf g) ++ needsBool g
+  | .ledgerTyped g reads ops => (if reads.isEmpty && ops.isEmpty then [] else varOf g) ++ needsBool g
+  | .bindVal .. | .constrainEq .. | .unpack .. => []
 
 /-- Variables a statement may change. -/
 def defs : Stmt → List Var
   | .bind v _ _ => [v]
   | .witness _ _ _ outs _ => outs.map (·.1)
   | .ledger _ reads _ => reads
-  | _ => []
+  | .bindVal v _ _ => [v]
+  | .unpack _ _ outs => outs
+  | .witnessTyped _ _ _ outs _ => outs.map (·.1)
+  | .ledgerTyped _ reads _ => ledgerTypedBoundVars reads
+  | .assert .. | .constrain .. | .constrainEq .. => []
 
 /-- The state of the backward pass at a point: the statements kept from here
     on, the variables they (and the outputs) read, and variables every run of
@@ -394,7 +586,8 @@ def pruneList (ss : List (Stmt × IR.Bounds.UB)) (out : List Var) : Acc :=
     circuit rejects. With this, the pruned circuit means exactly the circuit
     (`Emit.pruned_run_eq`, `Damp/Proofs/Shipped.lean`). -/
 def pruneDeadBinds (c : Circuit) : Array Stmt :=
-  (pruneList (annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept.toArray
+  (pruneList (annotate (IR.Bounds.init c.inputs []) c.body.toList)
+    (c.outputs.flatMap (·.1.vars))).kept.toArray
 
 /-- The circuit that is emitted: `c` without its unused bindings that cannot fail. -/
 def pruned (c : Circuit) : Circuit := { c with body := pruneDeadBinds c }

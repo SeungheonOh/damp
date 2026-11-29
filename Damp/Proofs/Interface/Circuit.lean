@@ -13,15 +13,15 @@ variable {p : Zkir.Prims}
 /-- Running a body described by `Runs` from the start of a circuit. -/
 theorem runBody_of_Runs {ρ : Type} [Value ρ] {m : CircuitM ρ} {N : Nat} {xs priv pub : List Fr}
     {ok : Prop} [Decidable ok] {outs : List Fr}
-    (h : Runs p m { next := N } { env := fun v => xs.getD v 0, priv, pub } ok (fun r env => Value.Is p env r outs)) :
+    (h : Runs p m { next := N } { env := fun v => .native (xs.getD v 0), priv, pub } ok (fun r env => Value.Is p env r outs)) :
     runBody p (m.run { next := N }).2.stmts.toList (Value.toExprs (m.run { next := N }).1)
-        (fun v => xs.getD v 0) priv pub =
+        (fun v => .native (xs.getD v 0)) priv pub =
       if ok ∧ priv = [] ∧ pub = [] then some { outputs := outs, groups := [] } else none := by
   obtain ⟨-, -, T, hT, hs, hst⟩ := h
   have hT' : (m.run { next := N }).2.stmts.toList = T := by rw [hT]; rfl
   unfold runBody
   rw [hT']
-  cases he : execAll p T { env := fun v => xs.getD v 0, priv, pub } with
+  cases he : execAll p T { env := fun v => .native (xs.getD v 0), priv, pub } with
   | none =>
     have : ¬ ok := by rw [← hs, he]; simp
     simp [this]
@@ -44,7 +44,7 @@ theorem mkCircuit_run_of_Runs {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (nam
     (hlen : xs.length = (CircuitFnSpec.ranges φ).length)
     (hr : rangesHold (CircuitFnSpec.ranges φ) xs = true)
     (h : Runs p (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length))
-      { next := (CircuitFnSpec.ranges φ).length } { env := fun v => xs.getD v 0, priv, pub } ok
+      { next := (CircuitFnSpec.ranges φ).length } { env := fun v => .native (xs.getD v 0), priv, pub } ok
       (fun r env => Value.Is p env r outs)) :
     (mkCircuit name names f).run p xs priv pub =
       if ok ∧ priv = [] ∧ pub = [] then some { outputs := outs, groups := [] } else none := by
@@ -62,19 +62,18 @@ theorem mkCircuit_run_reject {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name
 
 /-- A `Uint m` read off an input variable means the input's number, stably, once the input
     passed its range check. -/
-theorem arg_uint_means {m : Nat} (hm : m ≤ Uint.maxBound) {k : Nat} {env : Env} {v : Var} (hv : v < k)
-    (h : (uintRange m).holds (env v) = true) :
-    Stable k env (fun e => Uint.Means p e (Value.ofExprs [Expr.var v] : Uint m) (env v).val) := by
+theorem arg_uint_means {m : Nat} (hm : m ≤ Uint.maxBound) {k : Nat} {env : Env} {v : Var} {x : Fr}
+    (hv : v < k) (hx : env v = .native x) (h : (uintRange m).holds x = true) :
+    Stable k env (fun e => Uint.Means p e (Value.ofExprs [Expr.var v] : Uint m) x.val) := by
   intro e he
-  have hv' := he v hv
   refine ⟨hm, (uintRange_holds (Uint.lt_of_le_maxBound hm) _ ▸ h |> of_decide_eq_true), ?_⟩
   show (Uint.capped m (.var v)).eval p e = _
-  rw [Uint.capped_eval hm]; show some (e v) = _; rw [← hv', Fr.ofNat_val]
+  rw [Uint.capped_eval hm, Fr.ofNat_val]; exact eval_var_native ((he v hv).symm.trans hx)
 
 /-- A `Boolean` read off an input variable that passed its range check means a truth value, stably. -/
-theorem arg_boolean_means {k : Nat} {env : Env} {v : Var} (hv : v < k) {b : Bool} (h : env v = Fr.ofBool b) :
-    Stable k env (fun e => Boolean.Is p e (Value.ofExprs [Expr.var v] : Boolean) b) := by
-  intro e he
-  show some (e v) = _; rw [← he v hv, h]
+theorem arg_boolean_means {k : Nat} {env : Env} {v : Var} (hv : v < k) {b : Bool}
+    (h : env v = .native (Fr.ofBool b)) :
+    Stable k env (fun e => Boolean.Is p e (Value.ofExprs [Expr.var v] : Boolean) b) :=
+  fun _ he => eval_var_native ((he v hv).symm.trans h)
 
 end Damp

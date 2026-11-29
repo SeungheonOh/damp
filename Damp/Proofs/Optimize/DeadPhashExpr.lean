@@ -14,7 +14,7 @@ mutual
 theorem exprPhashChecks_all_lt_255 (f : Bounds.UB) :
     ∀ (e : Expr) (st : Stmt),
       st ∈ exprPhashChecks f e → ∃ a w, st = .constrain a (.bits w) ∧ w < 255
-  | .var _, _, h | .const _, _, h | .invalid _, _, h => by simp [exprPhashChecks] at h
+  | .var _, _, h | .const _, _, h | .invalid _, _, h | .zop .., _, h => by simp [exprPhashChecks] at h
   | .add a b, st, h | .mul a b, st, h | .lt _ a b, st, h | .eq a b, st, h => by
       simp only [exprPhashChecks, List.mem_append] at h
       rcases h with h | h
@@ -84,43 +84,43 @@ theorem execAll_exprPhashChecks_fwd {f : Bounds.UB} {e₁ e₂ : Env}
       e.eval Crypto.prims e₁ = some x →
       execAll Crypto.prims (exprPhashChecks f e) { env := e₂, priv, pub, groups } =
         some { env := e₂, priv, pub, groups }
-  | .var _, _, _, _ | .const _, _, _, _ => rfl
-  | .invalid _, _, _, he => by simp [Expr.eval] at he
+  | .var _, _, _, _ | .const _, _, _, _ | .zop .., _, _, _ => rfl
+  | .invalid _, _, _, he => by simp at he
   | .neg a, x, hag, he => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_neg, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨va, ha, _⟩ := he
       exact execAll_exprPhashChecks_fwd a hag ha
   | .disclose a, x, hag, he => by
-      simp only [Expr.eval] at he
+      simp only [Expr.eval_disclose] at he
       exact execAll_exprPhashChecks_fwd a hag he
   | .divmod quot bits a, x, hag, he => by
-      simp only [Expr.eval, Option.bind_eq_bind] at he
+      simp only [Expr.eval_divmod, Option.bind_eq_bind] at he
       by_cases hb : bits ≤ 248
       · simp only [hb, ↓reduceIte, Option.bind_eq_some_iff] at he
         obtain ⟨va, ha, _⟩ := he
         exact execAll_exprPhashChecks_fwd a hag ha
       · simp [hb] at he
   | .add a b, x, hag, he | .mul a b, x, hag, he | .eq a b, x, hag, he => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_add, Expr.eval_mul, Expr.eval_eq, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨va, ha, vb, hb, _⟩ := he
       simp only [exprPhashChecks, execAll_app]
       rw [execAll_exprPhashChecks_fwd a (agree_append_left hag) ha, Option.bind_some]
       exact execAll_exprPhashChecks_fwd b (agree_append_right hag) hb
   | .lt bits a b, x, hag, he => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_lt, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨va, ha, vb, hb, _⟩ := he
       simp only [exprPhashChecks, execAll_app]
       rw [execAll_exprPhashChecks_fwd a (agree_append_left hag) ha, Option.bind_some]
       exact execAll_exprPhashChecks_fwd b (agree_append_right hag) hb
   | .select c a b, x, hag, he => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_select, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨vc, hc, va, ha, vb, hb, _⟩ := he
       simp only [exprPhashChecks, execAll_app]
       rw [execAll_exprPhashChecks_fwd c (agree_append_left (agree_append_left hag)) hc, Option.bind_some]
       rw [execAll_exprPhashChecks_fwd a (agree_append_right (agree_append_left hag)) ha, Option.bind_some]
       exact execAll_exprPhashChecks_fwd b (agree_append_right hag) hb
   | .hash xs, x, hag, he => by
-      simp only [Expr.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
+      simp only [Expr.eval_hash, Option.bind_eq_bind, Option.bind_eq_some_iff] at he
       obtain ⟨ys, hys, _⟩ := he
       exact execAll_exprPhashChecksList_fwd xs hag hys
   | .phash h al xs, x, hag, he => by
@@ -161,42 +161,42 @@ theorem eval_exprPhash_of_checks {f : Bounds.UB} {e₁ e₂ : Env}
       Agree ((exprPhashChecks f e).flatMap Emit.uses) e₁ e₂ →
       execAll Crypto.prims (exprPhashChecks f e) { env := e₂, priv, pub, groups } = some s₂ →
       s₂ = { env := e₂, priv, pub, groups } ∧ ∃ x, e.eval Crypto.prims e₁ = some x
-  | .var v, s₂, _, _, hr => by
+  | .var v, s₂, ht, _, hr => by
       simp only [exprPhashChecks, execAll, Option.some.injEq] at hr
-      exact ⟨hr.symm, e₁ v, rfl⟩
+      exact ⟨hr.symm, Bounds.totalB_eval Crypto.prims hf (.var v) (by simpa [Bounds.totalB, exprTotalWithPhash] using ht)⟩
   | .const k, s₂, _, _, hr => by
       simp only [exprPhashChecks, execAll, Option.some.injEq] at hr
       exact ⟨hr.symm, _, rfl⟩
-  | .invalid _, _, ht, _, _ => by simp [exprTotalWithPhash] at ht
+  | .invalid _, _, ht, _, _ | .zop .., _, ht, _, _ => by simp [exprTotalWithPhash] at ht
   | .add a b, s₂, ht, hag, hr => by
       simp only [exprTotalWithPhash, Bool.and_eq_true] at ht
       obtain ⟨hr1, hr2⟩ := checks_rev_left (exprPhashChecks_all_lt_255 f a) hr
       obtain ⟨_, va, ha⟩ := eval_exprPhash_of_checks hf a ht.1 (agree_append_left hag) hr1
       obtain ⟨hs2, vb, hb⟩ := eval_exprPhash_of_checks hf b ht.2 (agree_append_right hag) hr2
-      exact ⟨hs2, va + vb, by simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, ha, hb]⟩
+      exact ⟨hs2, va + vb, by simp [Option.bind_eq_bind, Option.pure_def, ha, hb]⟩
   | .mul a b, s₂, ht, hag, hr => by
       simp only [exprTotalWithPhash, Bool.and_eq_true] at ht
       obtain ⟨hr1, hr2⟩ := checks_rev_left (exprPhashChecks_all_lt_255 f a) hr
       obtain ⟨_, va, ha⟩ := eval_exprPhash_of_checks hf a ht.1 (agree_append_left hag) hr1
       obtain ⟨hs2, vb, hb⟩ := eval_exprPhash_of_checks hf b ht.2 (agree_append_right hag) hr2
-      exact ⟨hs2, va * vb, by simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, ha, hb]⟩
+      exact ⟨hs2, va * vb, by simp [Option.bind_eq_bind, Option.pure_def, ha, hb]⟩
   | .eq a b, s₂, ht, hag, hr => by
       simp only [exprTotalWithPhash, Bool.and_eq_true] at ht
       obtain ⟨hr1, hr2⟩ := checks_rev_left (exprPhashChecks_all_lt_255 f a) hr
       obtain ⟨_, va, ha⟩ := eval_exprPhash_of_checks hf a ht.1 (agree_append_left hag) hr1
       obtain ⟨hs2, vb, hb⟩ := eval_exprPhash_of_checks hf b ht.2 (agree_append_right hag) hr2
-      exact ⟨hs2, Fr.ofBool (decide (va = vb)), by simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, ha, hb]⟩
+      exact ⟨hs2, Fr.ofBool (decide (va = vb)), by simp [Option.bind_eq_bind, Option.pure_def, ha, hb]⟩
   | .neg a, s₂, ht, hag, hr => by
       obtain ⟨hs2, va, ha⟩ := eval_exprPhash_of_checks hf a ht hag hr
-      exact ⟨hs2, -va, by simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, ha]⟩
+      exact ⟨hs2, -va, by simp [Option.bind_eq_bind, Option.pure_def, ha]⟩
   | .disclose a, s₂, ht, hag, hr => by
       obtain ⟨hs2, va, ha⟩ := eval_exprPhash_of_checks hf a ht hag hr
-      exact ⟨hs2, va, by simp [Expr.eval, ha]⟩
+      exact ⟨hs2, va, by simp [ha]⟩
   | .divmod quot bits a, s₂, ht, hag, hr => by
       simp only [exprTotalWithPhash, Bool.and_eq_true, decide_eq_true_eq] at ht
       obtain ⟨hs2, va, ha⟩ := eval_exprPhash_of_checks hf a ht.2 hag hr
       exact ⟨hs2, Fr.ofNat (if quot then va.val / 2 ^ bits else va.val % 2 ^ bits),
-        by simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, ha, ht.1]⟩
+        by simp [Option.bind_eq_bind, Option.pure_def, ha, ht.1]⟩
   | .lt bits a b, s₂, ht, hag, hr => by
       simp only [exprTotalWithPhash, Bool.and_eq_true, decide_eq_true_eq] at ht
       obtain ⟨⟨⟨⟨hbits, hfa⟩, hfb⟩, hta⟩, htb⟩ := ht
@@ -206,7 +206,7 @@ theorem eval_exprPhash_of_checks {f : Bounds.UB} {e₁ e₂ : Env}
       have h1 := Bounds.fits_spec Crypto.prims hf hfa ha
       have h2 := Bounds.fits_spec Crypto.prims hf hfb hb
       refine ⟨hs2, Fr.ofBool (decide (va.val < vb.val)), ?_⟩
-      simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, ha, hb, Zkir.fitsBits, Zkir.frBits, hbits, h1, h2]
+      simp [Option.bind_eq_bind, Option.pure_def, ha, hb, Zkir.fitsBits, Zkir.frBits, hbits, h1, h2]
   | .select c a b, s₂, ht, hag, hr => by
       simp only [exprTotalWithPhash, Bool.and_eq_true] at ht
       obtain ⟨⟨⟨hbit, htc⟩, hta⟩, htb⟩ := ht
@@ -218,11 +218,11 @@ theorem eval_exprPhash_of_checks {f : Bounds.UB} {e₁ e₂ : Env}
       obtain ⟨hs2, vb, hb⟩ := eval_exprPhash_of_checks hf b htb (agree_append_right hag) hr1b
       obtain ⟨bc, hbc, _⟩ := asBool_of_zero_or_one (Bounds.isBit_spec Crypto.prims hf hbit hc)
       exact ⟨hs2, if bc then va else vb,
-        by simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, hc, ha, hb, hbc]⟩
+        by simp [Option.bind_eq_bind, Option.pure_def, hc, ha, hb, hbc]⟩
   | .hash xs, s₂, ht, hag, hr => by
       obtain ⟨hs2, ys, hys⟩ := evalList_exprPhash_of_checks hf xs ht hag hr
       exact ⟨hs2, Crypto.prims.transientHash ys,
-        by simp [Expr.eval, Option.bind_eq_bind, Option.pure_def, hys]⟩
+        by simp [Option.bind_eq_bind, Option.pure_def, hys]⟩
   | .phash h al xs, s₂, ht, hag, hr => by
       simp only [exprTotalWithPhash, Bool.and_eq_true] at ht
       obtain ⟨hs2, hck⟩ := execAll_deadPhashChecks_rev (deadPhashChecks_all_lt_255 f al xs) hr
@@ -262,7 +262,8 @@ theorem step_cases (sf : Stmt × Bounds.UB) (acc : DeadPhashAcc) :
       · have hcf : (!acc.live.contains v && exprHasPhash e && exprTotalWithPhash sf.2 e) = false :=
           Bool.eq_false_iff.mpr hc
         simp only [hcf, Bool.false_eq_true, ite_false]; exact Or.inl trivial
-  | assert _ _ | constrain _ _ | witness _ _ _ _ _ | ledger _ _ _ => exact Or.inl rfl
+  | assert _ _ | constrain _ _ | witness _ _ _ _ _ | ledger _ _ _ | bindVal _ _ _
+  | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => exact Or.inl rfl
 
 theorem foldGo_run_fwd (out : List Var) :
     ∀ (ss : List (Stmt × Bounds.UB)) (e₁ e₂ : Env) (priv pub : List Fr) (groups : List Group) (s₁ : RunState),
@@ -480,7 +481,7 @@ theorem Circuit.deadPhashExpr_run_eq (c : Circuit) (inputs priv pub : List Fr) :
   have hin : c.deadPhashExpr.inputs = c.inputs := rfl
   have hout : c.deadPhashExpr.outputs = c.outputs := rfl
   have hbody : c.deadPhashExpr.body.toList =
-      (DeadPhashExpr.foldGo (Damp.Emit.annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept := by
+      (DeadPhashExpr.foldGo (Damp.Emit.annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept := by
     simp [Circuit.deadPhashExpr]
   cases hc : c.run Crypto.prims inputs priv pub with
   | none =>
@@ -489,28 +490,28 @@ theorem Circuit.deadPhashExpr_run_eq (c : Circuit) (inputs priv pub : List Fr) :
       | some o =>
           exfalso
           simp only [Circuit.run, hin, hout, hbody, Option.bind_eq_bind] at hc hd
-          cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+          cases henv : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
           | none => simp [henv] at hd
           | some env =>
               simp only [henv, Option.bind_some] at hc hd
               cases hrun : execAll Crypto.prims
-                  (DeadPhashExpr.foldGo (Damp.Emit.annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept
+                  (DeadPhashExpr.foldGo (Damp.Emit.annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept
                   { env, priv, pub } with
               | none => simp [hrun] at hd
               | some s₂ =>
                   simp only [hrun, Option.bind_some] at hd
-                  obtain ⟨e₁', hrun₁, hag⟩ := DeadPhashExpr.foldGo_run_rev (c.outputs.flatMap Expr.vars)
-                    [] c.body.toList env env priv pub [] s₂ (Bounds.holds_nil env) (fun _ _ => rfl) hrun
+                  obtain ⟨e₁', hrun₁, hag⟩ := DeadPhashExpr.foldGo_run_rev (c.outputs.flatMap (·.1.vars))
+                    _ c.body.toList env env priv pub [] s₂
+                    (Bounds.init_holds _ c.inputs [] _ inputs (Bounds.holds_nil _) henv) (fun _ _ => rfl) hrun
                   have hgroups : ({ env, priv, pub } : RunState) = { env, priv, pub, groups := [] } := rfl
                   rw [hgroups, hrun₁] at hc
                   simp only [Option.bind_some] at hc
-                  have houts := Damp.Emit.evalList_congr Crypto.prims c.outputs
-                    (by rw [Damp.Emit.varsList_eq_flatMap]; exact hag)
+                  have houts := Damp.Emit.evalOutputs_congr Crypto.prims c.outputs hag
                   rw [houts, hd] at hc
                   cases hc
   | some o =>
       simp only [Circuit.run, hin, hout, hbody, Option.bind_eq_bind] at hc ⊢
-      cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+      cases henv : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
       | none => simp [henv] at hc
       | some env =>
           simp only [henv, Option.bind_some] at hc ⊢
@@ -518,14 +519,13 @@ theorem Circuit.deadPhashExpr_run_eq (c : Circuit) (inputs priv pub : List Fr) :
           | none => simp [hrun] at hc
           | some s₁ =>
               simp only [hrun, Option.bind_some] at hc
-              obtain ⟨e₂', hrun₂, hag⟩ := DeadPhashExpr.foldGo_run_fwd (c.outputs.flatMap Expr.vars)
-                (Damp.Emit.annotate [] c.body.toList) env env priv pub [] s₁ (fun _ _ => rfl)
+              obtain ⟨e₂', hrun₂, hag⟩ := DeadPhashExpr.foldGo_run_fwd (c.outputs.flatMap (·.1.vars))
+                (Damp.Emit.annotate (Bounds.init c.inputs []) c.body.toList) env env priv pub [] s₁ (fun _ _ => rfl)
                 (by rw [Damp.Emit.annotate_map]; exact hrun)
               have hgroups : ({ env, priv, pub } : RunState) = { env, priv, pub, groups := [] } := rfl
               rw [hgroups, hrun₂]
               simp only [Option.bind_some]
-              have houts := Damp.Emit.evalList_congr Crypto.prims c.outputs
-                (by rw [Damp.Emit.varsList_eq_flatMap]; exact hag)
+              have houts := Damp.Emit.evalOutputs_congr Crypto.prims c.outputs hag
               rw [← houts]
               exact hc
 
@@ -536,7 +536,7 @@ theorem Circuit.deadPhashExpr_exec_eq {ω σ : Type} (O : Exec.Oracles ω σ) (c
   have hin : c.deadPhashExpr.inputs = c.inputs := rfl
   have hout : c.deadPhashExpr.outputs = c.outputs := rfl
   have hbody : c.deadPhashExpr.body.toList =
-      (DeadPhashExpr.foldGo (Damp.Emit.annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept := by
+      (DeadPhashExpr.foldGo (Damp.Emit.annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept := by
     simp [Circuit.deadPhashExpr]
   cases hc : Exec.run Crypto.prims O c inputs private_ ledger with
   | none =>
@@ -545,32 +545,32 @@ theorem Circuit.deadPhashExpr_exec_eq {ω σ : Type} (O : Exec.Oracles ω σ) (c
       | some o =>
           exfalso
           simp only [Exec.run, hin, hout, hbody, Option.bind_eq_bind] at hc hd
-          cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+          cases henv : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
           | none => simp [henv] at hd
           | some env =>
               simp only [henv, Option.bind_some] at hc hd
               cases hrun : Exec.steps Crypto.prims O
-                  (DeadPhashExpr.foldGo (Damp.Emit.annotate [] c.body.toList) (c.outputs.flatMap Expr.vars)).kept
+                  (DeadPhashExpr.foldGo (Damp.Emit.annotate (Bounds.init c.inputs []) c.body.toList) (c.outputs.flatMap (·.1.vars))).kept
                   { env, private_, ledger } with
               | none => simp [hrun] at hd
               | some s₂ =>
                   simp only [hrun, Option.bind_some] at hd
-                  obtain ⟨e₁', hrun₁, hag⟩ := DeadPhashExpr.foldGo_steps_rev O (c.outputs.flatMap Expr.vars)
-                    [] c.body.toList env env [] [] [] private_ ledger s₂ (Bounds.holds_nil env)
+                  obtain ⟨e₁', hrun₁, hag⟩ := DeadPhashExpr.foldGo_steps_rev O (c.outputs.flatMap (·.1.vars))
+                    _ c.body.toList env env [] [] [] private_ ledger s₂
+                    (Bounds.init_holds _ c.inputs [] _ inputs (Bounds.holds_nil _) henv)
                     (fun _ _ => rfl) hrun
                   have hst0 : ({ env, private_, ledger } : Exec.State ω σ) =
                       { env, priv := [], pub := [], groups := [], private_, ledger } := rfl
                   rw [hst0, hrun₁] at hc
                   simp only [Option.bind_some] at hc
-                  have houts := Damp.Emit.evalList_congr Crypto.prims c.outputs
-                    (by rw [Damp.Emit.varsList_eq_flatMap]; exact hag)
+                  have houts := Damp.Emit.evalOutputs_congr Crypto.prims c.outputs hag
                   rw [houts] at hc
-                  cases hc' : Expr.evalList Crypto.prims s₂.env c.outputs with
+                  cases hc' : evalOutputs Crypto.prims s₂.env c.outputs with
                   | none => simp [hc'] at hd
                   | some outs => simp [hc'] at hc hd
   | some o =>
       simp only [Exec.run, hin, hout, hbody, Option.bind_eq_bind] at hc ⊢
-      cases henv : bindInputs (fun _ => 0) c.inputs inputs with
+      cases henv : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
       | none => simp [henv] at hc
       | some env =>
           simp only [henv, Option.bind_some] at hc ⊢
@@ -578,15 +578,14 @@ theorem Circuit.deadPhashExpr_exec_eq {ω σ : Type} (O : Exec.Oracles ω σ) (c
           | none => simp [hrun] at hc
           | some s₁ =>
               simp only [hrun, Option.bind_some] at hc
-              obtain ⟨e₂', hrun₂, hag⟩ := DeadPhashExpr.foldGo_steps_fwd O (c.outputs.flatMap Expr.vars)
-                (Damp.Emit.annotate [] c.body.toList) env env [] [] [] private_ ledger s₁ (fun _ _ => rfl)
+              obtain ⟨e₂', hrun₂, hag⟩ := DeadPhashExpr.foldGo_steps_fwd O (c.outputs.flatMap (·.1.vars))
+                (Damp.Emit.annotate (Bounds.init c.inputs []) c.body.toList) env env [] [] [] private_ ledger s₁ (fun _ _ => rfl)
                 (by rw [Damp.Emit.annotate_map]; exact hrun)
               have hst0 : ({ env, private_, ledger } : Exec.State ω σ) =
                   { env, priv := [], pub := [], groups := [], private_, ledger } := rfl
               rw [hst0, hrun₂]
               simp only [Option.bind_some]
-              have houts := Damp.Emit.evalList_congr Crypto.prims c.outputs
-                (by rw [Damp.Emit.varsList_eq_flatMap]; exact hag)
+              have houts := Damp.Emit.evalOutputs_congr Crypto.prims c.outputs hag
               rw [← houts]
               exact hc
 
@@ -602,7 +601,7 @@ theorem Circuit.deadPhashExpr_checkLedger (c : Circuit) (h : c.checkLedger = .ok
   rw [Bounds.checkLedgerFrom_ok] at h ⊢
   apply DeadPhashExpr.foldGo_ledgerProblem
   intro s hs
-  have hm : s.1 ∈ (Damp.Emit.annotate [] c.body.toList).map (·.1) := List.mem_map_of_mem hs
+  have hm : s.1 ∈ (Damp.Emit.annotate (Bounds.init c.inputs []) c.body.toList).map (·.1) := List.mem_map_of_mem hs
   rw [Damp.Emit.annotate_map] at hm
   exact h s.1 hm
 

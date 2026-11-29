@@ -188,22 +188,27 @@ def hitStmts (e : QEntry) (g : Expr) (rs : List Var) : List Stmt :=
 def keepDisjoint (cache : List QEntry) (binds : List Var) : List QEntry :=
   cache.filter fun e => varDisjoint e.vars binds
 
-/-- Forward scan deduplicating identical read-only `.ledger` queries across statements. -/
-def go (cache : List QEntry) : List Stmt → List Stmt
+/-- Forward scan deduplicating identical read-only `.ledger` queries across statements.
+    `typed` are the variables that may hold a typed value (`Circuit.typedVars`): a hit is
+    taken only when its bindings are `bindable`. A typed ledger statement may write
+    anything, so the cache is emptied at it. -/
+def go (typed : List Var) (cache : List QEntry) : List Stmt → List Stmt
   | [] => []
   | stmt :: rest =>
       match stmt with
       | .ledger g rs ops =>
           if (IR.ledgerProblem rs ops).isNone && !ops.isEmpty && isReadOnlyQuery ops then
-            match findEntry ops g rs cache with
-            | some e => hitStmts e g rs ++ go (keepDisjoint cache rs) rest
+            match (findEntry ops g rs cache).filter fun e =>
+                bindable typed rs (e.rs.map fun v => if e.guard == g then .var v else .select g (.var v) (.const 0)) with
+            | some e => hitStmts e g rs ++ go typed (keepDisjoint cache rs) rest
             | none =>
                 let entry : QEntry := { guard := g, rs, ops, vars := g.vars ++ rs ++ opsBlankVars ops }
                 let cache' := if varDisjoint g.vars rs then entry :: keepDisjoint cache rs else keepDisjoint cache rs
-                stmt :: go cache' rest
+                stmt :: go typed cache' rest
           else
-            stmt :: go [] rest
-      | _ => stmt :: go (keepDisjoint cache stmt.binds) rest
+            stmt :: go typed [] rest
+      | .ledgerTyped .. => stmt :: go typed [] rest
+      | _ => stmt :: go typed (keepDisjoint cache stmt.binds) rest
 
 end LedgerQueryReuse
 
@@ -213,6 +218,6 @@ def Circuit.ledgerNormPushCell (c : Circuit) : Circuit :=
 
 /-- Deduplicate identical read-only `.ledger` queries across statements (`--O3 --ledger-opt`). -/
 def Circuit.ledgerQueryReuse (c : Circuit) : Circuit :=
-  { c with body := (LedgerQueryReuse.go [] c.body.toList).toArray }
+  { c with body := (LedgerQueryReuse.go c.typedVars [] c.body.toList).toArray }
 
 end Damp.IR

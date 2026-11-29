@@ -57,7 +57,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr) : Circuit wher
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 /-! ### An oracle the hypothesis allows -/
 
@@ -142,7 +142,7 @@ private def overwritesNB (k : Aligned Expr) : Nat → List Stmt → Bool
 private def deadStoreNB : List Stmt → List Stmt
   | [] => []
   | s :: rest =>
-      match droppableWrite? s with
+      match droppableWrite? [] s with
       | some k => if overwritesNB k deadStoreWindow rest then deadStoreNB rest else s :: deadStoreNB rest
       | none => s :: deadStoreNB rest
 
@@ -225,6 +225,11 @@ private def reuseNB : List LFact → List Stmt → List Stmt
               | some f => bindReads rs f.vals ++ reuseNB (forgetVars rs fs) rest
               | none => s :: reuseNB (missFacts g rs n path a fs) rest
           | none => s :: reuseNB (otherFacts g rs ops fs) rest
+      | .bindVal v _ _ => s :: reuseNB (forgetVars [v] fs) rest
+      | .constrainEq .. => s :: reuseNB fs rest
+      | .unpack _ _ outs => s :: reuseNB (forgetVars outs fs) rest
+      | .witnessTyped _ _ _ outs _ => s :: reuseNB (forgetVars (outs.map (·.1)) fs) rest
+      | .ledgerTyped .. => s :: reuseNB [] rest
 
 -- with the commitment already present, a lookup before and after `createZswapOutput`: the second
 -- sees the new index

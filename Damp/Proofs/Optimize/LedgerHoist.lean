@@ -285,19 +285,19 @@ theorem findCtxRead_spec {g : Expr} {rs : List Var} {ops : List (Op Expr)} :
   | n + 1, x :: l, mid, rest, r, h => by
       simp only [findCtxRead] at h
       by_cases hx : (x.ctxRead && x.guardIs g && (mergeInto g rs ops x).isSome) = true
-      · rw [if_pos hx] at h
+      · rw [ite_eq_left_of_eq_true _ _ (eq_true hx)] at h
         simp only [Bool.and_eq_true] at hx
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl, rfl⟩ := h
         exact ⟨rfl, hx.1.1, by simp⟩
-      · rw [if_neg hx] at h
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false hx)] at h
         cases h' : findCtxRead g rs ops n l with
         | none => simp [h'] at h
         | some t =>
           obtain ⟨mid', r', rest'⟩ := t
           simp only [h', Option.bind_some] at h
           by_cases hc : (lcommutes true r' x && !x.emptyLedger) = true
-          · rw [if_pos hc] at h
+          · rw [ite_eq_left_of_eq_true _ _ (eq_true hc)] at h
             simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
             simp only [Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨rfl, rfl, rfl⟩ := h
@@ -307,7 +307,7 @@ theorem findCtxRead_spec {g : Expr} {rs : List Var} {ops : List (Op Expr)} :
             rcases hy with rfl | hy
             · exact hc
             · exact hm y hy
-          · rw [if_neg hc] at h; simp at h
+          · rw [ite_eq_right_of_eq_false _ _ (eq_false hc)] at h; simp at h
 
 theorem bind_steps_obs {A A' : Option (Exec.State ω LedgerState)} (h : A.map Exec.State.obs = A'.map Exec.State.obs)
     (L : List Stmt) :
@@ -369,6 +369,8 @@ theorem steps_mid (hW : WitnessesOK w) {r : Stmt} (hr : r.ctxRead = true) :
             true hx.1 s]
         · rw [step_commute_keep p _ g' name args outs sh (hW.keepsLedger hcls) g rs _ (by simp) true hx.1 s
             (fun r h => step_ctx_ledger p H w hs h)]
+      | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
+        simp [lcommutes] at hx
       | _ =>
         rw [step_commute p _ _ (by rfl) (by intros; simp_all) g rs _ (by simp) true hx.1 s]
   termination_by mid => mid.length
@@ -416,7 +418,7 @@ end Hoist
 theorem Circuit.ledgerHoist_soundLedger : Pass.SoundLedger Circuit.ledgerHoist := by
   refine ⟨fun {ω} H p w hW c inputs pr σ hσ => ?_⟩
   simp only [Exec.run, Circuit.ledgerHoist, List.toList_toArray, Option.bind_eq_bind]
-  cases hb : bindInputs (fun _ => 0) c.inputs inputs with
+  cases hb : bindInputs p (fun _ => .native 0) c.inputs inputs with
   | none => simp
   | some env =>
     simp only [Option.bind_some]
@@ -429,7 +431,7 @@ theorem Circuit.ledgerHoist_soundLedger : Pass.SoundLedger Circuit.ledgerHoist :
     simp only [Exec.State.obs, Prod.mk.injEq] at e
     obtain ⟨he, hp, hw, hl⟩ := e
     rw [he]
-    cases Expr.evalList p r2.env c.outputs <;> simp [Result.ledgerObservable, hp, hw, hl]
+    cases evalOutputs p r2.env c.outputs <;> simp [Result.ledgerObservable, hp, hw, hl]
 
 theorem hoistGo_mem : ∀ (fuel : Nat) (l : List Stmt), ∀ x ∈ hoistGo fuel l, x ∈ l
   | 0, l, x, hx => hx

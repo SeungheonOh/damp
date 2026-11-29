@@ -13,8 +13,9 @@
 //    that fail in JS (their arguments substituted into a neighbouring call's
 //    proof data).
 // 3. Adds synthetic circuits for the instructions the examples do not emit
-//    (copy, not, constrain_eq) and for the hashes, with expected values from
-//    the runtime.
+//    (copy, not, constrain_eq), for the hashes, with expected values from
+//    the runtime, and for values of the other ZKIR types (byte strings,
+//    points, curve scalars) where the evaluator's rule is easy to get wrong.
 // 4. Runs every preimage through the real `check` (semantics-check.mjs, in a
 //    child process that may crash on a wasm panic) and records what it did.
 // 5. Writes vectors.json (for the Lean executable `damp-semantics-test`) and
@@ -28,7 +29,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as rt from '@midnight-ntwrk/compact-runtime';
 import * as ocrt from '@midnightntwrk/onchain-runtime-v4';
-import { makeContract } from '../src/executor.mjs';
+import { makeContract, typed as T } from '../src/executor.mjs';
 import { proofDataOf, toJson } from '../harness/json.mjs';
 import { parsePreimage, serializePreimage, frToHex, frFromHex } from './preimage.mjs';
 
@@ -450,8 +451,8 @@ function synPre(name, inputs, outputs) {
 }
 
 // Outside what Damp emits: arities, declared output types, and byte values
-// where the Lean model only takes native ones. These show where the model and
-// the real evaluator part ways on circuits Damp does not produce.
+// where an instruction takes native ones only. The model must follow the real
+// evaluator on these too.
 {
   const ph = (out, inp) => ({ op: 'persistent_hash', output: out, alignment: [atomJ({ kind: 'field' })], inputs: [inp] });
   const edge = [
@@ -482,6 +483,96 @@ function synPre(name, inputs, outputs) {
       inputs: [{ name: '%a.0', type: N }], outputs, instructions,
     });
     addVector({ group: 'synthetic edge', kind, zkir, pre: synPre(name, [3n]) });
+  });
+}
+
+// Values of the other ZKIR types, where the evaluator's rule is not the obvious one: byte strings
+// in cond_select and test_eq, the compressed form of points (to_bytes, from_bytes), points outside
+// the prime-order subgroup, the order of the elements of a Bytes<N>, and a few bounds. Every
+// failure here is an instruction's (never the inputs'), so the kind of rejection is compared too.
+{
+  const enc = (type, js) => T.encodeVal(T.valOfJs(T.parseType(type), js));
+  const lc = (output, type, fs) => ({ op: 'load_constant', type, encoding: fs.map(imm), output });
+  const le32 = (x) => Array.from({ length: 32 }, (_, i) => Number((x >> BigInt(8 * i)) & 0xffn));
+  const pack = (bs) => { const out = []; for (let i = 0; i < bs.length; i += 31) out.push(bs.slice(i, i + 31).reduceRight((acc, b) => acc * 256n + BigInt(b), 0n)); return out; };
+  /** A byte string as a register, from its elements (31 bytes each, the first bytes first). */
+  const bytesOf = (output, bs) => ({ op: 'bytes_from_natives', output, inputs: pack(bs).map(imm), len: bs.length });
+  /** `reg`, a byte string, is `bs` (with `bump`: is another). */
+  const isBytes = (reg, bs, k, bump = 0n) => {
+    const fs = pack(bs), outs = fs.map((_, i) => `%n.${k + i}`);
+    return [{ op: 'bytes_into_natives', outputs: outs, bytes: reg }, ...outs.map((o, i) => ({ op: 'constrain_eq', a: o, b: imm(fs[i] + (i === 0 ? bump : 0n)) }))];
+  };
+  /** `reg` encodes to `fs`. */
+  const encodesTo = (reg, fs, k) => {
+    const outs = fs.map((_, i) => `%e.${k + i}`);
+    return [{ op: 'encode', input: reg, outputs: outs }, ...outs.map((o, i) => ({ op: 'constrain_eq', a: o, b: imm(fs[i]) }))];
+  };
+  const J = rt.ecMulGenerator(5n), K = rt.secp256k1MulGenerator(3n), R = rt.secp256r1MulGenerator(3n), C = rt.curve25519MulGenerator(3n);
+  const ID = { x: 0n, y: 0n, identity: true };
+  const compressEd = (q) => le32(q.y + ((q.x & 1n) << 255n));
+  const sec1 = (q) => (q.identity ? new Array(33).fill(0) : [2 + Number(q.y & 1n), ...le32(q.x).reverse()]);
+  const P25519 = T.ED.Curve25519.p;
+  const low25519 = T.encodeVal({ t: 'point', c: 'Curve25519', x: 0n, y: P25519 - 1n, id: false });   // (0, -1), of order 2
+  const b40 = Array.from({ length: 40 }, (_, i) => (i * 37 + 12) & 0xff);
+  const typedVectors = [];
+  const tv = (kind, instructions, pre = {}) => typedVectors.push([kind, instructions, pre]);
+
+  // cond_select and test_eq on byte strings
+  const two = [bytesOf('%b.1', [1, 2]), bytesOf('%c.2', [3, 4])];
+  tv('cond_select between byte values of one length: the first', [...two, { op: 'cond_select', output: '%s.3', bit: '0x01', a: '%b.1', b: '%c.2' }, { op: 'constrain_eq', a: '%s.3', b: '%b.1' }]);
+  tv('cond_select between byte values of one length: not the second', [...two, { op: 'cond_select', output: '%s.3', bit: '0x01', a: '%b.1', b: '%c.2' }, { op: 'constrain_eq', a: '%s.3', b: '%c.2' }]);
+  tv('cond_select between byte values of two lengths', [bytesOf('%b.1', [1, 2]), bytesOf('%c.2', [1, 2, 3]), { op: 'cond_select', output: '%s.3', bit: '0x01', a: '%b.1', b: '%c.2' }]);
+  for (const want of [0n, 1n]) {
+    tv(`test_eq of byte values of two lengths is ${want}`, [bytesOf('%b.1', [1]), bytesOf('%c.2', [1, 0]), { op: 'test_eq', output: '%t.3', a: '%b.1', b: '%c.2' }, { op: 'constrain_eq', a: '%t.3', b: imm(want) }]);
+  }
+  // to_bytes, into_bytes32, from_bytes on points
+  for (const [type, q, form] of [['Point<Jubjub>', J, compressEd(J)], ['Point<Jubjub>', { x: 0n, y: 1n }, compressEd({ x: 0n, y: 1n })], ['Point<Curve25519>', C, compressEd(C)],
+    ['Point<Secp256k1>', K, sec1(K)], ['Point<Secp256k1>', ID, sec1(ID)], ['Point<Secp256r1>', R, sec1(R)]]) {
+    const name = `${type}${q.identity || (q.x === 0n && q.y === 1n) ? ' identity' : ''}`;
+    tv(`to_bytes of a ${name}: its compressed form`, [lc('%p.1', type, enc(type, q)), { op: 'to_bytes', output: '%b.2', input: '%p.1' }, ...isBytes('%b.2', form, 3)]);
+    tv(`to_bytes of a ${name}: not another byte string`, [lc('%p.1', type, enc(type, q)), { op: 'to_bytes', output: '%b.2', input: '%p.1' }, ...isBytes('%b.2', form, 3, 1n)]);
+    tv(`into_bytes32 of a ${name}`, [lc('%p.1', type, enc(type, q)), { op: 'into_bytes32', output: '%b.2', input: '%p.1' }]);
+    tv(`from_bytes of the compressed form of a ${name}`, [bytesOf('%b.1', form), { op: 'from_bytes', type, output: '%p.2', bytes: '%b.1' }, ...encodesTo('%p.2', enc(type, q), 3)]);
+  }
+  tv('from_bytes Point<Jubjub> of the identity with the sign bit', [bytesOf('%b.1', [1, ...new Array(30).fill(0), 128]), { op: 'from_bytes', type: 'Point<Jubjub>', output: '%p.2', bytes: '%b.1' }]);
+  tv('from_bytes Point<Jubjub> of (0, -1), of order 2', [bytesOf('%b.1', le32(P - 1n)), { op: 'from_bytes', type: 'Point<Jubjub>', output: '%p.2', bytes: '%b.1' }]);
+  tv('from_bytes Point<Curve25519> of (0, -1), of order 2', [bytesOf('%b.1', le32(P25519 - 1n)), { op: 'from_bytes', type: 'Point<Curve25519>', output: '%p.2', bytes: '%b.1' }]);
+  tv('from_bytes Point<Secp256k1> with tag 04', [bytesOf('%b.1', [4, ...sec1(K).slice(1)]), { op: 'from_bytes', type: 'Point<Secp256k1>', output: '%p.2', bytes: '%b.1' }]);
+  tv('from_bytes32 Point<Jubjub>', [bytesOf('%b.1', compressEd(J)), { op: 'from_bytes32', type: 'Point<Jubjub>', output: '%p.2', bytes: '%b.1' }, ...encodesTo('%p.2', [J.x, J.y], 3)]);
+  // Points on the curve, outside the prime-order subgroup, wherever a point is made
+  tv('load_constant Point<Jubjub> identity', [lc('%p.1', 'Point<Jubjub>', [0n, 1n])]);
+  tv('load_constant Point<Jubjub> (0, -1), of order 2', [lc('%p.1', 'Point<Jubjub>', [0n, P - 1n])]);
+  tv('load_constant Point<Curve25519> (0, -1), of order 2', [lc('%p.1', 'Point<Curve25519>', low25519)]);
+  tv('from_coordinates Jubjub (0, -1), of order 2', [{ op: 'from_coordinates', output: '%p.1', inputs: ['0x00', imm(P - 1n)] }]);
+  tv('from_coordinates Jubjub identity', [{ op: 'from_coordinates', output: '%p.1', inputs: ['0x00', '0x01'] }]);
+  tv('private_input Point<Jubjub> (0, -1), of order 2', [{ op: 'private_input', type: 'Point<Jubjub>', output: '%p.1', guard: null }], { privateTranscript: [0n, P - 1n] });
+  tv('private_input Point<Jubjub>', [{ op: 'private_input', type: 'Point<Jubjub>', output: '%p.1', guard: null }], { privateTranscript: [J.x, J.y] });
+  tv('public_input Point<Curve25519> (0, -1), of order 2', [{ op: 'public_input', type: 'Point<Curve25519>', output: '%p.1', guard: null }], { publicTranscriptOutputs: low25519 });
+  // A Bytes<40> read from a transcript: two elements, the first 31 bytes first
+  const [c0, c1] = pack(b40);
+  const read40 = [{ op: 'public_input', type: 'Bytes<40>', output: '%b.1', guard: null }, { op: 'encode', input: '%b.1', outputs: ['%e.2', '%e.3'] },
+    { op: 'constrain_eq', a: '%e.2', b: imm(c0) }, { op: 'constrain_eq', a: '%e.3', b: imm(c1) }, ...isBytes('%b.1', b40, 4)];
+  tv('public_input Bytes<40>: the first 31 bytes, then the last 9', read40, { publicTranscriptOutputs: [c0, c1] });
+  tv('public_input Bytes<40>: not the last 9 bytes first', read40, { publicTranscriptOutputs: [c1, c0] });
+  // Bounds
+  tv('reconstitute_field at 0 bits', [{ op: 'reconstitute_field', output: '%r.1', divisor: '%a.0', modulus: '0x00', bits: 0 }]);
+  tv('reconstitute_field at 1 bit', [{ op: 'reconstitute_field', output: '%r.1', divisor: '%a.0', modulus: '0x01', bits: 1 }, { op: 'constrain_eq', a: '%r.1', b: imm(7n) }]);
+  tv('bytes_from_natives of no bytes', [{ op: 'bytes_from_natives', output: '%b.1', inputs: [], len: 0 }]);
+  const sc = [lc('%l.1', 'Scalar<Jubjub>', [5n]), lc('%h.2', 'Scalar<Jubjub>', [7n])];
+  tv('bytes32_from_low_high of two Scalar<Jubjub>', [...sc, { op: 'bytes32_from_low_high', output: '%b.3', inputs: ['%l.1', '%h.2'] }, ...isBytes('%b.3', [5, ...new Array(30).fill(0), 7], 4)]);
+  tv('bytes32_from_low_high, a Scalar<Jubjub> high above one byte', [lc('%l.1', 'Scalar<Jubjub>', [5n]), lc('%h.2', 'Scalar<Jubjub>', [256n]), { op: 'bytes32_from_low_high', output: '%b.3', inputs: ['%l.1', '%h.2'] }]);
+  const doubled = [{ op: 'sha512', output: '%h.100', alignment: [], inputs: [] },
+    ...Array.from({ length: 18 }, (_, i) => ({ op: 'concat', output: `%h.${101 + i}`, inputs: [`%h.${100 + i}`, `%h.${100 + i}`] }))];
+  tv('concat to 2^24 bytes', doubled);
+  tv('concat to 2^24 + 1 bytes', [...doubled, { op: 'nth', output: '%y.1', bytes: '%h.100', index: 0 }, { op: 'concat', output: '%z.2', inputs: ['%h.118', '%y.1'] }]);
+
+  typedVectors.forEach(([kind, instructions, pre], k) => {
+    const name = `typed${k}`;
+    const zkir = writeCircuit(name, {
+      do_communications_commitment: false,
+      inputs: [{ name: '%a.0', type: N }], outputs: [], instructions: [...instructions, { op: 'output', vals: [] }],
+    });
+    addVector({ group: 'synthetic typed', kind, zkir, pre: { ...synPre(name, [3n]), ...pre } });
   });
 }
 

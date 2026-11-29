@@ -21,7 +21,7 @@ private def mk (n : Nat) (body : List Stmt) (outputs : List Expr := []) : Circui
   inputs := (List.range n).map fun v => { name := s!"x{v}", var := v, range := none }
   body := body.toArray
   result := .tuple []
-  outputs := outputs
+  outputs := outputs.map (·, .native)
 
 def observe (c : Circuit) (inputs priv pub : List Fr) : Option (List Nat × List (List Nat)) :=
   (c.run prims inputs priv pub).map fun o =>

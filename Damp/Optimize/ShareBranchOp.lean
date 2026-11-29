@@ -140,11 +140,11 @@ def thashMergeable (f : Bounds.UB) (as bs : List Expr) : Bool :=
     as.all (Bounds.totalB f) && bs.all (Bounds.totalB f)
 
 /-- Check whether `pair` is valid on `stmts`, returning the rewritten statements at `i` and `j`. -/
-def validatePair (pair : ThashPair) (stmts : List Stmt) : Option (Stmt × Stmt) := do
+def validatePair (f0 : Bounds.UB) (pair : ThashPair) (stmts : List Stmt) : Option (Stmt × Stmt) := do
   if !(pair.i < pair.j && pair.j < stmts.length) then none
   else
-    let (_, fi, si) ← stateAt [] [] pair.i stmts
-    let (Dj, _, sj) ← stateAt [] [] pair.j stmts
+    let (_, fi, si) ← stateAt [] f0 pair.i stmts
+    let (Dj, _, sj) ← stateAt [] f0 pair.j stmts
     let ki ← classifyGuarded si
     let kj ← classifyGuarded sj
     let (gi, _) := ki.guardPol
@@ -165,9 +165,7 @@ def validatePair (pair : ThashPair) (stmts : List Stmt) : Option (Stmt × Stmt) 
       let newE := Expr.hash (zipSel pair.g tArms fArms)
       let si' := rwGuardedStmt pair.pos1 (.hash pair.as) newE si
       let sj' := rwGuardedStmt pair.pos2 (.hash pair.bs) newE sj
-      let okLedger := fun s => match s with
-        | .ledger _ reads ops => (IR.ledgerProblem reads ops).isNone
-        | _ => true
+      let okLedger := fun s : Stmt => s.ledgerProblem.isNone
       if okLedger si' && okLedger sj' then some (si', sj') else none
 
 /-- Replace element `idx` in `xs` with `v`. -/
@@ -178,8 +176,8 @@ def setAt (xs : List Stmt) (idx : Nat) (v : Stmt) : List Stmt :=
   | _, [] => []
 
 /-- Apply a verified `ThashPair` to `stmts`. -/
-def applyPair (pair : ThashPair) (stmts : List Stmt) : List Stmt :=
-  match validatePair pair stmts with
+def applyPair (f0 : Bounds.UB) (pair : ThashPair) (stmts : List Stmt) : List Stmt :=
+  match validatePair f0 pair stmts with
   | some (si', sj') => setAt (setAt stmts pair.i si') pair.j sj'
   | none => stmts
 
@@ -211,39 +209,40 @@ def dedupOccs : List Occ → List Occ
       then rest else o :: rest
 
 /-- Check if `o2` pairs with `o1`. -/
-def canPair (stmts : List Stmt) (o1 o2 : Occ) : Option ThashPair :=
+def canPair (f0 : Bounds.UB) (stmts : List Stmt) (o1 o2 : Occ) : Option ThashPair :=
   if !(o1.idx < o2.idx) then none
   else
     let p : ThashPair :=
       { i := o1.idx, j := o2.idx, g := o1.g, pos1 := o1.pos, pos2 := o2.pos,
         as := o1.args, bs := o2.args }
     let vars := p.g.vars ++ Expr.varsList p.as ++ Expr.varsList p.bs
-    if vars.all (fun v => o1.inScope.contains v) && (validatePair p stmts).isSome then
+    if vars.all (fun v => o1.inScope.contains v) && (validatePair f0 p stmts).isSome then
       some p
     else none
 
 /-- Pair occurrences 1-to-1 greedily. -/
-def pairOccs (stmts : List Stmt) : Nat → List Occ → List ThashPair
+def pairOccs (f0 : Bounds.UB) (stmts : List Stmt) : Nat → List Occ → List ThashPair
   | 0, _ => []
   | _, [] => []
   | fuel + 1, o1 :: rest =>
       let rec findPartner : List Occ → List Occ → Option (ThashPair × List Occ)
         | [], _ => none
         | o2 :: tail, acc =>
-            match canPair stmts o1 o2 with
+            match canPair f0 stmts o1 o2 with
             | some p => some (p, acc.reverse ++ tail)
             | none => findPartner tail (o2 :: acc)
       match findPartner rest [] with
-      | some (p, rest') => p :: pairOccs stmts fuel rest'
-      | none => pairOccs stmts fuel rest
+      | some (p, rest') => p :: pairOccs f0 stmts fuel rest'
+      | none => pairOccs f0 stmts fuel rest
 
 /-- Share transient hashes across complementary guarded statements (`shareBranchThash`). -/
 def shareBranchThash (c : Circuit) : Circuit :=
   let stmts := c.body.toList
   let initVars := c.inputs.map (·.var)
-  let occs := dedupOccs (collectOccs [] [] initVars 0 stmts)
-  let pairs := pairOccs stmts occs.length occs
-  let body' := pairs.foldl (fun acc p => applyPair p acc) stmts
+  let f0 := Bounds.init c.inputs []
+  let occs := dedupOccs (collectOccs [] f0 initVars 0 stmts)
+  let pairs := pairOccs f0 stmts occs.length occs
+  let body' := pairs.foldl (fun acc p => applyPair f0 p acc) stmts
   { c with body := body'.toArray }
 
 /-! ## Sub-pass B: `shareBranchCheck` -/
@@ -354,7 +353,7 @@ def mergeCheckGo : Nat → Defs → Bounds.UB → List Stmt → List Stmt
 
 /-- Share complementary guarded value constraints (`shareBranchCheck`). -/
 def shareBranchCheck (c : Circuit) : Circuit :=
-  { c with body := (mergeCheckGo c.body.size [] [] c.body.toList).toArray }
+  { c with body := (mergeCheckGo c.body.size [] (Bounds.init c.inputs []) c.body.toList).toArray }
 
 end ShareBranchOp
 

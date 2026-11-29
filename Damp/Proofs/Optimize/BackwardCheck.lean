@@ -56,6 +56,14 @@ private theorem fr_add_eq_zero_right {a b : Fr} (h : a + b = 0) : b = -a := by
     rw [ha0, hb0, Nat.sub_zero, Nat.mod_self]
   · rw [show Fr.modulus - a.val = b.val by omega, Nat.mod_eq_of_lt hb]
 
+private theorem asBool_eq_true_iff {v : Fr} : asBool v = some true ↔ v = 1 := by
+  unfold asBool
+  by_cases h0 : v = 0
+  · subst h0; simp [Fr.zero_ne_one]
+  · by_cases h1 : v = 1
+    · subst h1; simp [(by decide : (1 : Fr) ≠ 0)]
+    · simp [h0, h1]
+
 theorem rangeImplies_spec : ∀ {r₁ r₂ : Range} {x : Fr},
     rangeImplies r₁ r₂ = true → r₁.holds x = true → r₂.holds x = true
   | r₁, r₂, x, h, hx => by
@@ -87,90 +95,90 @@ theorem rangeImplies_spec : ∀ {r₁ r₂ : Range} {x : Fr},
         | .bits _, .zero | .bits _, .bool | .bits _, .below _ _ => simp at h
         | .below _ _, .zero | .below _ _, .bool | .below _ _, .below _ _ => simp at h
 
+private theorem assert_eval_one (p : Prims) {cond : Expr} {msg : String} {st st' : RunState}
+    (ha : (Stmt.assert cond msg).exec p st = some st') : cond.eval p st.env = some 1 := by
+  simp only [Stmt.exec, Option.bind_eq_bind] at ha
+  cases hc : cond.eval p st.env with
+  | none => simp [hc] at ha
+  | some cv =>
+      simp only [hc, Option.bind_some] at ha
+      cases hb : asBool cv with
+      | none => simp [hb] at ha
+      | some b =>
+          cases b
+          · simp [hb] at ha
+          · rw [asBool_eq_true_iff.mp hb]
+
+private theorem constrain_eval (p : Prims) {e : Expr} {r : Range} {st st' : RunState}
+    (h : (Stmt.constrain e r).exec p st = some st') :
+    ∃ x, e.eval p st.env = some x ∧ r.holds x = true := by
+  simp only [Stmt.exec, Option.bind_eq_bind] at h
+  cases he : e.eval p st.env with
+  | none => simp [he] at h
+  | some x =>
+      simp only [he, Option.bind_some] at h
+      split at h
+      · next hh => exact ⟨x, rfl, hh⟩
+      · cases h
+
+private theorem eq_eval_one_spec {p : Prims} {env : Env} {x y : Expr}
+    (h : (Expr.eq x y).eval p env = some 1) :
+    ∃ v, x.eval p env = some v ∧ y.eval p env = some v := by
+  simp only [Expr.eval_eq, Option.bind_eq_bind, Option.pure_def] at h
+  cases hx : x.eval p env with
+  | none => simp [hx] at h
+  | some vx =>
+      simp only [hx, Option.bind_some] at h
+      cases hy : y.eval p env with
+      | none => simp [hy] at h
+      | some vy =>
+          simp only [hy, Option.bind_some, Option.some.injEq] at h
+          by_cases heq : vx = vy
+          · exact ⟨vx, rfl, heq ▸ rfl⟩
+          · exfalso; simp [Fr.ofBool, heq] at h; exact (by decide : (1 : Fr) ≠ 0) h.symm
+
+/-- A later check implied by `checkImpliesVar v r` succeeds only when `v` holds a
+    native value satisfying `r`. -/
 theorem checkImpliesVar_spec_exec (p : Prims) {v : Var} {r : Range} {t : Stmt} {st st' : RunState}
     (h : checkImpliesVar v r t = true) (hex : t.exec p st = some st') :
-    r.holds (st.env v) = true := by
+    ∃ x, (Expr.var v).eval p st.env = some x ∧ r.holds x = true := by
   cases t with
   | assert c msg =>
+      have hc1 := assert_eval_one p hex
       cases c with
       | eq a b =>
+          obtain ⟨w, hwa, hwb⟩ := eq_eval_one_spec hc1
           cases a <;> cases b <;> simp [checkImpliesVar] at h
-          · rename_i u k
-            obtain ⟨rfl, hr⟩ := h
-            simp only [Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.pure_def,
-              Option.bind_eq_some_iff] at hex
-            obtain ⟨cval, heq, cb, hcb, hif⟩ := hex
-            cases cb <;> simp at hif
-            have hc1 : cval = 1 := by
-              unfold asBool at hcb
-              by_cases h0 : cval = 0; · simp [h0] at hcb
-              by_cases h1 : cval = 1; · exact h1
-              simp [h0, h1] at hcb
-            subst hc1
-            obtain ⟨a, ha, b, hb, heq1⟩ := heq
-            simp only [Option.some.injEq] at ha hb heq1
-            subst ha hb
-            have hdec : decide (st.env u = Fr.ofInt k) = true := by
-              by_cases hkeq : st.env u = Fr.ofInt k
-              · simp [hkeq]
-              · exfalso
-                have h0 : Fr.ofBool (decide (st.env u = Fr.ofInt k)) = 0 := by simp [hkeq]; rfl
-                rw [h0] at heq1
-                exact absurd heq1 (by decide)
-            rw [decide_eq_true_eq.mp hdec]; exact hr
-          · rename_i k u
-            obtain ⟨rfl, hr⟩ := h
-            simp only [Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.pure_def,
-              Option.bind_eq_some_iff] at hex
-            obtain ⟨cval, heq, cb, hcb, hif⟩ := hex
-            cases cb <;> simp at hif
-            have hc1 : cval = 1 := by
-              unfold asBool at hcb
-              by_cases h0 : cval = 0; · simp [h0] at hcb
-              by_cases h1 : cval = 1; · exact h1
-              simp [h0, h1] at hcb
-            subst hc1
-            obtain ⟨a, ha, b, hb, heq1⟩ := heq
-            simp only [Option.some.injEq] at ha hb heq1
-            subst ha hb
-            have hdec : decide (Fr.ofInt k = st.env u) = true := by
-              by_cases hkeq : Fr.ofInt k = st.env u
-              · simp [hkeq]
-              · exfalso
-                have h0 : Fr.ofBool (decide (Fr.ofInt k = st.env u)) = 0 := by simp [hkeq]; rfl
-                rw [h0] at heq1
-                exact absurd heq1 (by decide)
-            rw [← decide_eq_true_eq.mp hdec]; exact hr
+          · obtain ⟨rfl, hr⟩ := h
+            rw [Expr.eval_const, Option.some.injEq] at hwb
+            exact ⟨w, hwa, hwb ▸ hr⟩
+          · obtain ⟨rfl, hr⟩ := h
+            rw [Expr.eval_const, Option.some.injEq] at hwa
+            exact ⟨w, hwb, hwa ▸ hr⟩
       | _ => simp [checkImpliesVar] at h
   | constrain e r' =>
+      obtain ⟨x, hx, hh⟩ := constrain_eval p hex
       cases e with
       | var u =>
           simp only [checkImpliesVar, Bool.and_eq_true, beq_iff_eq] at h
           obtain ⟨rfl, himp⟩ := h
-          simp only [Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.bind_some] at hex
-          split at hex
-          · next hholds => exact rangeImplies_spec himp hholds
-          · cases hex
+          exact ⟨x, hx, rangeImplies_spec himp hh⟩
       | add a b =>
           cases r' with
           | zero =>
+              simp only [Range.holds, decide_eq_true_eq] at hh
+              simp only [Expr.eval_add, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+                Option.some.injEq] at hx
+              obtain ⟨xa, hxa, xb, hxb, rfl⟩ := hx
               cases a <;> cases b <;> simp [checkImpliesVar] at h
-              · rename_i u c
-                obtain ⟨rfl, hr⟩ := h
-                simp only [Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hex
-                split at hex
-                · next hholds =>
-                  simp only [Range.holds, decide_eq_true_eq] at hholds
-                  rw [fr_add_eq_zero_left hholds]; exact hr
-                · cases hex
-              · rename_i c u
-                obtain ⟨rfl, hr⟩ := h
-                simp only [Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hex
-                split at hex
-                · next hholds =>
-                  simp only [Range.holds, decide_eq_true_eq] at hholds
-                  rw [fr_add_eq_zero_right hholds]; exact hr
-                · cases hex
+              · obtain ⟨rfl, hr⟩ := h
+                rw [Expr.eval_const, Option.some.injEq] at hxb
+                subst hxb
+                exact ⟨xa, hxa, by rw [fr_add_eq_zero_left hh]; exact hr⟩
+              · obtain ⟨rfl, hr⟩ := h
+                rw [Expr.eval_const, Option.some.injEq] at hxa
+                subst hxa
+                exact ⟨xb, hxb, by rw [fr_add_eq_zero_right hh]; exact hr⟩
           | _ => simp [checkImpliesVar] at h
       | _ => simp [checkImpliesVar] at h
   | _ => simp [checkImpliesVar] at h
@@ -183,18 +191,10 @@ private theorem fr_add_neg_one_eq_one {v : Fr} (h : v + -(1 : Fr) = 0) : v = 1 :
 private theorem fr_neg_one_add_eq_one {v : Fr} (h : -(1 : Fr) + v = 0) : v = 1 :=
   fr_add_neg_one_eq_one (by rw [Algebra.fr_add_comm]; exact h)
 
-private theorem asBool_eq_true_iff {v : Fr} : asBool v = some true ↔ v = 1 := by
-  unfold asBool
-  by_cases h0 : v = 0
-  · subst h0; simp [Fr.zero_ne_one]
-  · by_cases h1 : v = 1
-    · subst h1; simp [(by decide : (1 : Fr) ≠ 0)]
-    · simp [h0, h1]
-
 private theorem eq_const_one_spec (p : Prims) (env : Env) {g : Expr} {k : Int}
     (hk : Fr.ofInt k = 1) (h : (Expr.eq g (.const k)).eval p env = some 1) :
     g.eval p env = some 1 := by
-  simp only [Expr.eval, hk, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at h
+  simp only [Expr.eval_eq, Expr.eval_const, Option.pure_def, hk, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at h
   cases hg : g.eval p env with
   | none => simp [hg] at h
   | some gv =>
@@ -207,7 +207,7 @@ private theorem eq_const_one_spec (p : Prims) (env : Env) {g : Expr} {k : Int}
 private theorem const_eq_one_spec (p : Prims) (env : Env) {g : Expr} {k : Int}
     (hk : Fr.ofInt k = 1) (h : (Expr.eq (.const k) g).eval p env = some 1) :
     g.eval p env = some 1 := by
-  simp only [Expr.eval, hk, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at h
+  simp only [Expr.eval_eq, Expr.eval_const, Option.pure_def, hk, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at h
   cases hg : g.eval p env with
   | none => simp [hg] at h
   | some gv =>
@@ -223,7 +223,7 @@ private theorem range_zero_holds_eq {w : Fr} (h : Range.zero.holds w = true) : w
 private theorem add_const_zero_spec (p : Prims) {st st' : RunState} {g : Expr} {c : Int}
     (hex : (Stmt.constrain (.add g (.const c)) .zero).exec p st = some st') :
     ∃ gv, g.eval p st.env = some gv ∧ gv + Fr.ofInt c = 0 := by
-  simp only [Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hex
+  simp only [Stmt.exec, Expr.eval_add, Expr.eval_const, Option.pure_def, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hex
   cases hg : g.eval p st.env with
   | none => simp [hg] at hex
   | some gv =>
@@ -235,7 +235,7 @@ private theorem add_const_zero_spec (p : Prims) {st st' : RunState} {g : Expr} {
 private theorem const_add_zero_spec (p : Prims) {st st' : RunState} {g : Expr} {c : Int}
     (hex : (Stmt.constrain (.add (.const c) g) .zero).exec p st = some st') :
     ∃ gv, g.eval p st.env = some gv ∧ Fr.ofInt c + gv = 0 := by
-  simp only [Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hex
+  simp only [Stmt.exec, Expr.eval_add, Expr.eval_const, Option.pure_def, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hex
   cases hg : g.eval p st.env with
   | none => simp [hg] at hex
   | some gv =>
@@ -388,7 +388,7 @@ theorem laterImpliesGuard1_none_steps {ω σ : Type} (p : Prims) (O : Exec.Oracl
 
 theorem laterImplies_none_exec (p : Prims) (v : Var) (r : Range) :
     ∀ (rest : List Stmt) (st : RunState),
-      laterImplies v r rest = true → r.holds (st.env v) = false →
+      laterImplies v r rest = true → (∀ x, (Expr.var v).eval p st.env = some x → r.holds x = false) →
       execAll p rest st = none
   | [], _, h, _ => by simp [laterImplies] at h
   | t :: rest, st, h, hf => by
@@ -403,8 +403,8 @@ theorem laterImplies_none_exec (p : Prims) (v : Var) (r : Range) :
           | none => rfl
           | some st' =>
               exfalso
-              have htrue := checkImpliesVar_spec_exec p himp ht
-              rw [htrue] at hf; cases hf
+              obtain ⟨x, hx, htrue⟩ := checkImpliesVar_spec_exec p himp ht
+              rw [hf x hx] at htrue; cases htrue
         · split at h
           · cases h
           · next hnb =>
@@ -414,11 +414,11 @@ theorem laterImplies_none_exec (p : Prims) (v : Var) (r : Range) :
             | some st' =>
                 have hkeep : st'.env v = st.env v :=
                   Stmt.exec_keeps t ht v (by simpa using hnb)
-                exact laterImplies_none_exec p v r rest st' h (by rw [hkeep]; exact hf)
+                exact laterImplies_none_exec p v r rest st' h (by rw [Expr.eval_var, hkeep]; exact hf)
 
 theorem laterImplies_none_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (v : Var) (r : Range) :
     ∀ (rest : List Stmt) (st : Exec.State ω σ),
-      laterImplies v r rest = true → r.holds (st.env v) = false →
+      laterImplies v r rest = true → (∀ x, (Expr.var v).eval p st.env = some x → r.holds x = false) →
       Exec.steps p O rest st = none
   | [], _, h, _ => by simp [laterImplies] at h
   | t :: rest, st, h, hf => by
@@ -435,9 +435,8 @@ theorem laterImplies_none_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω 
           | none => rfl
           | some r' =>
               exfalso
-              have htrue := checkImpliesVar_spec_exec p himp ht
-              rw [Exec.State.toRun] at htrue
-              rw [htrue] at hf; cases hf
+              obtain ⟨x, hx, htrue⟩ := checkImpliesVar_spec_exec p himp ht
+              rw [hf x hx] at htrue; cases htrue
         · split at h
           · cases h
           · next hnb =>
@@ -447,7 +446,7 @@ theorem laterImplies_none_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω 
             | some st' =>
                 have hkeep : st'.env v = st.env v :=
                   Stmt.step_keeps t ht v (by simpa using hnb)
-                exact laterImplies_none_steps p O v r rest st' h (by rw [hkeep]; exact hf)
+                exact laterImplies_none_steps p O v r rest st' h (by rw [Expr.eval_var, hkeep]; exact hf)
 
 private theorem dropWitnessRanges_isEmpty (rest : List Stmt) :
     ∀ outs : List (Var × Option Range), (dropWitnessRanges rest outs).isEmpty = outs.isEmpty
@@ -597,7 +596,7 @@ private theorem readAll_true_drop_back (rest : List Stmt) :
       readAll true env (dropWitnessRanges rest outs) stream = some (env', stream') →
       readAll true env outs stream = some (env', stream') ∨
         (readAll true env outs stream = none ∧
-          ∃ v r, laterImplies v r rest = true ∧ r.holds (env' v) = false)
+          ∃ v r, laterImplies v r rest = true ∧ ∃ x, env' v = .native x ∧ r.holds x = false)
   | [], env, env', stream, stream', h => Or.inl h
   | (v, some r) :: tail, env, env', stream, stream', h => by
       simp only [dropWitnessRanges, readAll, Option.bind_eq_bind] at h
@@ -618,10 +617,10 @@ private theorem readAll_true_drop_back (rest : List Stmt) :
               have henv : env' v = (env.set v p.1) v :=
                 readAll_preserves_env true (dropWitnessRanges rest tail) (env.set v p.1) env' p.2
                   stream' v hnotDrop h
-              have hself : (env.set v p.1) v = p.1 := by simp [Env.set]
+              have hself : (env.set v p.1) v = .native p.1 := by simp [Env.set, Env.setVal]
               rw [hself] at henv
               right
-              refine ⟨by simp [readAll, hro, hrfalse], v, r, hok.2, by rw [henv]; exact hrfalse⟩
+              exact ⟨by simp [readAll, hro, hrfalse], v, r, hok.2, p.1, henv, hrfalse⟩
           · simp only [hok, Bool.false_eq_true, ite_false] at h
             by_cases hr : r.holds p.1 = true
             · simp only [hr, ite_true] at h
@@ -690,7 +689,7 @@ private theorem assign_drop_back (rest : List Stmt) :
       Exec.assign env (dropWitnessRanges rest outs) vals = some env' →
       Exec.assign env outs vals = some env' ∨
         (Exec.assign env outs vals = none ∧
-          ∃ v r, laterImplies v r rest = true ∧ r.holds (env' v) = false)
+          ∃ v r, laterImplies v r rest = true ∧ ∃ x, env' v = .native x ∧ r.holds x = false)
   | [], [], env, env', h => Or.inl h
   | [], _ :: _, _, _, h => by cases h
   | (_, some _) :: _, [], _, _, h => by simp [dropWitnessRanges] at h; split at h <;> cases h
@@ -708,9 +707,9 @@ private theorem assign_drop_back (rest : List Stmt) :
           have hnotDrop := any_dropWitnessRanges rest v tail hok.1.2
           have henv : env' v = (env.set v x) v :=
             assign_preserves_env (dropWitnessRanges rest tail) xs (env.set v x) env' v hnotDrop h
-          have hself : (env.set v x) v = x := by simp [Env.set]
+          have hself : (env.set v x) v = .native x := by simp [Env.set, Env.setVal]
           rw [hself] at henv
-          right; exact ⟨by simp [Exec.assign, hrfalse], v, r, hok.2, by rw [henv]; exact hrfalse⟩
+          right; exact ⟨by simp [Exec.assign, hrfalse], v, r, hok.2, x, henv, hrfalse⟩
       · simp only [hok, Bool.false_eq_true, ite_false, Exec.assign] at h
         split at h
         · next hr =>
@@ -758,7 +757,7 @@ private theorem witness_strengthen_exec (p : Prims) {g : Expr} {name : String}
       (do let st1 ← (Stmt.witness g name args outs' hint).exec p st; execAll p rest st1) := by
   by_cases hg1 : g.eval p st.env = some 1
   · have hg : (Expr.const 1).eval p st.env = g.eval p st.env := by
-      simp only [Expr.eval, Fr.ofInt_one, hg1]
+      simp only [Expr.eval_const, Fr.ofInt_one, hg1]
     rw [witness_exec_guard_congr p hg]
   · have hkeep_vars : ∀ g' st1, (Stmt.witness g' name args outs' hint).exec p st = some st1 →
         ∀ u ∈ g.vars, st1.env u = st.env u := fun g' st1 hst u hu => by
@@ -789,7 +788,7 @@ private theorem witness_strengthen_steps {ω σ : Type} (p : Prims) (O : Exec.Or
       (do let st1 ← Exec.step p O st (.witness g name args outs' hint); Exec.steps p O rest st1) := by
   by_cases hg1 : g.eval p st.env = some 1
   · have hg : (Expr.const 1).eval p st.env = g.eval p st.env := by
-      simp only [Expr.eval, Fr.ofInt_one, hg1]
+      simp only [Expr.eval_const, Fr.ofInt_one, hg1]
     rw [witness_step_guard_congr p O hg]
   · have hkeep_vars : ∀ g' st1, Exec.step p O st (.witness g' name args outs' hint) = some st1 →
         ∀ u ∈ g.vars, st1.env u = st.env u := fun g' st1 hst u hu => by
@@ -819,7 +818,7 @@ private theorem ledger_strengthen_exec (p : Prims) {g : Expr} {rs : List Var}
       (do let st1 ← (Stmt.ledger g rs ops).exec p st; execAll p rest st1) := by
   by_cases hg1 : g.eval p st.env = some 1
   · have hg : (Expr.const 1).eval p st.env = g.eval p st.env := by
-      simp only [Expr.eval, Fr.ofInt_one, hg1]
+      simp only [Expr.eval_const, Fr.ofInt_one, hg1]
     rw [ledger_exec_guard_congr p hg]
   · have hkeep_vars : ∀ g' st1, (Stmt.ledger g' rs ops).exec p st = some st1 →
         ∀ u ∈ g.vars, st1.env u = st.env u := fun g' st1 hst u hu => by
@@ -847,7 +846,7 @@ private theorem ledger_strengthen_steps {ω σ : Type} (p : Prims) (O : Exec.Ora
       (do let st1 ← Exec.step p O st (.ledger g rs ops); Exec.steps p O rest st1) := by
   by_cases hg1 : g.eval p st.env = some 1
   · have hg : (Expr.const 1).eval p st.env = g.eval p st.env := by
-      simp only [Expr.eval, Fr.ofInt_one, hg1]
+      simp only [Expr.eval_const, Fr.ofInt_one, hg1]
     rw [ledger_step_guard_congr p O hg]
   · have hkeep_vars : ∀ g' st1, Exec.step p O st (.ledger g' rs ops) = some st1 →
         ∀ u ∈ g.vars, st1.env u = st.env u := fun g' st1 hst u hu => by
@@ -872,22 +871,6 @@ private theorem exec_stepOK (p : Prims) : StepOK p (fun st : RunState => st.env)
 private theorem step_stepOK {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
     StepOK p (fun st : Exec.State ω σ => st.env) (Exec.step p O) :=
   Damp.IR.step_stepOK p O
-
-private theorem eq_eval_one_spec {p : Prims} {env : Env} {x y : Expr}
-    (h : (Expr.eq x y).eval p env = some 1) :
-    ∃ v, x.eval p env = some v ∧ y.eval p env = some v := by
-  simp only [Expr.eval, Option.bind_eq_bind] at h
-  cases hx : x.eval p env with
-  | none => simp [hx] at h
-  | some vx =>
-      simp only [hx, Option.bind_some] at h
-      cases hy : y.eval p env with
-      | none => simp [hy] at h
-      | some vy =>
-          simp only [hy, Option.bind_some, Option.pure_def, Option.some.injEq] at h
-          by_cases heq : vx = vy
-          · exact ⟨vx, rfl, heq ▸ rfl⟩
-          · exfalso; simp [Fr.ofBool, heq] at h; exact (by decide : (1 : Fr) ≠ 0) h.symm
 
 private theorem constrain_zero_eval {p : Prims} {z : Expr} {st st' : RunState}
     (h : (Stmt.constrain z .zero).exec p st = some st') : z.eval p st.env = some 0 := by
@@ -925,14 +908,14 @@ theorem checkImpliesEqConst_spec_exec (p : Prims) {a : Expr} {k : Fr} {t : Stmt}
                         simp only [isEqConstMatch, Bool.and_eq_true, beq_iff_eq] at h
                         obtain ⟨rfl, rfl⟩ := h
                         obtain ⟨v, hvx, hvy⟩ := eq_eval_one_spec hcv1
-                        simp [Expr.eval] at hvy; rw [← hvy] at hvx; exact hvx
+                        simp at hvy; rw [← hvy] at hvx; exact hvx
                     | _ =>
                         cases x with
                         | const c =>
                             simp only [isEqConstMatch, Bool.and_eq_true, beq_iff_eq] at h
                             obtain ⟨rfl, rfl⟩ := h
                             obtain ⟨v, hvx, hvy⟩ := eq_eval_one_spec hcv1
-                            simp [Expr.eval] at hvx; rw [← hvx] at hvy; exact hvy
+                            simp at hvx; rw [← hvx] at hvy; exact hvy
                         | _ => simp [isEqConstMatch] at h
                 | _ => simp [isEqConstMatch] at h
   | constrain e r =>
@@ -1046,9 +1029,10 @@ private theorem guardEqTarget_eval_one {p : Prims} {D : Defs} {env : Env} (hD : 
           obtain ⟨hax, rfl⟩ := htgt
           rw [hax]
           have heq : (Expr.eq a (.const c)).eval p env =
-              (a.eval p env).bind fun vx => ((Expr.const c).eval p env).bind fun vy => pure (Fr.ofBool (decide (vx = vy))) := rfl
+              (a.eval p env).bind fun vx => ((Expr.const c).eval p env).bind fun vy => pure (Fr.ofBool (decide (vx = vy))) := by
+                simp only [Expr.eval_eq, Option.bind_eq_bind]
           rw [heq, ha]
-          simp [Expr.eval, Fr.ofBool]
+          simp [Fr.ofBool]
       | _ =>
           cases x with
           | const c =>
@@ -1056,9 +1040,10 @@ private theorem guardEqTarget_eval_one {p : Prims} {D : Defs} {env : Env} (hD : 
               obtain ⟨hay, rfl⟩ := htgt
               rw [hay]
               have heq : (Expr.eq (.const c) a).eval p env =
-                  ((Expr.const c).eval p env).bind fun vx => (a.eval p env).bind fun vy => pure (Fr.ofBool (decide (vx = vy))) := rfl
+                  ((Expr.const c).eval p env).bind fun vx => (a.eval p env).bind fun vy => pure (Fr.ofBool (decide (vx = vy))) := by
+                simp only [Expr.eval_eq, Option.bind_eq_bind]
               rw [heq, ha]
-              simp [Expr.eval, Fr.ofBool]
+              simp [Fr.ofBool]
           | _ => simp at htgt
   | _ => rw [hres] at htgt; simp at htgt
 
@@ -1072,7 +1057,7 @@ private theorem witness_strengthen_eq_exec (p : Prims) {D : Defs} {g a : Expr} {
       (do let st1 ← (Stmt.witness g name args outs hint).exec p st; execAll p rest st1) := by
   by_cases ha : a.eval p st.env = some k
   · have hg : (Expr.const 1).eval p st.env = g.eval p st.env := by
-      simp only [Expr.eval, Fr.ofInt_one, guardEqTarget_eval_one hD htgt ha]
+      simp only [Expr.eval_const, Fr.ofInt_one, guardEqTarget_eval_one hD htgt ha]
     rw [witness_exec_guard_congr p hg]
   · have hkeep_vars : ∀ g' st1, (Stmt.witness g' name args outs hint).exec p st = some st1 →
         ∀ u ∈ a.vars, st1.env u = st.env u := fun g' st1 hst u hu => by
@@ -1099,7 +1084,7 @@ private theorem witness_strengthen_eq_steps {ω σ : Type} (p : Prims) (O : Exec
       (do let st1 ← Exec.step p O st (.witness g name args outs hint); Exec.steps p O rest st1) := by
   by_cases ha : a.eval p st.env = some k
   · have hg : (Expr.const 1).eval p st.env = g.eval p st.env := by
-      simp only [Expr.eval, Fr.ofInt_one, guardEqTarget_eval_one hD htgt ha]
+      simp only [Expr.eval_const, Fr.ofInt_one, guardEqTarget_eval_one hD htgt ha]
     rw [witness_step_guard_congr p O hg]
   · have hkeep_vars : ∀ g' st1, Exec.step p O st (.witness g' name args outs hint) = some st1 →
         ∀ u ∈ a.vars, st1.env u = st.env u := fun g' st1 hst u hu => by
@@ -1125,7 +1110,7 @@ private theorem ledger_strengthen_eq_exec (p : Prims) {D : Defs} {g a : Expr} {k
       (do let st1 ← (Stmt.ledger g rs ops).exec p st; execAll p rest st1) := by
   by_cases ha : a.eval p st.env = some k
   · have hg : (Expr.const 1).eval p st.env = g.eval p st.env := by
-      simp only [Expr.eval, Fr.ofInt_one, guardEqTarget_eval_one hD htgt ha]
+      simp only [Expr.eval_const, Fr.ofInt_one, guardEqTarget_eval_one hD htgt ha]
     rw [ledger_exec_guard_congr p hg]
   · have hkeep_vars : ∀ g' st1, (Stmt.ledger g' rs ops).exec p st = some st1 →
         ∀ u ∈ a.vars, st1.env u = st.env u := fun g' st1 hst u hu => by
@@ -1152,7 +1137,7 @@ private theorem ledger_strengthen_eq_steps {ω σ : Type} (p : Prims) (O : Exec.
       (do let st1 ← Exec.step p O st (.ledger g rs ops); Exec.steps p O rest st1) := by
   by_cases ha : a.eval p st.env = some k
   · have hg : (Expr.const 1).eval p st.env = g.eval p st.env := by
-      simp only [Expr.eval, Fr.ofInt_one, guardEqTarget_eval_one hD htgt ha]
+      simp only [Expr.eval_const, Fr.ofInt_one, guardEqTarget_eval_one hD htgt ha]
     rw [ledger_step_guard_congr p O hg]
   · have hkeep_vars : ∀ g' st1, Exec.step p O st (.ledger g' rs ops) = some st1 →
         ∀ u ∈ a.vars, st1.env u = st.env u := fun g' st1 hst u hu => by
@@ -1221,10 +1206,10 @@ private theorem witness_dropRanges_exec (p : Prims) (g : Expr) (name : String) (
                       simp only [hrd, Option.pure_def, Option.bind_some, Option.some.injEq] at hwg
                       rw [← hwg]
                       rcases readAll_true_drop_back rest outs st.env res.1 st.priv res.2 hrd with
-                        hok | ⟨hnone, v, r, hlat, hf⟩
+                        hok | ⟨hnone, v, r, hlat, x, hx, hf⟩
                       · simp only [hok, Option.pure_def, Option.bind_some]
                       · simp only [hnone, Option.bind_none]
-                        exact laterImplies_none_exec p v r rest _ hlat hf
+                        exact laterImplies_none_exec p v r rest _ hlat (fun y hy => by simp [hx] at hy; subst hy; exact hf)
 
 private theorem witness_dropRanges_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ)
     (g : Expr) (name : String) (args : List Expr)
@@ -1293,10 +1278,10 @@ private theorem witness_dropRanges_steps {ω σ : Type} (p : Prims) (O : Exec.Or
                               simp only [ha, Option.pure_def, Option.bind_some] at hwg
                               cases hwg
                               rcases assign_drop_back rest outs wres.1 st.env env' ha with
-                                hok | ⟨hnone, v, r, hlat, hf⟩
+                                hok | ⟨hnone, v, r, hlat, x, hx, hf⟩
                               · simp only [hok, Option.pure_def, Option.bind_some]
                               · simp only [hnone, Option.bind_none]
-                                exact laterImplies_none_steps p O v r rest _ hlat hf
+                                exact laterImplies_none_steps p O v r rest _ hlat (fun y hy => by simp [hx] at hy; subst hy; exact hf)
 
 private theorem defs_after_ledger_guard (D : Defs) (g₁ g₂ : Expr) (rs : List Var) (ops : List (Impact.Op Expr)) :
     D.after (.ledger g₁ rs ops) = D.after (.ledger g₂ rs ops) := rfl
@@ -1327,7 +1312,8 @@ theorem backwardCheckGo_exec (p : Prims) :
         | none => rfl
         | some st' => exact backwardCheckGo_exec p (D.after s) rest st' (Defs.valid_after (exec_stepOK p) hD hs)
       cases s with
-      | bind _ _ _ | assert _ _ =>
+      | bind _ _ _ | assert _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _
+      | ledgerTyped _ _ _ =>
           simpa [backwardCheckGo] using keep
       | ledger g rs ops =>
           simp only [backwardCheckGo, execAll, Option.bind_eq_bind]
@@ -1398,12 +1384,19 @@ theorem backwardCheckGo_exec (p : Prims) :
                   have hda : D.after (.constrain (.var v) r) = D := by
                     simp [Defs.after, Stmt.binds]
                   rw [hda]; exact hD)]
-                simp only [execAll, Stmt.exec, Expr.eval, Option.bind_eq_bind, Option.bind_some]
-                split
-                · rfl
-                · next hf =>
-                  have hbad : r.holds (st.env v) = false := Bool.eq_false_iff.mpr hf
-                  exact laterImplies_none_exec p v r rest st himp hbad
+                simp only [execAll, Option.bind_eq_bind]
+                cases hc : (Stmt.constrain (.var v) r).exec p st with
+                | some st' =>
+                    have hst : st' = st := by
+                      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at hc
+                      obtain ⟨_, _, hif⟩ := hc
+                      split at hif <;> cases hif; rfl
+                    subst hst; rfl
+                | none =>
+                    refine laterImplies_none_exec p v r rest st himp (fun x hx => ?_)
+                    cases hr : r.holds x
+                    · rfl
+                    · simp [Stmt.exec, hx, hr] at hc
               · exact keep
           | _ => simpa [backwardCheckGo] using keep
 
@@ -1418,7 +1411,8 @@ theorem backwardCheckGo_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ
         | none => rfl
         | some st' => exact backwardCheckGo_steps p O (D.after s) rest st' (Defs.valid_after (step_stepOK p O) hD hs)
       cases s with
-      | bind _ _ _ | assert _ _ =>
+      | bind _ _ _ | assert _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _
+      | ledgerTyped _ _ _ =>
           simpa [backwardCheckGo] using keep
       | ledger g rs ops =>
           simp only [backwardCheckGo, Exec.steps, Option.bind_eq_bind]
@@ -1489,12 +1483,19 @@ theorem backwardCheckGo_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ
                   have hda : D.after (.constrain (.var v) r) = D := by
                     simp [Defs.after, Stmt.binds]
                   rw [hda]; exact hD)]
-                simp only [Exec.steps, Exec.step, Expr.eval, Option.bind_eq_bind, Option.bind_some]
-                split
-                · rfl
-                · next hf =>
-                  have hbad : r.holds (st.env v) = false := Bool.eq_false_iff.mpr hf
-                  exact laterImplies_none_steps p O v r rest st himp hbad
+                simp only [Exec.steps, Option.bind_eq_bind]
+                cases hc : Exec.step p O st (.constrain (.var v) r) with
+                | some st' =>
+                    have hst : st' = st := by
+                      simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff] at hc
+                      obtain ⟨_, _, hif⟩ := hc
+                      split at hif <;> cases hif; rfl
+                    subst hst; rfl
+                | none =>
+                    refine laterImplies_none_steps p O v r rest st himp (fun x hx => ?_)
+                    cases hr : r.holds x
+                    · rfl
+                    · simp [Exec.step, hx, hr] at hc
               · exact keep
           | _ => simpa [backwardCheckGo] using keep
 
@@ -1542,12 +1543,12 @@ end BackwardCheck
 theorem Circuit.backwardCheck_sound : Pass.Sound Circuit.backwardCheck := by
   refine ⟨fun p c inputs priv pub => ?_, fun p O c inputs private_ ledger => ?_⟩
   · simp only [Circuit.run, Circuit.backwardCheck, List.toList_toArray, Option.bind_eq_bind]
-    cases bindInputs (fun _ => 0) c.inputs inputs with
+    cases bindInputs p (fun _ => .native 0) c.inputs inputs with
     | none => rfl
     | some env0 =>
         simp only [Option.bind_some, BackwardCheck.backwardCheckGo_exec p [] _ _ (Defs.valid_nil p _)]
   · simp only [Exec.run, Circuit.backwardCheck, List.toList_toArray, Option.bind_eq_bind]
-    cases bindInputs (fun _ => 0) c.inputs inputs with
+    cases bindInputs p (fun _ => .native 0) c.inputs inputs with
     | none => rfl
     | some env0 =>
         simp only [Option.bind_some, BackwardCheck.backwardCheckGo_steps p O [] _ _ (Defs.valid_nil p _)]

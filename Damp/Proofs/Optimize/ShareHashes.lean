@@ -29,6 +29,7 @@ What holds, exactly:
 import Damp.Optimize.ShareHashes
 import Damp.Proofs.Optimize.MergeChecks
 import Damp.Crypto.Prims
+import Damp.Proofs.Prune
 
 namespace Damp.IR
 open Damp.Zkir (Prims AlignAtom bytesToNatives)
@@ -60,7 +61,7 @@ theorem sha_hash_length (msg : List UInt8) : (Crypto.Sha256.hash msg).length = 3
   rw [key, Array.length_toList, hs]
 
 theorem bytesToNatives_32 (bs : List Nat) (h : bs.length = 32) : ∃ lo hi, bytesToNatives bs = [lo, hi] := by
-  rw [bytesToNatives, dif_neg (by omega), bytesToNatives, dif_pos (by simp [h])]
+  rw [bytesToNatives, dite_eq_right (by omega), bytesToNatives, dite_eq_left (by simp [h])]
   exact ⟨_, _, rfl⟩
 
 /-- Damp's persistent hash always yields two field elements. -/
@@ -82,12 +83,12 @@ theorem alignSlots_map {α β : Type} (g : α → β) : ∀ (al : List AlignAtom
   | .bytes n :: al, xs => by
       simp only [alignSlots, List.length_map]
       by_cases hlen : xs.length < n / 31 + (if n % 31 ≠ 0 then 1 else 0)
-      · rw [if_pos hlen, if_pos hlen]; rfl
-      rw [if_neg hlen, if_neg hlen]
+      · rw [ite_eq_left hlen, ite_eq_left hlen]; rfl
+      rw [ite_eq_right hlen, ite_eq_right hlen]
       by_cases hz : n % 31 = 0
-      · rw [if_pos hz, if_pos hz, ← List.map_drop, alignSlots_map g al]
+      · rw [ite_eq_left hz, ite_eq_left hz, ← List.map_drop, alignSlots_map g al]
         simp [List.map_take, Function.comp_def]
-      · rw [if_neg hz, if_neg hz]
+      · rw [ite_eq_right hz, ite_eq_right hz]
         cases xs with
         | nil => rfl
         | cons x r =>
@@ -106,16 +107,16 @@ theorem alignSlots_mem {α : Type} : ∀ (al : List AlignAtom) (l : List α) (y 
   | .bytes n :: al, xs, y, h => by
       simp only [alignSlots] at h
       by_cases hlen : xs.length < n / 31 + (if n % 31 ≠ 0 then 1 else 0)
-      · rw [if_pos hlen] at h; simp at h
-      rw [if_neg hlen] at h
+      · rw [ite_eq_left hlen] at h; simp at h
+      rw [ite_eq_right hlen] at h
       by_cases hz : n % 31 = 0
-      · rw [if_pos hz] at h
+      · rw [ite_eq_left hz] at h
         rcases List.mem_append.mp h with h | h
         · simp only [List.mem_map] at h
           obtain ⟨x, hx, rfl⟩ := h
           exact List.mem_of_mem_take hx
         · exact List.mem_of_mem_drop (alignSlots_mem al _ y h)
-      · rw [if_neg hz] at h
+      · rw [ite_eq_right hz] at h
         cases xs with
         | nil => simp at h
         | cons x r =>
@@ -134,7 +135,7 @@ theorem parseBytesAtom_of_fits {n : Nat} {ys : List Fr}
   by_cases hz : n % 31 = 0
   · have hall := h0 hz
     simp only [Crypto.parseBytesAtom, hz, ite_true]
-    rw [if_neg (by simpa [hz] using hlen)]
+    rw [ite_eq_right (by simpa [hz] using hlen)]
     have : (ys.take (n / 31)).all (·.val < 2 ^ 248) = true := List.all_eq_true.mpr (fun y hy => by simpa using hall y hy)
     simp [this]
   · cases ys with
@@ -142,7 +143,7 @@ theorem parseBytesAtom_of_fits {n : Nat} {ys : List Fr}
     | cons y r =>
         obtain ⟨hy, hr⟩ := h1 hz y r rfl
         simp only [Crypto.parseBytesAtom, hz, ite_false]
-        rw [if_neg (by simpa [hz] using hlen)]
+        rw [ite_eq_right (by simpa [hz] using hlen)]
         have : (r.take (n / 31)).all (·.val < 2 ^ 248) = true := List.all_eq_true.mpr (fun z hz' => by simpa using hr z hz')
         simp [hy, this]
 
@@ -208,7 +209,8 @@ def phashOf (p : Prims) (h : Bool) (al : List AlignAtom) (vs : List Fr) : Option
     | _ => none
 
 theorem eval_phash (p : Prims) (env : Env) (h : Bool) (al : List AlignAtom) (xs : List Expr) :
-    (Expr.phash h al xs).eval p env = (Expr.evalList p env xs).bind (phashOf p h al) := rfl
+    (Expr.phash h al xs).eval p env = (Expr.evalList p env xs).bind (phashOf p h al) := by
+  rw [Expr.eval_phash]; rfl
 
 theorem phashOf_isSome (h : Bool) (al : List AlignAtom) (vs : List Fr) :
     (phashOf Crypto.prims h al vs).isSome = (Crypto.binaryRepr al vs).isSome := by
@@ -401,7 +403,7 @@ theorem slotsAgree_of (p : Prims) (env : Env) (al : List AlignAtom) (as bs : Lis
     split at hk
     · rename_i k k' hka hkb
       rw [hka] at ea; rw [hkb] at eb
-      simp only [Expr.eval, Option.some.injEq] at ea eb
+      simp only [Expr.eval_const, Option.some.injEq] at ea eb
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
       rw [← ea, ← eb]; exact hk
     · simp at hk
@@ -409,7 +411,8 @@ theorem slotsAgree_of (p : Prims) (env : Env) (al : List AlignAtom) (as bs : Lis
 /-! ## The conditional of two hashes -/
 
 theorem eval_hash (p : Prims) (env : Env) (xs : List Expr) :
-    (Expr.hash xs).eval p env = (Expr.evalList p env xs).bind fun vs => some (p.transientHash vs) := rfl
+    (Expr.hash xs).eval p env = (Expr.evalList p env xs).bind fun vs => some (p.transientHash vs) := by
+  rw [Expr.eval_hash]; rfl
 
 /-- The transient hash: exact for every choice of hash functions. -/
 theorem shareSel_hash_eval (p : Prims) (env : Env) (c : Expr) (as bs : List Expr)
@@ -477,13 +480,13 @@ theorem shareSel_divmod_eval (p : Prims) (env : Env) (c : Expr) (q : Bool) (b : 
     (Expr.divmod q b (.select c a1 a2)).eval p env =
       (Expr.select c (.divmod q b a1) (.divmod q b a2)).eval p env := by
   by_cases hb : b ≤ 248
-  · simp only [Expr.eval, hb, ↓reduceIte, Option.bind_eq_bind]
+  · simp only [Expr.eval_divmod, Expr.eval_select, hb, ↓reduceIte, Option.bind_eq_bind, Option.pure_def]
     cases hc : c.eval p env <;> cases h1 : a1.eval p env <;> cases h2 : a2.eval p env <;> simp
     rename_i cv v1 v2
     cases has : asBool cv with
     | none => simp
     | some cb => cases cb <;> simp
-  · simp only [Expr.eval, hb, ↓reduceIte, Option.bind_eq_bind]
+  · simp only [Expr.eval_divmod, Expr.eval_select, hb, ↓reduceIte, Option.bind_eq_bind, Option.pure_def]
     cases hc : c.eval p env <;> cases h1 : a1.eval p env <;> cases h2 : a2.eval p env <;> simp
 
 theorem shareSelRoot_eval (env : Env) (e : Expr) :
@@ -497,27 +500,27 @@ theorem shareSelRoot_eval (env : Env) (e : Expr) :
       obtain ⟨⟨rfl, rfl⟩, _⟩ := hc
       have hdm : (Expr.divmod q b (shareSelHash (.select c a1 a2))).eval Crypto.prims env =
           (Expr.divmod q b (.select c a1 a2)).eval Crypto.prims env := by
-        simp only [Expr.eval, shareSelHash_eval]
+        simp only [Expr.eval_divmod, shareSelHash_eval]
       exact hdm.trans (shareSel_divmod_eval Crypto.prims env c q b a1 a2)
     · rfl
   · exact shareSelHash_eval env _
 
 mutual
 theorem Expr.shareSel_eval (env : Env) : ∀ e : Expr, e.shareSel.eval Crypto.prims env = e.eval Crypto.prims env
-  | .add a b => by simp only [Expr.shareSel, Expr.eval, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
-  | .mul a b => by simp only [Expr.shareSel, Expr.eval, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
-  | .neg a => by simp only [Expr.shareSel, Expr.eval, Expr.shareSel_eval env a]
-  | .lt n a b => by simp only [Expr.shareSel, Expr.eval, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
-  | .eq a b => by simp only [Expr.shareSel, Expr.eval, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
+  | .add a b => by simp only [Expr.shareSel, Expr.eval_add, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
+  | .mul a b => by simp only [Expr.shareSel, Expr.eval_mul, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
+  | .neg a => by simp only [Expr.shareSel, Expr.eval_neg, Expr.shareSel_eval env a]
+  | .lt n a b => by simp only [Expr.shareSel, Expr.eval_lt, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
+  | .eq a b => by simp only [Expr.shareSel, Expr.eval_eq, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
   | .select c a b => by
       simp only [Expr.shareSel]
       rw [shareSelRoot_eval]
-      simp only [Expr.eval, Expr.shareSel_eval env c, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
-  | .hash xs => by simp only [Expr.shareSel, Expr.eval, Expr.shareSelList_eval env xs]
-  | .phash h al xs => by simp only [Expr.shareSel, Expr.eval, Expr.shareSelList_eval env xs]
-  | .divmod q n a => by simp only [Expr.shareSel, Expr.eval, Expr.shareSel_eval env a]
-  | .disclose a => by simp only [Expr.shareSel, Expr.eval, Expr.shareSel_eval env a]
-  | .var _ | .const _ | .invalid _ => rfl
+      simp only [Expr.eval_select, Expr.shareSel_eval env c, Expr.shareSel_eval env a, Expr.shareSel_eval env b]
+  | .hash xs => by simp only [Expr.shareSel, Expr.eval_hash, Expr.shareSelList_eval env xs]
+  | .phash h al xs => by simp only [Expr.shareSel, Expr.eval_phash, Expr.shareSelList_eval env xs]
+  | .divmod q n a => by simp only [Expr.shareSel, Expr.eval_divmod, Expr.shareSel_eval env a]
+  | .disclose a => by simp only [Expr.shareSel, Expr.eval_disclose, Expr.shareSel_eval env a]
+  | .var _ | .const _ | .invalid _ | .zop _ _ => rfl
 theorem Expr.shareSelList_eval (env : Env) :
     ∀ xs : List Expr, Expr.evalList Crypto.prims env (Expr.shareSelList xs) = Expr.evalList Crypto.prims env xs
   | [] => rfl
@@ -716,7 +719,8 @@ theorem shareStmt_exec {D : Defs} (rs : List Repl) (st : RunState) (hD : D.Valid
                       (fun hbt e => (replaceWith_spec hD rs hg hb env' hkeep e).1 hbt)
                       (fun hbf e => (replaceWith_spec hD rs hg hb env' hkeep e).2 hbf)]
       · rfl
-  | .bind .. | .assert .. | .constrain .. | .witness .. => rfl
+  | .bind .. | .assert .. | .constrain .. | .witness .. | .bindVal .. | .constrainEq .. | .unpack ..
+  | .witnessTyped .. | .ledgerTyped .. => rfl
 
 /-- ... and so does the executor's step. -/
 theorem shareStmt_step {ω σ : Type} {D : Defs} (rs : List Repl) (O : Exec.Oracles ω σ) (st : Exec.State ω σ)
@@ -774,7 +778,8 @@ theorem shareStmt_step {ω σ : Type} {D : Defs} (rs : List Repl) (O : Exec.Orac
                           (fun hbt e => (replaceWith_spec hD rs hg hb env' hkeep e).1 hbt)
                           (fun hbf e => (replaceWith_spec hD rs hg hb env' hkeep e).2 hbf)]
       · rfl
-  | .bind .. | .assert .. | .constrain .. | .witness .. => rfl
+  | .bind .. | .assert .. | .constrain .. | .witness .. | .bindVal .. | .constrainEq .. | .unpack ..
+  | .witnessTyped .. | .ledgerTyped .. => rfl
 
 /-! ## The pass -/
 
@@ -828,7 +833,8 @@ theorem shareStmt_ledgerProblem (D : Defs) (rs : List Repl) :
         simp only [Stmt.ledgerProblem]
         exact Option.isNone_iff_eq_none.mp hp
       · exact h
-  | .bind .., h | .assert .., h | .constrain .., h | .witness .., h => h
+  | .bind .., h | .assert .., h | .constrain .., h | .witness .., h | .bindVal .., h | .constrainEq .., h
+  | .unpack .., h | .witnessTyped .., h | .ledgerTyped .., h => h
 
 theorem shareGo_ledgerProblem (plan : Nat → List Repl) : ∀ (D : Defs) (i : Nat) (L : List Stmt),
     (∀ s ∈ L, s.ledgerProblem = none) → ∀ s ∈ shareGo plan D i L, s.ledgerProblem = none

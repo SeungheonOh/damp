@@ -886,7 +886,7 @@ theorem mapM_consts {p : Prims} {env : Env} : ∀ {xs : List Expr} {vs : List Fr
       obtain ⟨vs', hvs, h⟩ := bind_some_elim h
       simp at h; subst h
       have hx : x.eval p env = some v := by
-        cases x <;> simp_all [Expr.eval]
+        cases x <;> simp_all
       simp [List.mapM_cons, hx, mapM_consts hvs]
 
 theorem constAV_eval {k : Aligned Expr} {kv : AV} (h : constAV k = some kv) {p : Prims} {env : Env}

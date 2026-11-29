@@ -35,6 +35,9 @@ theorem frag_mkObj' (l : List (String × Json)) (hd : (l.map Prod.fst).Nodup)
 theorem frag_operand (o : Operand) : frag o.toJson = true := by
   rw [Operand.toJson_eq]; rfl
 
+theorem frag_immToJson (v : Int) : frag (immToJson v) = true := by
+  rw [immToJson_eq]; rfl
+
 theorem frag_atom (a : AlignAtom) : frag a.toJson = true := by
   cases a <;>
     (apply frag_mkObj' _ (by simp)
@@ -43,8 +46,8 @@ theorem frag_atom (a : AlignAtom) : frag a.toJson = true := by
      simp [Text.frag_str, Text.frag_nat])
 
 local macro "frag_simp" : tactic =>
-  `(tactic| simp [Instr.json, jobj, jops, jids, jguard, frag_operand, frag_atom, Text.frag_str,
-      Text.frag_nat, Text.frag_null, Text.frag_arr, IrType.toJson_eq, List.all_eq_true])
+  `(tactic| simp [Instr.json, jobj, jops, jids, jenc, jguard, frag_operand, frag_immToJson, frag_atom,
+      Text.frag_str, Text.frag_nat, Text.frag_null, Text.frag_arr, IrType.toJson_eq, List.all_eq_true])
 
 theorem frag_instr (i : Instr) : frag i.toJson = true := by
   rw [Instr.toJson_eq_json]
@@ -84,6 +87,10 @@ theorem reorder_ids (l : List Ident) :
     reorder (.arr (l.map fun i => Json.str i.toString).toArray) = .arr (l.map fun i => Json.str i.toString).toArray := by
   rw [Text.reorder_arr]; simp [Text.reorder_str]
 
+theorem reorder_enc (l : List Int) :
+    reorder (.arr (l.map immToJson).toArray) = .arr (l.map immToJson).toArray := by
+  rw [Text.reorder_arr]; simp [immToJson_eq, Text.reorder_str]
+
 theorem reorder_types (l : List IrType) :
     reorder (.arr (l.map IrType.toJson).toArray) = .arr (l.map IrType.toJson).toArray := by
   rw [Text.reorder_arr]; simp [IrType.toJson_eq, Text.reorder_str]
@@ -116,12 +123,12 @@ theorem guard_reorder (l : List (String × Json)) (hd : (l.map Prod.fst).Nodup) 
 
 /-- The rewrites that read a reordered printed instruction back. -/
 local macro "rinstr_simp" : tactic =>
-  `(tactic| simp (disch := simp_all) only [Instr.json, jobj, jops, jids, parseInstr, getStr, getField,
+  `(tactic| simp (disch := simp_all) only [Instr.json, jobj, jops, jids, jenc, parseInstr, getStr, getField,
       Text.getObjVal?_reorder_mkObj, List.lookup, operand, operands, ident, idents, getArr, getNat, getNat?_nat,
-      guard, jguard, IrType.toJson_eq, parseType_str, reorder_operand, reorder_ops, reorder_ids, reorder_atoms,
-      Text.reorder_str, Text.reorder_num, Text.reorder_null, Operand.toJson_eq,
-      parseOperandStr_str, mapM_parseOperand, mapM_parseIdent, parseIdent_toString, mapM_parseAtom_reorder,
-      List.toList_toArray, ok_bind', pure_ok', ok_map', beq_self_eq_true, String.reduceBEq])
+      guard, jguard, IrType.toJson_eq, parseType_str, reorder_operand, reorder_ops, reorder_ids, reorder_enc,
+      reorder_atoms, Text.reorder_str, Text.reorder_num, Text.reorder_null, Operand.toJson_eq,
+      parseOperandStr_str, mapM_parseOperand, mapM_parseIdent, mapM_parseImm, parseIdent_toString,
+      mapM_parseAtom_reorder, List.toList_toArray, ok_bind', pure_ok', ok_map', beq_self_eq_true, String.reduceBEq])
 
 set_option maxHeartbeats 4000000 in
 theorem parseInstr_reorder (i : Instr) (h : i.OK) : parseInstr (reorder i.toJson) = .ok i := by
@@ -130,11 +137,18 @@ theorem parseInstr_reorder (i : Instr) (h : i.OK) : parseInstr (reorder i.toJson
   cases i
   all_goals simp only [Instr.uses, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,
       Option.toList] at h
-  case publicInput t o g => cases g <;> (try simp only [List.not_mem_nil, List.mem_cons, or_false, forall_eq] at h) <;>
+  case publicInput t o g =>
+      have hg := h.1
+      cases g <;> (try simp only [List.not_mem_nil, List.mem_cons, or_false, forall_eq] at hg) <;>
+        rinstr_simp
+  case privateInput t o g =>
+      have hg := h.1
+      cases g <;> (try simp only [List.not_mem_nil, List.mem_cons, or_false, forall_eq] at hg) <;>
+        rinstr_simp
+  case loadConstant t enc o =>
+      have henc := h.2
       rinstr_simp
-  case privateInput t o g => cases g <;> (try simp only [List.not_mem_nil, List.mem_cons, or_false, forall_eq] at h) <;>
-      rinstr_simp
-  all_goals rinstr_simp
+  all_goals (have hu := h.1; rinstr_simp)
 
 theorem mapM_parseInstr_reorder : ∀ l : List Instr, (∀ i ∈ l, i.OK) →
     (l.map fun i => reorder i.toJson).mapM parseInstr = .ok l

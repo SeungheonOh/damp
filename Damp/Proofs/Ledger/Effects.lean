@@ -346,7 +346,7 @@ private theorem claim_of {i : Nat} (hi : i ≤ 2) (n : Bytes 32) (ks : List Fr) 
       ledgerOracle H req σ = some ([], { σ with effects := .array (es.set i (.map (assocSet kv .null m))) }) := by
   rw [evalList_eq_mapM] at hk
   refine ⟨claimReq i ⟨[.bytes 32], ks⟩, ?_, ?_⟩
-  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, claimReq, alignedOf, hk]
+  · simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, claimReq, alignedOf, hk]
     rfl
   · obtain ⟨x, hx, rfl⟩ := bytes32_key hkv
     exact claimReq_spec H σ es m i _ _ (by omega) hwf heff hm hkv (effectEntry_hash hi hx)
@@ -475,7 +475,7 @@ theorem Kernel.claimContractCall_spec (H : Hooks) (p : Zkir.Prims) (env : Env) (
   refine ⟨callClaimReq ks, ?_, callClaimReq_spec H σ es m ks kv hwf heff hm hkv⟩
   rw [he]
   generalize address.bytes.limbs ++ entryPoint.limbs ++ [comm.expr] = vs at hk ⊢
-  simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, callClaimReq, hk]
+  simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, callClaimReq, hk]
 
 /-! ## Additions: slots 4 to 8 map keys to amounts -/
 
@@ -703,7 +703,7 @@ private theorem add_req {α : Type} [Value α] (slot w : Nat) (key : α) (amt : 
         .swap 0] : Option (List (Op Expr))).bind (Exec.request p env) =
       some (addReq slot ⟨alignOf α, ks⟩ ⟨[.bytes w], [a]⟩) := by
   rw [evalList_eq_mapM] at hk
-  simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, Expr.eval, addReq, alignedOf, hk, ha]
+  simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, addReq, alignedOf, hk, ha]
 
 theorem ofFields_u64 {a : Fr} (h : a.val < 2 ^ 64) : AV.ofFields [.bytes 8] [a] = some ⟨[.bytes 8], [a.val]⟩ := by
   simp [AV.ofFields, atomWidth, atomOfFields, atomFits, h]

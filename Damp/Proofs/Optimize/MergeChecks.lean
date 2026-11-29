@@ -25,7 +25,6 @@ import Damp.Proofs.Optimize.Commute
 
 namespace Damp.IR
 open Damp.Zkir (Prims)
-open Damp.Emit (Agree eval_congr)
 
 /-! ## Checks -/
 
@@ -37,11 +36,11 @@ def checkOk (p : Prims) (env : Env) : Stmt → Bool
     | none => false
   | _ => true
 
-theorem checkOk_congr (p : Prims) {env env' : Env} (t : Stmt) (h : Agree t.checkVars env env') :
+theorem checkOk_congr (p : Prims) {env env' : Env} (t : Stmt) (h : ∀ w ∈ t.checkVars, env w = env' w) :
     checkOk p env t = checkOk p env' t := by
   cases t <;> simp only [checkOk, Stmt.checkVars] at h ⊢
-  · rw [eval_congr p _ h]
-  · rw [eval_congr p _ h]
+  · rw [Expr.eval_congr_vars p _ h]
+  · rw [Expr.eval_congr_vars p _ h]
 
 theorem constrain_bind (o : Option Fr) (r : Range) {α : Type} (s : α) :
     (do let x ← o; if r.holds x = true then pure s else none) =
@@ -88,7 +87,7 @@ def runL : List Stmt → S → Option S
 structure StepOK : Prop where
   keeps : ∀ st st' t, step st t = some st' → ∀ u, u ∉ t.binds → envOf st' u = envOf st u
   check : ∀ st t, t.isCheck = true → step st t = if checkOk p (envOf st) t then some st else none
-  bind : ∀ st st' v h e, step st (.bind v h e) = some st' → e.eval p (envOf st) = some (envOf st' v)
+  bind : ∀ st st' v h e, step st (.bind v h e) = some st' → e.eval p (envOf st) = (Expr.var v).eval p (envOf st')
 
 variable {p envOf step}
 
@@ -106,7 +105,7 @@ theorem runL_append_cons_check (hs : StepOK p envOf step) {t : Stmt} (ht : t.isC
       | some st' =>
           simp only [Option.bind_some]
           rw [runL_append_cons_check hs ht pre post st' (fun u' hu' => hpre u' (by simp [hu']))]
-          have hag : Agree t.checkVars (envOf st') (envOf st) := fun v hv =>
+          have hag : ∀ w ∈ t.checkVars, (envOf st') w = (envOf st) w := fun v hv =>
             hs.keeps st st' u hu v (hpre u (by simp) v hv)
           rw [checkOk_congr p t hag]
 
@@ -115,7 +114,8 @@ end Runner
 /-! ## What is known -/
 
 /-- Every recorded definition holds in `env`. -/
-def Defs.Valid (p : Prims) (D : Defs) (env : Env) : Prop := ∀ v e, (v, e) ∈ D → e.eval p env = some (env v)
+def Defs.Valid (p : Prims) (D : Defs) (env : Env) : Prop :=
+  ∀ v e, (v, e) ∈ D → e.eval p env = (Expr.var v).eval p env
 
 theorem defs_lookup_mem : ∀ (D : Defs) (v : Var) (e : Expr), D.lookup v = some e → (v, e) ∈ D
   | [], _, _, h => by simp [List.lookup] at h
@@ -133,7 +133,7 @@ theorem Defs.resolve_eval {p : Prims} {D : Defs} {env : Env} (hD : D.Valid p env
   rename_i v
   cases hl : D.lookup v with
   | none => rfl
-  | some d => simp only [Option.getD_some, Expr.eval]; exact hD v d (defs_lookup_mem D v d hl)
+  | some d => simp only [Option.getD_some]; exact hD v d (defs_lookup_mem D v d hl)
 
 section Runner
 variable {S : Type} {p : Prims} {envOf : S → Env} {step : S → Stmt → Option S}
@@ -141,15 +141,15 @@ variable {S : Type} {p : Prims} {envOf : S → Env} {step : S → Stmt → Optio
 theorem Defs.valid_after (hs : StepOK p envOf step) {D : Defs} {st st' : S} {t : Stmt}
     (hD : D.Valid p (envOf st)) (h : step st t = some st') : (D.after t).Valid p (envOf st') := by
   have hkeep : ∀ v e, (v, e) ∈ D.filter (fun (v, e) => !t.binds.contains v && e.vars.all fun u => !t.binds.contains u) →
-      e.eval p (envOf st') = some (envOf st' v) := by
+      e.eval p (envOf st') = (Expr.var v).eval p (envOf st') := by
     intro v e hm
     have hm' := List.mem_filter.mp hm
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hm'
     obtain ⟨hm, hc, he⟩ := hm'
     have hv : v ∉ t.binds := by simpa using hc
-    have hag : Agree e.vars (envOf st') (envOf st) := fun u hu =>
+    have hag : ∀ w ∈ e.vars, (envOf st') w = (envOf st) w := fun u hu =>
       hs.keeps st st' t h u (by simpa using List.all_eq_true.mp he u hu)
-    rw [eval_congr p e hag, hD v e hm, hs.keeps st st' t h v hv]
+    rw [Expr.eval_congr_vars p e hag, hD v e hm, Expr.eval_var, Expr.eval_var, hs.keeps st st' t h v hv]
   unfold Defs.after
   split
   · rename_i v hint e
@@ -161,12 +161,12 @@ theorem Defs.valid_after (hs : StepOK p envOf step) {D : Defs} {st st' : S} {t :
       rcases hm with hm | hm
       · simp only [Prod.mk.injEq] at hm
         obtain ⟨rfl, rfl⟩ := hm
-        have hag : Agree d.vars (envOf st') (envOf st) := fun u hu =>
+        have hag : ∀ w ∈ d.vars, (envOf st') w = (envOf st) w := fun u hu =>
           hs.keeps st st' _ h u (by simp [Stmt.binds]; intro he; subst he; exact hv (by simpa using hu))
-        rw [eval_congr p d hag]
+        rw [Expr.eval_congr_vars p d hag]
         exact hs.bind st st' w hint d h
       · exact hkeep w d hm
-  · exact hkeep
+  all_goals exact hkeep
 
 end Runner
 
@@ -189,10 +189,12 @@ def selv (G A B : Option Fr) : Option Fr :=
 def notv (G : Option Fr) : Option Fr := selv G (some 0) (some 1)
 
 theorem eval_select (p : Prims) (env : Env) (c a b : Expr) :
-    (Expr.select c a b).eval p env = selv (c.eval p env) (a.eval p env) (b.eval p env) := rfl
+    (Expr.select c a b).eval p env = selv (c.eval p env) (a.eval p env) (b.eval p env) := by
+  simp only [Expr.eval_select, selv, Option.bind_eq_bind, Option.pure_def]
 
 theorem eval_not (p : Prims) (env : Env) (g : Expr) :
-    (Expr.select g (.const 0) (.const 1)).eval p env = notv (g.eval p env) := rfl
+    (Expr.select g (.const 0) (.const 1)).eval p env = notv (g.eval p env) := by
+  rw [eval_select, Expr.eval_const, Expr.eval_const, Fr.ofInt_zero, Fr.ofInt_one]; rfl
 
 theorem asBool_cases (x : Fr) : asBool x = none ∨ (asBool x = some true ∧ x = 1) ∨ (asBool x = some false ∧ x = 0) := by
   by_cases h0 : x = 0
@@ -253,7 +255,7 @@ theorem merge_assert_ok (p : Prims) (env : Env) (g1 g2 c c2 : Expr) (hc : c2.eva
       (decide ((Expr.select g1 c (.const 1)).eval p env = some 1) &&
         decide ((Expr.select g2 c2 (.const 1)).eval p env = some 1)) := by
   simp only [eval_not] at hn
-  simp only [eval_select, Expr.eval, Fr.ofInt_one, hc]
+  simp only [eval_select, Expr.eval_const, Fr.ofInt_one, hc]
   exact selv_assert _ _ _ hn
 
 theorem checkOk_constrain (p : Prims) (env : Env) (e : Expr) (r : Range) :
@@ -268,7 +270,7 @@ theorem merge_constrain_ok (p : Prims) (env : Env) (g1 g2 x x2 : Expr) (r : Rang
     holdsv r ((Expr.select g1 x x).eval p env) =
       (holdsv r ((Expr.select g1 x (.const 0)).eval p env) && holdsv r ((Expr.select g2 x2 (.const 0)).eval p env)) := by
   simp only [eval_not] at hn
-  simp only [eval_select, Expr.eval, Fr.ofInt_zero, hx]
+  simp only [eval_select, Expr.eval_const, Fr.ofInt_zero, hx]
   exact selv_constrain _ _ _ r h0 hn
 
 theorem isNot_eval {p : Prims} {D : Defs} {env : Env} (hD : D.Valid p env) {g' g : Expr}
@@ -371,7 +373,8 @@ theorem runL_mergeGo (hs : StepOK p envOf step) :
           by_cases h1 : checkOk p (envOf st) s = true
           · by_cases h2 : checkOk p (envOf st) t = true
             · simp only [h1, h2, Bool.and_self, ite_true, Option.bind_some]
-              rw [runL_append_cons_check hs ht pre post st hpre, h2, if_pos rfl, runL_mergeGo hs n D _ st hD]
+              rw [runL_append_cons_check hs ht pre post st hpre, h2]
+              simp only [ite_true]; rw [runL_mergeGo hs n D _ st hD]
             · simp only [h1, h2, Bool.and_false, ite_true, Option.bind_some, Bool.false_eq_true, ite_false,
                 Option.bind_none]
               rw [runL_append_cons_check hs ht pre post st hpre]
@@ -411,7 +414,7 @@ theorem exec_stepOK (p : Prims) : StepOK p (fun st : RunState => st.env) (fun st
     simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨x, hx, rfl⟩ := h
-    simp [Env.set, hx]
+    simp [Env.set, Env.setVal, hx, Zkir.Value.asNative]
 
 theorem step_stepOK {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
     StepOK p (fun st : Exec.State ω σ => st.env) (fun st t => Exec.step p O st t) where
@@ -421,7 +424,7 @@ theorem step_stepOK {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
     simp only [Exec.step, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨x, hx, rfl⟩ := h
-    simp [Env.set, hx]
+    simp [Env.set, Env.setVal, hx, Zkir.Value.asNative]
 
 theorem Defs.valid_nil (p : Prims) (env : Env) : Defs.Valid p [] env := by
   intro v e h; simp at h

@@ -55,52 +55,64 @@ mutual
 /-- Every `disclose e` in the expression has the same value in the two
     environments. -/
 def _root_.Damp.IR.Expr.DA (p : Prims) (e₁ e₂ : Env) : Expr → Prop
-  | .disclose e => e.eval p e₁ = e.eval p e₂
+  | .disclose e => e.evalVal p e₁ = e.evalVal p e₂
   | .var _ | .const _ | .invalid _ => True
   | .add a b | .mul a b | .lt _ a b | .eq a b => a.DA p e₁ e₂ ∧ b.DA p e₁ e₂
   | .neg a | .divmod _ _ a => a.DA p e₁ e₂
   | .select c a b => c.DA p e₁ e₂ ∧ a.DA p e₁ e₂ ∧ b.DA p e₁ e₂
-  | .hash xs | .phash _ _ xs => Expr.DAList p e₁ e₂ xs
+  | .hash xs | .phash _ _ xs | .zop _ xs => Expr.DAList p e₁ e₂ xs
 def _root_.Damp.IR.Expr.DAList (p : Prims) (e₁ e₂ : Env) : List Expr → Prop
   | [] => True
   | x :: xs => x.DA p e₁ e₂ ∧ Expr.DAList p e₁ e₂ xs
 end
 
 mutual
-/-- An expression with no undisclosed private dependency has the same value in
-    two environments that agree on the variables with no taint, when its
+/-- An expression with no undisclosed private dependency evaluates to the same
+    value in two environments that agree on untainted variables, when its
     disclosed values agree. -/
-theorem Expr.eval_low (p : Prims) {σ : List (Var × Taint)} {e₁ e₂ : Env} (hl : Low σ e₁ e₂) :
-    ∀ e : Expr, e.taint σ = [] → e.DA p e₁ e₂ → e.eval p e₁ = e.eval p e₂
-  | .var v, ht, _ => by simp only [Expr.taint] at ht; simp [Expr.eval, hl v ht]
+theorem Expr.evalVal_low (p : Prims) {σ : List (Var × Taint)} {e₁ e₂ : Env} (hl : Low σ e₁ e₂) :
+    ∀ e : Expr, e.taint σ = [] → e.DA p e₁ e₂ → e.evalVal p e₁ = e.evalVal p e₂
+  | .var v, ht, _ => by simp only [Expr.taint] at ht; simp [Expr.evalVal, hl v ht]
   | .const _, _, _ | .invalid _, _, _ => rfl
-  | .disclose e, _, hd => by simpa [Expr.eval, Expr.DA] using hd
+  | .disclose e, _, hd => by simpa [Expr.evalVal, Expr.DA] using hd
   | .add a b, ht, hd | .mul a b, ht, hd | .eq a b, ht, hd | .lt _ a b, ht, hd => by
       simp only [Expr.taint, Taint.union_eq_nil] at ht
       simp only [Expr.DA] at hd
-      simp only [Expr.eval, Expr.eval_low p hl a ht.1 hd.1, Expr.eval_low p hl b ht.2 hd.2]
+      simp only [Expr.evalVal, Expr.evalVal_low p hl a ht.1 hd.1, Expr.evalVal_low p hl b ht.2 hd.2]
   | .neg a, ht, hd | .divmod _ _ a, ht, hd => by
       simp only [Expr.taint] at ht
       simp only [Expr.DA] at hd
-      simp only [Expr.eval, Expr.eval_low p hl a ht hd]
+      simp only [Expr.evalVal, Expr.evalVal_low p hl a ht hd]
   | .select c a b, ht, hd => by
       simp only [Expr.taint, Taint.union_eq_nil] at ht
       simp only [Expr.DA] at hd
-      simp only [Expr.eval, Expr.eval_low p hl c ht.1.1 hd.1, Expr.eval_low p hl a ht.1.2 hd.2.1,
-        Expr.eval_low p hl b ht.2 hd.2.2]
-  | .hash xs, ht, hd | .phash _ _ xs, ht, hd => by
+      simp only [Expr.evalVal, Expr.evalVal_low p hl c ht.1.1 hd.1,
+        Expr.evalVal_low p hl a ht.1.2 hd.2.1, Expr.evalVal_low p hl b ht.2 hd.2.2]
+  | .hash xs, ht, hd | .phash _ _ xs, ht, hd | .zop _ xs, ht, hd => by
       simp only [Expr.taint] at ht
       simp only [Expr.DA] at hd
-      simp only [Expr.eval, Expr.evalList_low p hl xs ht hd]
-theorem Expr.evalList_low (p : Prims) {σ : List (Var × Taint)} {e₁ e₂ : Env} (hl : Low σ e₁ e₂) :
+      simp only [Expr.evalVal, Expr.evalValList_low p hl xs ht hd]
+theorem Expr.evalValList_low (p : Prims) {σ : List (Var × Taint)} {e₁ e₂ : Env} (hl : Low σ e₁ e₂) :
     ∀ xs : List Expr, Expr.taintList σ xs = [] → Expr.DAList p e₁ e₂ xs →
-      Expr.evalList p e₁ xs = Expr.evalList p e₂ xs
+      Expr.evalValList p e₁ xs = Expr.evalValList p e₂ xs
   | [], _, _ => rfl
   | x :: xs, ht, hd => by
       simp only [Expr.taintList, Taint.union_eq_nil] at ht
       simp only [Expr.DAList] at hd
-      simp only [Expr.evalList, Expr.eval_low p hl x ht.1 hd.1, Expr.evalList_low p hl xs ht.2 hd.2]
+      simp only [Expr.evalValList, Expr.evalVal_low p hl x ht.1 hd.1,
+        Expr.evalValList_low p hl xs ht.2 hd.2]
 end
+
+theorem Expr.eval_low (p : Prims) {σ : List (Var × Taint)} {e₁ e₂ : Env} (hl : Low σ e₁ e₂)
+    (e : Expr) (ht : e.taint σ = []) (hd : e.DA p e₁ e₂) :
+    e.eval p e₁ = e.eval p e₂ := by
+  simp only [Expr.eval, Expr.evalVal_low p hl e ht hd]
+
+theorem Expr.evalList_low (p : Prims) {σ : List (Var × Taint)} {e₁ e₂ : Env} (hl : Low σ e₁ e₂)
+    (xs : List Expr) (ht : Expr.taintList σ xs = []) (hd : Expr.DAList p e₁ e₂ xs) :
+    Expr.evalList p e₁ xs = Expr.evalList p e₂ xs := by
+  rw [← Expr.evalValList_asNatives, ← Expr.evalValList_asNatives,
+    Expr.evalValList_low p hl xs ht hd]
 
 theorem taintList_append (σ : List (Var × Taint)) (xs ys : List Expr) :
     Expr.taintList σ (xs ++ ys) = [] ↔ Expr.taintList σ xs = [] ∧ Expr.taintList σ ys = [] := by
@@ -132,14 +144,17 @@ theorem ledgerGroups_low (p : Prims) {σ : List (Var × Taint)} {e₁ e₂ : Env
 
 /-- What the check records after a statement. -/
 def discStep (σ : List (Var × Taint)) : Stmt → List (Var × Taint)
-  | .bind v _ e => (v, e.taint σ) :: σ
+  | .bind v _ e | .bindVal v _ e => (v, e.taint σ) :: σ
+  | .unpack _ inp outs => outs.map (fun v => (v, inp.taint σ)) ++ σ
   | .witness _ name _ outs _ => outs.map (fun x => (x.fst, [Source.witness name])) ++ σ
+  | .witnessTyped _ name _ outs _ => outs.map (fun x => (x.fst, [Source.witness name])) ++ σ
   | .ledger _ reads _ => reads.map (fun v => (v, [])) ++ σ
+  | .ledgerTyped _ reads _ => (reads.flatMap fun (v, _, encVars) => (v, []) :: encVars.map (·, [])) ++ σ
   | _ => σ
 
 /-- What the check requires of a statement. -/
 def stepOK (σ : List (Var × Taint)) : Stmt → Prop
-  | .ledger g _ ops =>
+  | .ledger g _ ops | .ledgerTyped g _ ops =>
       g.taint σ = [] ∧ Expr.taintList σ (ops.flatMap fun op => op.encode Expr.const) = []
   | _ => True
 
@@ -176,15 +191,18 @@ theorem checkDisclosure_ok {c : Circuit} (h : c.checkDisclosure = .ok ()) :
     refine forIn_discOK ?_ _ _ σf hf
     intro s σ r hr
     cases s with
-    | bind v _ e =>
+    | bind v _ e | bindVal v _ e =>
         simp only [pure, Except.pure, Except.ok.injEq] at hr
         exact ⟨hr.symm, trivial⟩
-    | assert => simp only [pure, Except.pure, Except.ok.injEq] at hr; exact ⟨hr.symm, trivial⟩
-    | constrain => simp only [pure, Except.pure, Except.ok.injEq] at hr; exact ⟨hr.symm, trivial⟩
-    | witness =>
+    | assert | constrain | constrainEq =>
+        simp only [pure, Except.pure, Except.ok.injEq] at hr; exact ⟨hr.symm, trivial⟩
+    | unpack _ inp outs =>
         simp only [pure, Except.pure, Except.ok.injEq] at hr
         exact ⟨hr.symm, trivial⟩
-    | ledger g reads ops =>
+    | witness | witnessTyped =>
+        simp only [pure, Except.pure, Except.ok.injEq] at hr
+        exact ⟨hr.symm, trivial⟩
+    | ledger g reads ops | ledgerTyped g reads ops =>
         simp only at hr
         split at hr
         · rename_i hg
@@ -198,15 +216,20 @@ theorem checkDisclosure_ok {c : Circuit} (h : c.checkDisclosure = .ok ()) :
 /-! ## Runs -/
 
 /-- Every `disclose`d value a statement could make public agrees in the two
-    states: for a binding, in its expression; for a ledger statement, in its
-    guard, and in its operands as evaluated after the reads. -/
+    states. -/
 def _root_.Damp.IR.Stmt.DA (p : Prims) (s₁ s₂ : RunState) : Stmt → Prop
-  | .bind _ _ e => e.DA p s₁.env s₂.env
+  | .bind _ _ e | .bindVal _ _ e | .unpack _ e _ => e.DA p s₁.env s₂.env
   | .ledger g reads ops =>
       g.DA p s₁.env s₂.env ∧
       ∀ (active : Bool) (e₁ e₂ : Env) (q₁ q₂ : List Fr),
         readAll active s₁.env (reads.map fun v => (v, none)) s₁.pub = some (e₁, q₁) →
         readAll active s₂.env (reads.map fun v => (v, none)) s₂.pub = some (e₂, q₂) →
+        Expr.DAList p e₁ e₂ (ops.flatMap fun op => op.encode Expr.const)
+  | .ledgerTyped g reads ops =>
+      g.DA p s₁.env s₂.env ∧
+      ∀ (active : Bool) (e₁ e₂ : Env) (q₁ q₂ : List Fr),
+        readLedgerTyped p active s₁.env reads s₁.pub = some (e₁, q₁) →
+        readLedgerTyped p active s₂.env reads s₂.pub = some (e₂, q₂) →
         Expr.DAList p e₁ e₂ (ops.flatMap fun op => op.encode Expr.const)
   | _ => True
 
@@ -232,6 +255,93 @@ theorem lookup_map_append' (outs : List (Var × Option Range)) (t : Taint) (σ :
       if w ∈ outs.map Prod.fst then some t else σ.lookup w := by
   have := lookup_map_append (outs.map Prod.fst) t σ w
   simpa [List.map_map, Function.comp_def] using this
+
+theorem lookup_map_append_typed (outs : List (Var × Zkir.IrType × Option Range)) (t : Taint)
+    (σ : List (Var × Taint)) (w : Var) :
+    ((outs.map fun x => (x.1, t)) ++ σ).lookup w =
+      if w ∈ outs.map Prod.fst then some t else σ.lookup w := by
+  have := lookup_map_append (outs.map Prod.fst) t σ w
+  simpa [List.map_map, Function.comp_def] using this
+
+theorem mem_of_mem_map_fst_zip {α β : Type} : ∀ {l₁ : List α} {l₂ : List β} {a : α},
+    a ∈ (l₁.zip l₂).map Prod.fst → a ∈ l₁
+  | [], _, _, h => by simp at h
+  | _ :: _, [], _, h => by simp at h
+  | _ :: _, _ :: _, _, h => by
+      simp only [List.zip_cons_cons, List.map_cons, List.mem_cons] at h ⊢
+      rcases h with rfl | h
+      · exact Or.inl rfl
+      · exact Or.inr (mem_of_mem_map_fst_zip h)
+
+theorem foldl_setVal_other : ∀ (pairs : List (Var × Zkir.Value)) (e : Env) (w : Var),
+    w ∉ pairs.map Prod.fst →
+    (pairs.foldl (fun acc (p : Var × Zkir.Value) => acc.setVal p.1 p.2) e) w = e w
+  | [], _, _, _ => rfl
+  | (u, v) :: rest, e, w, hw => by
+      simp only [List.map_cons, List.mem_cons, not_or] at hw
+      simp only [List.foldl_cons]
+      rw [foldl_setVal_other rest _ w hw.2, Env.setVal_ne e hw.1]
+
+theorem foldl_setVal_zip_eq : ∀ (outs : List Var) (vs : List Zkir.Value) (e₁ e₂ : Env) (w : Var),
+    w ∈ outs → outs.length = vs.length →
+    ((outs.zip vs).foldl (fun acc (p : Var × Zkir.Value) => acc.setVal p.1 p.2) e₁) w =
+    ((outs.zip vs).foldl (fun acc (p : Var × Zkir.Value) => acc.setVal p.1 p.2) e₂) w
+  | [], _, _, _, _, hw, _ => by simp at hw
+  | u :: outs, [], _, _, _, _, hl => by simp at hl
+  | u :: outs, v :: vs, e₁, e₂, w, hw, hl => by
+      simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+      simp only [List.zip_cons_cons, List.foldl_cons]
+      by_cases hmem : w ∈ outs
+      · exact foldl_setVal_zip_eq outs vs _ _ w hmem hl
+      · have hw' : w = u := by simp only [List.mem_cons] at hw; exact hw.resolve_right hmem
+        subst hw'
+        have hnot : w ∉ (outs.zip vs).map Prod.fst := by
+          intro hm; exact hmem (mem_of_mem_map_fst_zip hm)
+        rw [foldl_setVal_other _ _ w hnot, foldl_setVal_other _ _ w hnot]
+        simp [Env.setVal]
+
+theorem foldl_set_other : ∀ (pairs : List (Var × Fr)) (e : Env) (w : Var),
+    w ∉ pairs.map Prod.fst →
+    (pairs.foldl (fun acc (p : Var × Fr) => acc.set p.1 p.2) e) w = e w
+  | [], _, _, _ => rfl
+  | (u, v) :: rest, e, w, hw => by
+      simp only [List.map_cons, List.mem_cons, not_or] at hw
+      simp only [List.foldl_cons]
+      rw [foldl_set_other rest _ w hw.2, Env.set_ne e hw.1]
+
+theorem foldl_set_zip_eq : ∀ (outs : List Var) (fs : List Fr) (e₁ e₂ : Env) (w : Var),
+    w ∈ outs → outs.length = fs.length →
+    ((outs.zip fs).foldl (fun acc (p : Var × Fr) => acc.set p.1 p.2) e₁) w =
+    ((outs.zip fs).foldl (fun acc (p : Var × Fr) => acc.set p.1 p.2) e₂) w
+  | [], _, _, _, _, hw, _ => by simp at hw
+  | u :: outs, [], _, _, _, _, hl => by simp at hl
+  | u :: outs, f :: fs, e₁, e₂, w, hw, hl => by
+      simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+      simp only [List.zip_cons_cons, List.foldl_cons]
+      by_cases hmem : w ∈ outs
+      · exact foldl_set_zip_eq outs fs _ _ w hmem hl
+      · have hw' : w = u := by simp only [List.mem_cons] at hw; exact hw.resolve_right hmem
+        subst hw'
+        have hnot : w ∉ (outs.zip fs).map Prod.fst := by
+          intro hm; exact hmem (mem_of_mem_map_fst_zip hm)
+        rw [foldl_set_other _ _ w hnot, foldl_set_other _ _ w hnot]
+        simp [Env.set]
+
+theorem foldl_setVal_zip_other : ∀ (outs : List Var) (vs : List Zkir.Value) (e : Env) (w : Var),
+    w ∉ outs →
+    ((outs.zip vs).foldl (fun acc (p : Var × Zkir.Value) => acc.setVal p.1 p.2) e) w = e w := by
+  intro outs vs e w hw
+  apply foldl_setVal_other
+  intro hm
+  exact hw (mem_of_mem_map_fst_zip hm)
+
+theorem foldl_set_zip_other : ∀ (outs : List Var) (fs : List Fr) (e : Env) (w : Var),
+    w ∉ outs →
+    ((outs.zip fs).foldl (fun acc (p : Var × Fr) => acc.set p.1 p.2) e) w = e w := by
+  intro outs fs e w hw
+  apply foldl_set_other
+  intro hm
+  exact hw (mem_of_mem_map_fst_zip hm)
 
 /-- One step of a read. -/
 theorem readAll_cons {active : Bool} {e e' : Env} {v : Var} {r : Option Range}
@@ -278,6 +388,124 @@ theorem readAll_same : ∀ (outs : List (Var × Option Range)) (active : Bool) (
           simp [Env.set]
         · exact absurd hm hr'
 
+theorem readAllTyped_other (p : Prims) :
+    ∀ (outs : List (Var × Zkir.IrType × Option Range)) (active : Bool) (e e' : Env) (st st' : List Fr),
+    readAllTyped p active e outs st = some (e', st') → ∀ w, w ∉ outs.map Prod.fst → e' w = e w
+  | [], _, e, e', st, st', h, w, _ => by simp [readAllTyped] at h; rw [h.1]
+  | (v, ty, r) :: rest, active, e, e', st, st', h, w, hw => by
+      simp only [List.map_cons, List.mem_cons, not_or] at hw
+      simp only [readAllTyped, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨⟨val, st₁⟩, _, hrest⟩ := h
+      cases r with
+      | none =>
+          dsimp only at hrest
+          rw [readAllTyped_other p rest active _ _ _ _ hrest w hw.2, Env.setVal_ne e hw.1 val]
+      | some rg =>
+          cases val with
+          | native x =>
+              dsimp only at hrest
+              split at hrest
+              · rw [readAllTyped_other p rest active _ _ _ _ hrest w hw.2, Env.setVal_ne e hw.1 (.native x)]
+              · simp only [Option.bind_none] at hrest
+                cases hrest
+          | _ => simp only [Option.bind_none] at hrest; cases hrest
+
+def ledgerTypedTaint (reads : List (Var × Zkir.IrType × List Var)) : List (Var × Taint) :=
+  reads.flatMap fun (v, _, encVars) => (v, []) :: encVars.map (·, [])
+
+def ledgerTypedVars (reads : List (Var × Zkir.IrType × List Var)) : List Var :=
+  reads.flatMap fun (v, _, encVars) => v :: encVars
+
+theorem lookup_ledgerTyped_append :
+    ∀ (reads : List (Var × Zkir.IrType × List Var)) (σ : List (Var × Taint)) (w : Var),
+    (ledgerTypedTaint reads ++ σ).lookup w =
+      if w ∈ ledgerTypedVars reads then some [] else σ.lookup w
+  | [], σ, w => by simp [ledgerTypedTaint, ledgerTypedVars]
+  | (v, ty, encVars) :: rest, σ, w => by
+      simp only [ledgerTypedTaint, ledgerTypedVars, List.flatMap_cons, List.cons_append,
+        List.append_assoc, List.lookup, List.mem_append, List.mem_cons]
+      by_cases hwv : w = v
+      · subst hwv; simp
+      · have hbeq : (w == v) = false := by simp [hwv]
+        simp only [hbeq, hwv, false_or]
+        change (encVars.map (fun v => (v, [])) ++ (ledgerTypedTaint rest ++ σ)).lookup w =
+          if w ∈ encVars ∨ w ∈ ledgerTypedVars rest then some [] else σ.lookup w
+        rw [lookup_map_append encVars [] (ledgerTypedTaint rest ++ σ) w]
+        by_cases hme : w ∈ encVars
+        · simp [hme]
+        · simp [hme, lookup_ledgerTyped_append rest σ w]
+
+theorem readLedgerTyped_other (p : Prims) :
+    ∀ (reads : List (Var × Zkir.IrType × List Var)) (active : Bool) (e e' : Env) (st st' : List Fr),
+    readLedgerTyped p active e reads st = some (e', st') → ∀ w, w ∉ ledgerTypedVars reads → e' w = e w
+  | [], _, e, e', st, st', h, w, _ => by simp [readLedgerTyped] at h; rw [h.1]
+  | (v, ty, encVars) :: rest, active, e, e', st, st', h, w, hw => by
+      simp only [ledgerTypedVars, List.flatMap_cons, List.mem_append, List.mem_cons, not_or] at hw
+      simp only [readLedgerTyped, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨⟨val, st₁⟩, _, hrest⟩ := h
+      by_cases hc : (ty == .native && encVars == [v]) = true
+      · simp only [hc, ite_true] at hrest
+        rw [readLedgerTyped_other p rest active _ _ _ _ hrest w hw.2]
+        exact Env.setVal_ne e hw.1.1 val
+      · simp only [hc, Bool.false_eq_true, ite_false, Option.bind_eq_some_iff] at hrest
+        obtain ⟨fs, _, hif⟩ := hrest
+        split at hif
+        · rw [readLedgerTyped_other p rest active _ _ _ _ hif w hw.2,
+            foldl_set_zip_other encVars fs _ w hw.1.2, Env.setVal_ne e hw.1.1 val]
+        · cases hif
+
+theorem readLedgerTyped_same (p : Prims) :
+    ∀ (reads : List (Var × Zkir.IrType × List Var)) (active : Bool) (e₁ e₂ e₁' e₂' : Env)
+    (st q₁ q₂ : List Fr),
+    readLedgerTyped p active e₁ reads st = some (e₁', q₁) →
+    readLedgerTyped p active e₂ reads st = some (e₂', q₂) →
+    q₁ = q₂ ∧ ∀ w, w ∈ ledgerTypedVars reads → e₁' w = e₂' w
+  | [], _, _, _, _, _, st, q₁, q₂, h₁, h₂ => by
+      simp [readLedgerTyped] at h₁ h₂; exact ⟨h₁.2.symm.trans h₂.2, by simp [ledgerTypedVars]⟩
+  | (v, ty, encVars) :: rest, active, e₁, e₂, e₁', e₂', st, q₁, q₂, h₁, h₂ => by
+      simp only [readLedgerTyped, Option.bind_eq_bind, Option.bind_eq_some_iff] at h₁ h₂
+      obtain ⟨⟨val₁, st₁⟩, hr₁, k₁⟩ := h₁
+      obtain ⟨⟨val₂, st₂⟩, hr₂, k₂⟩ := h₂
+      rw [hr₁] at hr₂; cases hr₂
+      by_cases hc : (ty == .native && encVars == [v]) = true
+      · simp only [hc, ite_true] at k₁ k₂
+        obtain ⟨hq, hw⟩ := readLedgerTyped_same p rest active _ _ _ _ st₁ q₁ q₂ k₁ k₂
+        refine ⟨hq, fun w hm => ?_⟩
+        by_cases hrest : w ∈ ledgerTypedVars rest
+        · exact hw w hrest
+        · simp only [ledgerTypedVars] at hrest hm
+          simp only [List.flatMap_cons, List.mem_append, List.mem_cons] at hm
+          have hve := hm.resolve_right hrest
+          have hc' := hc
+          simp only [Bool.and_eq_true, beq_iff_eq] at hc'
+          have hwv : w = v := by rcases hve with rfl | hm'; exact rfl; rw [hc'.2] at hm'; simp at hm'; exact hm'
+          subst hwv
+          rw [readLedgerTyped_other p rest active _ _ _ _ k₁ _ hrest,
+              readLedgerTyped_other p rest active _ _ _ _ k₂ _ hrest]
+          simp [Env.setVal]
+      · simp only [hc, Bool.false_eq_true, ite_false, Option.bind_eq_some_iff] at k₁ k₂
+        obtain ⟨fs₁, hf₁, k₁⟩ := k₁
+        obtain ⟨fs₂, hf₂, k₂⟩ := k₂
+        rw [hf₁] at hf₂; cases hf₂
+        by_cases hlen : encVars.length = fs₁.length
+        · simp only [hlen, ite_true] at k₁ k₂
+          obtain ⟨hq, hw⟩ := readLedgerTyped_same p rest active _ _ _ _ st₁ q₁ q₂ k₁ k₂
+          refine ⟨hq, fun w hm => ?_⟩
+          by_cases hrest : w ∈ ledgerTypedVars rest
+          · exact hw w hrest
+          · simp only [ledgerTypedVars] at hrest hm
+            simp only [List.flatMap_cons, List.mem_append, List.mem_cons] at hm
+            have hve := hm.resolve_right hrest
+            rw [readLedgerTyped_other p rest active _ _ _ _ k₁ _ hrest,
+                readLedgerTyped_other p rest active _ _ _ _ k₂ _ hrest]
+            by_cases hme : w ∈ encVars
+            · exact foldl_set_zip_eq encVars fs₁ _ _ w hme hlen
+            · have hwv : w = v := hve.resolve_right hme
+              subst hwv
+              rw [foldl_set_zip_other encVars fs₁ _ w hme, foldl_set_zip_other encVars fs₁ _ w hme]
+              simp [Env.setVal]
+        · simp [hlen] at k₁
+
 /-- One statement keeps the two runs in step. -/
 theorem Stmt.exec_low (p : Prims) {σ : List (Var × Taint)} {s₁ s₂ s₁' s₂' : RunState} (st : Stmt)
     (hok : stepOK σ st) (hl : Low σ s₁.env s₂.env) (hp : s₁.pub = s₂.pub) (hg : s₁.groups = s₂.groups)
@@ -291,11 +519,28 @@ theorem Stmt.exec_low (p : Prims) {σ : List (Var × Taint)} {s₁ s₂ s₁' s�
       obtain ⟨x₂, hx₂, rfl⟩ := h₂
       refine ⟨fun w hw => ?_, hp, hg⟩
       simp only [discStep, List.lookup] at hw
-      simp only [Env.set]
+      simp only [Env.set, Env.setVal]
       by_cases hwv : w = v
       · subst hwv
         simp only [beq_self_eq_true, Option.getD_some] at hw
         have := Expr.eval_low p hl e hw hd
+        rw [hx₁, hx₂] at this
+        simpa using this
+      · have : (w == v) = false := by simp [hwv]
+        simp only [this] at hw
+        simp [hwv, hl w hw]
+  | bindVal v _ e =>
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+        Option.some.injEq] at h₁ h₂
+      obtain ⟨x₁, hx₁, rfl⟩ := h₁
+      obtain ⟨x₂, hx₂, rfl⟩ := h₂
+      refine ⟨fun w hw => ?_, hp, hg⟩
+      simp only [discStep, List.lookup] at hw
+      simp only [Env.setVal]
+      by_cases hwv : w = v
+      · subst hwv
+        simp only [beq_self_eq_true, Option.getD_some] at hw
+        have := Expr.evalVal_low p hl e hw hd
         rw [hx₁, hx₂] at this
         simpa using this
       · have : (w == v) = false := by simp [hwv]
@@ -319,6 +564,36 @@ theorem Stmt.exec_low (p : Prims) {σ : List (Var × Taint)} {s₁ s₂ s₁' s�
         · simpa [pure] using h.symm
         · cases h
       rw [key h₁, key h₂]; exact ⟨hl, hp, hg⟩
+  | constrainEq a b =>
+      have key : ∀ {s s' : RunState}, (Stmt.constrainEq a b).exec p s = some s' → s' = s := by
+        intro s s' h
+        simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+        obtain ⟨_, _, _, _, h⟩ := h
+        split at h
+        · simpa [pure] using h.symm
+        · cases h
+      rw [key h₁, key h₂]; exact ⟨hl, hp, hg⟩
+  | unpack op inp outs =>
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at h₁ h₂
+      obtain ⟨v₁, hv₁, vs₁, hvs₁, h₁⟩ := h₁
+      obtain ⟨v₂, hv₂, vs₂, hvs₂, h₂⟩ := h₂
+      split at h₁ <;> try cases h₁
+      split at h₂ <;> try cases h₂
+      rename_i hl₁ hl₂
+      refine ⟨fun w hw => ?_, hp, hg⟩
+      simp only [discStep, lookup_map_append] at hw
+      by_cases hm : w ∈ outs
+      · simp only [hm, ite_true, Option.getD_some] at hw
+        have hv : v₁ = v₂ := by
+          have := Expr.evalVal_low p hl inp hw hd
+          rw [hv₁, hv₂] at this; exact Option.some.inj this
+        subst hv
+        rw [hvs₁] at hvs₂; injection hvs₂ with hvs; subst hvs
+        exact foldl_setVal_zip_eq outs vs₁ s₁.env s₂.env w hm hl₁
+      · simp only [hm, ite_false] at hw
+        dsimp only
+        rw [foldl_setVal_zip_other outs vs₁ s₁.env w hm, foldl_setVal_zip_other outs vs₂ s₂.env w hm]
+        exact hl w hw
   | witness g name args outs shape =>
       -- The results are private: they get a taint; nothing else changes.
       have key : ∀ {s s' : RunState}, (Stmt.witness g name args outs shape).exec p s = some s' →
@@ -335,6 +610,25 @@ theorem Stmt.exec_low (p : Prims) {σ : List (Var × Taint)} {s₁ s₂ s₁' s�
       obtain ⟨p₂, g₂, o₂⟩ := key h₂
       refine ⟨fun w hw => ?_, by rw [p₁, p₂, hp], by rw [g₁, g₂, hg]⟩
       simp only [discStep, lookup_map_append'] at hw
+      split at hw
+      · simp at hw
+      · rename_i hm
+        rw [o₁ w hm, o₂ w hm]; exact hl w hw
+  | witnessTyped g name args outs shape =>
+      have key : ∀ {s s' : RunState}, (Stmt.witnessTyped g name args outs shape).exec p s = some s' →
+          s'.pub = s.pub ∧ s'.groups = s.groups ∧ ∀ w, w ∉ outs.map Prod.fst → s'.env w = s.env w := by
+        intro s s' h
+        simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+        obtain ⟨_, _, h⟩ := h
+        split at h
+        · simp only [pure, Option.some.injEq] at h; subst h; exact ⟨rfl, rfl, fun _ _ => rfl⟩
+        · simp only [Option.bind_eq_some_iff, pure, Option.some.injEq] at h
+          obtain ⟨_, _, ⟨env, priv⟩, hr, rfl⟩ := h
+          exact ⟨rfl, rfl, fun w hw => readAllTyped_other p outs _ _ _ _ _ hr w hw⟩
+      obtain ⟨p₁, g₁, o₁⟩ := key h₁
+      obtain ⟨p₂, g₂, o₂⟩ := key h₂
+      refine ⟨fun w hw => ?_, by rw [p₁, p₂, hp], by rw [g₁, g₂, hg]⟩
+      simp only [discStep, lookup_map_append_typed] at hw
       split at hw
       · simp at hw
       · rename_i hm
@@ -385,6 +679,49 @@ theorem Stmt.exec_low (p : Prims) {σ : List (Var × Taint)} {s₁ s₂ s₁' s�
         · simp only [hm, ite_false] at hw
           show e₁ w = e₂ w
           rw [o₁ w hm, o₂ w hm]; exact hl w hw
+  | ledgerTyped g reads ops =>
+      obtain ⟨hgt, hot⟩ := hok
+      obtain ⟨hgd, hod⟩ := hd
+      have hge := Expr.eval_low p hl g hgt hgd
+      simp only [Stmt.exec, Option.bind_eq_bind, Option.bind_eq_some_iff] at h₁ h₂
+      obtain ⟨x, hx₁, h₁⟩ := h₁
+      obtain ⟨x', hx₂, h₂⟩ := h₂
+      rw [← hge, hx₁] at hx₂
+      cases hx₂
+      by_cases hemp : (reads.isEmpty && ops.isEmpty) = true
+      · simp only [hemp, ite_true, Option.pure_def, Option.some.injEq] at h₁ h₂
+        subst h₁ h₂
+        have hr : reads = [] := by simp_all
+        subst hr
+        exact ⟨by simpa [discStep, ledgerTypedTaint] using hl, hp, hg⟩
+      · simp only [hemp, Bool.false_eq_true, ite_false, Option.bind_eq_some_iff, Option.pure_def,
+          Option.some.injEq] at h₁ h₂
+        obtain ⟨active, ha, ⟨e₁, q₁⟩, hr₁, gs, hgs, rfl⟩ := h₁
+        obtain ⟨active', ha', ⟨e₂, q₂⟩, hr₂, gs', hgs₂, rfl⟩ := h₂
+        rw [ha] at ha'
+        cases ha'
+        have hr₁' := hr₁
+        rw [hp] at hr₁'
+        obtain ⟨hq, hsame⟩ := readLedgerTyped_same p reads active _ _ _ _ _ _ _ hr₁' hr₂
+        have o₁ := readLedgerTyped_other p reads _ _ _ _ _ hr₁
+        have o₂ := readLedgerTyped_other p reads _ _ _ _ _ hr₂
+        have hl' : Low σ e₁ e₂ := by
+          intro w hw
+          by_cases hm : w ∈ ledgerTypedVars reads
+          · exact hsame w hm
+          · rw [o₁ w hm, o₂ w hm]; exact hl w hw
+        have hge' := ledgerGroups_low p hl' active ops hot (hod active e₁ e₂ q₁ q₂ hr₁ hr₂)
+        rw [hge', hgs₂] at hgs
+        cases hgs
+        refine ⟨fun w hw => ?_, hq, by simp [hg]⟩
+        show e₁ w = e₂ w
+        simp only [discStep] at hw
+        change ((ledgerTypedTaint reads ++ σ).lookup w).getD [] = [] at hw
+        rw [lookup_ledgerTyped_append] at hw
+        by_cases hm : w ∈ ledgerTypedVars reads
+        · exact hsame w hm
+        · simp only [hm, ite_false] at hw
+          rw [o₁ w hm, o₂ w hm]; exact hl w hw
 
 theorem execAll_low (p : Prims) : ∀ (stmts : List Stmt) (σ : List (Var × Taint)) (s₁ s₂ s₁' s₂' : RunState),
     DiscOK σ stmts → Low σ s₁.env s₂.env → s₁.pub = s₂.pub → s₁.groups = s₂.groups →
@@ -404,16 +741,37 @@ theorem execAll_low (p : Prims) : ∀ (stmts : List Stmt) (σ : List (Var × Tai
           obtain ⟨hl', hp', hg'⟩ := Stmt.exec_low p st hok.1 hl hp hg ha.1 e₁ e₂
           exact execAll_low p rest _ t₁ t₂ s₁' s₂' hok.2 hl' hp' hg' (ha.2 t₁ t₂ e₁ e₂) h₁ h₂
 
-theorem bindInputs_other : ∀ (ins : List Input) (xs : List Fr) (e e' : Env),
-    bindInputs e ins xs = some e' → ∀ w, w ∉ ins.map Input.var → e' w = e w
-  | [], [], e, e', h, w, _ => by simp [bindInputs] at h; rw [h]
-  | [], _ :: _, _, _, h, _, _ => by simp [bindInputs] at h
-  | _ :: _, [], _, _, h, _, _ => by simp [bindInputs] at h
-  | i :: ins, x :: xs, e, e', h, w, hw => by
+theorem bindInputs_other (p : Prims) : ∀ (ins : List Input) (xs : List Fr) (e e' : Env),
+    bindInputs p e ins xs = some e' → ∀ w, w ∉ ins.map Input.var → e' w = e w
+  | [], xs, e, e', h, w, _ => by cases xs <;> simp [bindInputs] at h; rw [h]
+  | i :: ins, xs, e, e', h, w, hw => by
       simp only [List.map_cons, List.mem_cons, not_or] at hw
       simp only [bindInputs] at h
-      rw [bindInputs_other ins xs _ e' h w hw.2]
-      simp [Env.set, hw.1]
+      cases hty : i.ty with
+      | wire wt =>
+          cases wt with
+          | native =>
+              simp only [hty] at h
+              cases xs with
+              | nil => cases h
+              | cons x rest =>
+                  rw [bindInputs_other p ins rest _ e' h w hw.2, Env.set_ne e hw.1 x]
+          | _ =>
+              simp only [hty, Zkir.IrType.valid, Bool.not_true, Bool.false_eq_true, ite_false] at h
+              split at h
+              · cases h
+              · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+                obtain ⟨v, _, hrest⟩ := h
+                rw [bindInputs_other p ins _ _ e' hrest w hw.2, Env.setVal_ne e hw.1 v]
+      | bytes n =>
+          simp only [hty] at h
+          split at h
+          · cases h
+          · split at h
+            · cases h
+            · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+              obtain ⟨v, _, hrest⟩ := h
+              rw [bindInputs_other p ins _ _ e' hrest w hw.2, Env.setVal_ne e hw.1 v]
 
 theorem lookup_initTaint : ∀ (ins : List Input) (w : Var), w ∈ ins.map Input.var →
     ∃ t, (ins.map fun i => (i.var, [Source.argument i.name])).lookup w = some t ∧ t ≠ []
@@ -438,15 +796,15 @@ open Disclosure
 theorem groups_noninterference (p : Prims) (c : Circuit) (hc : c.checkDisclosure = .ok ())
     (in₁ in₂ priv₁ priv₂ pub : List Fr) (o₁ o₂ : Outcome)
     (h₁ : c.run p in₁ priv₁ pub = some o₁) (h₂ : c.run p in₂ priv₂ pub = some o₂)
-    (hagree : ∀ env₁ env₂, bindInputs (fun _ => 0) c.inputs in₁ = some env₁ →
-      bindInputs (fun _ => 0) c.inputs in₂ = some env₂ →
+    (hagree : ∀ env₁ env₂, bindInputs p (fun _ => .native 0) c.inputs in₁ = some env₁ →
+      bindInputs p (fun _ => .native 0) c.inputs in₂ = some env₂ →
       Agree p c.body.toList { env := env₁, priv := priv₁, pub } { env := env₂, priv := priv₂, pub }) :
     o₁.groups = o₂.groups := by
   simp only [Circuit.run, bind, Option.bind] at h₁ h₂
-  cases hb₁ : bindInputs (fun _ => 0) c.inputs in₁ with
+  cases hb₁ : bindInputs p (fun _ => .native 0) c.inputs in₁ with
   | none => simp [hb₁] at h₁
   | some env₁ =>
-  cases hb₂ : bindInputs (fun _ => 0) c.inputs in₂ with
+  cases hb₂ : bindInputs p (fun _ => .native 0) c.inputs in₂ with
   | none => simp [hb₂] at h₂
   | some env₂ =>
   simp only [hb₁, hb₂] at h₁ h₂
@@ -457,18 +815,21 @@ theorem groups_noninterference (p : Prims) (c : Circuit) (hc : c.checkDisclosure
   | none => simp [hx₂] at h₂
   | some s₂ =>
   simp only [hx₁, hx₂] at h₁ h₂
+  cases ho₁ : evalOutputs p s₁.env c.outputs with
+  | none => simp [ho₁] at h₁
+  | some out₁ =>
+  cases ho₂ : evalOutputs p s₂.env c.outputs with
+  | none => simp [ho₂] at h₂
+  | some out₂ =>
+  simp only [ho₁, ho₂] at h₁ h₂
   have hg₁ : o₁.groups = s₁.groups := by
     split at h₁
+    · simp [pure] at h₁; rw [← h₁]
     · cases h₁
-    · split at h₁
-      · simp [pure] at h₁; rw [← h₁]
-      · cases h₁
   have hg₂ : o₂.groups = s₂.groups := by
     split at h₂
+    · simp [pure] at h₂; rw [← h₂]
     · cases h₂
-    · split at h₂
-      · simp [pure] at h₂; rw [← h₂]
-      · cases h₂
   rw [hg₁, hg₂]
   have hl : Low (initTaint c) env₁ env₂ := by
     intro w hw
@@ -477,7 +838,7 @@ theorem groups_noninterference (p : Prims) (c : Circuit) (hc : c.checkDisclosure
       obtain ⟨t, ht, hne⟩ := lookup_initTaint c.inputs w hm
       simp only [initTaint, ht, Option.getD_some] at hw
       exact hne hw
-    rw [bindInputs_other _ _ _ _ hb₁ w hm, bindInputs_other _ _ _ _ hb₂ w hm]
+    rw [bindInputs_other p _ _ _ _ hb₁ w hm, bindInputs_other p _ _ _ _ hb₂ w hm]
   exact execAll_low p _ _ { env := env₁, priv := priv₁, pub } { env := env₂, priv := priv₂, pub } s₁ s₂
     (checkDisclosure_ok hc) hl rfl rfl (hagree env₁ env₂ hb₁ hb₂) hx₁ hx₂
 
@@ -493,7 +854,7 @@ def _root_.Damp.IR.Expr.hasDisclose : Expr → Bool
   | .add a b | .mul a b | .lt _ a b | .eq a b => a.hasDisclose || b.hasDisclose
   | .neg a | .divmod _ _ a => a.hasDisclose
   | .select c a b => c.hasDisclose || a.hasDisclose || b.hasDisclose
-  | .hash xs | .phash _ _ xs => Expr.hasDiscloseList xs
+  | .hash xs | .phash _ _ xs | .zop _ xs => Expr.hasDiscloseList xs
 def _root_.Damp.IR.Expr.hasDiscloseList : List Expr → Bool
   | [] => false
   | x :: xs => x.hasDisclose || Expr.hasDiscloseList xs
@@ -514,7 +875,7 @@ theorem Expr.DA_of_not_hasDisclose (p : Prims) (e₁ e₂ : Env) :
       simp only [Expr.hasDisclose, Bool.or_eq_false_iff] at h
       exact ⟨Expr.DA_of_not_hasDisclose p e₁ e₂ c h.1.1, Expr.DA_of_not_hasDisclose p e₁ e₂ a h.1.2,
         Expr.DA_of_not_hasDisclose p e₁ e₂ b h.2⟩
-  | .hash xs, h | .phash _ _ xs, h => by
+  | .hash xs, h | .phash _ _ xs, h | .zop _ xs, h => by
       simp only [Expr.hasDisclose] at h
       exact Expr.DAList_of_not_hasDisclose p e₁ e₂ xs h
 theorem Expr.DAList_of_not_hasDisclose (p : Prims) (e₁ e₂ : Env) :
@@ -527,8 +888,8 @@ end
 
 /-- A statement whose bound expression, guard and operands contain no `disclose`. -/
 def _root_.Damp.IR.Stmt.noDisclose : Stmt → Prop
-  | .bind _ _ e => e.hasDisclose = false
-  | .ledger g _ ops =>
+  | .bind _ _ e | .bindVal _ _ e | .unpack _ e _ => e.hasDisclose = false
+  | .ledger g _ ops | .ledgerTyped g _ ops =>
       g.hasDisclose = false ∧ Expr.hasDiscloseList (ops.flatMap fun op => op.encode Expr.const) = false
   | _ => True
 
@@ -539,8 +900,8 @@ theorem agree_of_noDisclose (p : Prims) : ∀ (stmts : List Stmt), (∀ st ∈ s
       refine ⟨?_, fun s₁' s₂' _ _ => agree_of_noDisclose p rest (fun x hx => h x (by simp [hx])) s₁' s₂'⟩
       have hst := h st (by simp)
       cases st with
-      | bind _ _ e => exact Expr.DA_of_not_hasDisclose p _ _ e hst
-      | ledger g reads ops =>
+      | bind _ _ e | bindVal _ _ e | unpack _ e _ => exact Expr.DA_of_not_hasDisclose p _ _ e hst
+      | ledger g reads ops | ledgerTyped g reads ops =>
           exact ⟨Expr.DA_of_not_hasDisclose p _ _ g hst.1,
             fun _ _ _ _ _ _ _ => Expr.DAList_of_not_hasDisclose p _ _ _ hst.2⟩
       | _ => trivial

@@ -202,12 +202,14 @@ def popeqWidthsOk (ops : List (Op Expr)) : Bool :=
     | .popeq _ al r => r.length == alignWidth al
     | _ => true
 
-/-- Rewrite a single statement if it is a well-formed `.ledger` with duplicate read blocks. -/
-def dedupStmt : Stmt → List Stmt
+/-- Rewrite a single statement if it is a well-formed `.ledger` with duplicate read blocks.
+    `typed` are the variables that may hold a typed value (`Circuit.typedVars`): the copies
+    must be `bindable`. A typed ledger statement is kept as it is. -/
+def dedupStmt (typed : List Var) : Stmt → List Stmt
   | .ledger g rs ops =>
       if (IR.ledgerProblem rs ops).isNone && popeqWidthsOk ops then
         let (ops', dropped, copies) := dedupOps 0 ops.length ops
-        if dropped.isEmpty then
+        if dropped.isEmpty || !bindable typed dropped (copies.map fun (v₁, _) => .var v₁) then
           [.ledger g rs ops]
         else
           .ledger g (rs.filter fun v => !dropped.contains v) ops' ::
@@ -219,6 +221,6 @@ end LedgerDupRead
 
 /-- Deduplicate consecutive identical read-only ledger blocks inside `.ledger` statements. -/
 def Circuit.ledgerDupRead (c : Circuit) : Circuit :=
-  { c with body := (c.body.toList.flatMap LedgerDupRead.dedupStmt).toArray }
+  { c with body := (c.body.toList.flatMap (LedgerDupRead.dedupStmt c.typedVars)).toArray }
 
 end Damp.IR

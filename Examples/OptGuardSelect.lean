@@ -5,7 +5,7 @@ namespace Examples.OptGuardSelect
 open Damp.IR
 
 private def mkC (name : String) (ins : List Input) (stmts : List Stmt) (outs : List Expr) : Circuit :=
-  { name, args := [], inputs := ins, body := stmts.toArray, result := .tuple [], outputs := outs }
+  { name, args := [], inputs := ins, body := stmts.toArray, result := .tuple [], outputs := outs.map (·, .native) }
 
 /-- Redundant select under bit guard (`mul` and `select`) simplifies away. -/
 private def simpGuardCircuit : Circuit :=

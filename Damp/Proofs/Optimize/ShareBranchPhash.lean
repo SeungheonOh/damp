@@ -19,7 +19,7 @@ namespace ShareBranchPhash
 /-- Invariant for `GuardZero`: whenever the guard evaluates to `0` (`pos = true`)
     or `1` (`pos = false`), the tracked variable equals `0`. -/
 def GuardZero.Valid (p : Prims) (env : Env) (GZ : GuardZero) : Prop :=
-  ∀ x ∈ GZ, x.2.1.eval p env = some (if x.2.2 then 0 else 1) → env x.1 = 0
+  ∀ x ∈ GZ, x.2.1.eval p env = some (if x.2.2 then 0 else 1) → env x.1 = .native 0
 
 theorem GuardZero.valid_nil (p : Prims) (env : Env) : GuardZero.Valid p env [] :=
   fun _ hx => by cases hx
@@ -41,7 +41,8 @@ private theorem asBool_eq_one {x : Fr} (h : asBool x = some true) : x = 1 := by
 private theorem eval_select_not (p : Prims) (env : Env) (g : Expr) {gv : Fr} {active : Bool}
     (hg : (Expr.select g (.const 0) (.const 1)).eval p env = some gv) (hb : asBool gv = some active) :
     ∃ gx, g.eval p env = some gx ∧ asBool gx = some (!active) := by
-  simp only [Expr.eval, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind, Option.bind_some] at hg
+  simp only [Expr.eval_select, Expr.eval_const, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind,
+    Option.bind_some] at hg
   cases hgx : g.eval p env with
   | none => simp [hgx] at hg
   | some gx =>
@@ -55,7 +56,8 @@ private theorem eval_select_not (p : Prims) (env : Env) (g : Expr) {gv : Fr} {ac
 private theorem eval_select_not_none (p : Prims) (env : Env) (g : Expr)
     (hgn : (Expr.select g (.const 0) (.const 1)).eval p env = none) :
     g.eval p env = none ∨ ∃ gx, g.eval p env = some gx ∧ asBool gx = none := by
-  simp only [Expr.eval, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind, Option.bind_some] at hgn
+  simp only [Expr.eval_select, Expr.eval_const, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind,
+    Option.bind_some] at hgn
   cases hgx : g.eval p env with
   | none => exact Or.inl rfl
   | some gx =>
@@ -76,7 +78,7 @@ private theorem expr_eval_congr_notin (p : Prims) {env env' : Env} {vs : List Va
 
 private theorem readAll_false_zero : ∀ (outs : List (Var × Option Range)) (env env' : Env)
     (st st' : List Fr), readAll false env outs st = some (env', st') →
-    ∀ q ∈ outs, env' q.1 = 0 := by
+    ∀ q ∈ outs, env' q.1 = .native 0 := by
   intro outs
   induction outs with
   | nil => intro _ _ _ _ _ _ hq; cases hq
@@ -102,12 +104,12 @@ private theorem readAll_false_zero : ∀ (outs : List (Var × Option Range)) (en
           rw [← heq]
           exact ih _ _ _ _ h' q' hq'
         · have hk := hr_readAll_keeps rest (env.set v 0) env' st st' h' v hmem
-          rw [hk]; simp [Env.set]
+          rw [hk]; simp [Env.set, Env.setVal]
       · exact ih _ _ _ _ h' q hq
 
 private theorem assign_zeros : ∀ (outs : List (Var × Option Range)) (env env' : Env),
     Exec.assign env outs (outs.map fun _ => 0) = some env' →
-    ∀ q ∈ outs, env' q.1 = 0 := by
+    ∀ q ∈ outs, env' q.1 = .native 0 := by
   intro outs
   induction outs with
   | nil => intro _ _ _ _ hq; cases hq
@@ -132,13 +134,14 @@ private theorem assign_zeros : ∀ (outs : List (Var × Option Range)) (env env'
           rw [← heq]
           exact ih _ _ h' q' hq'
         · have hk := hr_assign_keeps rest (rest.map fun _ => 0) (env.set v 0) env' h' v hmem
-          rw [hk]; simp [Env.set]
+          rw [hk]; simp [Env.set, Env.setVal]
       · exact ih _ _ h' q hq
 
 private theorem eval_select_of_cond_zero (p : Prims) {env : Env} {g a : Expr}
     (hg : g.eval p env = some 0) {v : Fr} (hs : (Expr.select g a (.const 0)).eval p env = some v) :
     v = 0 := by
-  simp only [Expr.eval, hg, Fr.ofInt_zero, Option.bind_eq_bind, Option.bind_some] at hs
+  simp only [Expr.eval_select, Expr.eval_const, hg, Fr.ofInt_zero, Option.bind_eq_bind,
+    Option.bind_some] at hs
   cases ha : a.eval p env with
   | none => simp [ha] at hs
   | some xa =>
@@ -149,7 +152,8 @@ private theorem eval_select_of_cond_one (p : Prims) {env : Env} {g a : Expr}
     (hg : g.eval p env = some 1) {v : Fr} (hs : (Expr.select g (.const 0) a).eval p env = some v) :
     v = 0 := by
   have h10 : (1 : Fr) ≠ 0 := by decide
-  simp only [Expr.eval, hg, Fr.ofInt_zero, Option.bind_eq_bind, Option.bind_some] at hs
+  simp only [Expr.eval_select, Expr.eval_const, hg, Fr.ofInt_zero, Option.bind_eq_bind,
+    Option.bind_some] at hs
   cases ha : a.eval p env with
   | none => simp [ha] at hs
   | some xa =>
@@ -190,9 +194,9 @@ private theorem guardZero_after_bind {p : Prims} {GZ : GuardZero} {env : Env}
       · rename_i hgv
         simp only [List.mem_singleton] at hadd
         subst hadd
-        simp only [Env.set, ↓reduceIte]
+        simp only [Env.set, Env.setVal, ↓reduceIte]
         rw [expr_eval_congr_notin p hk] at hgx
-        · exact eval_select_of_cond_zero p hgx hev
+        · rw [eval_select_of_cond_zero p hgx hev]
         · intro u hu; simp only [List.mem_singleton]
           intro huv; subst huv; simp [hu] at hgv
       · cases hadd
@@ -202,9 +206,9 @@ private theorem guardZero_after_bind {p : Prims} {GZ : GuardZero} {env : Env}
       · rename_i hgv
         simp only [List.mem_singleton] at hadd
         subst hadd
-        simp only [Env.set, ↓reduceIte]
+        simp only [Env.set, Env.setVal, ↓reduceIte]
         rw [expr_eval_congr_notin p hk] at hgx
-        · exact eval_select_of_cond_one p hgx hev
+        · rw [eval_select_of_cond_one p hgx hev]
         · intro u hu; simp only [List.mem_singleton]
           intro huv; subst huv; simp [hu] at hgv
       · cases hadd
@@ -236,6 +240,10 @@ theorem GuardZero.valid_after_exec (p : Prims) {GZ : GuardZero} {s : RunState}
       intro x hx hgx
       simp only [GuardZero.after, Stmt.binds, List.nil_append, List.mem_filter] at hx
       exact hGZ x hx.1 hgx
+  | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
+      intro x hx hgx
+      simp only [GuardZero.after, List.nil_append] at hx
+      exact guardZero_kept_after hGZ hk x hx hgx
   | bind v hint e =>
       simp only [Stmt.exec, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
         Option.some.injEq] at hst
@@ -325,6 +333,10 @@ theorem GuardZero.valid_after_step {ω σ : Type} (p : Prims) (O : Exec.Oracles 
       intro x hx hgx
       simp only [GuardZero.after, Stmt.binds, List.nil_append, List.mem_filter] at hx
       exact hGZ x hx.1 hgx
+  | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _ | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ =>
+      intro x hx hgx
+      simp only [GuardZero.after, List.nil_append] at hx
+      exact guardZero_kept_after hGZ hk x hx hgx
   | bind v hint e =>
       simp only [Exec.step, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
         Option.some.injEq] at hst
@@ -397,7 +409,7 @@ theorem GuardZero.valid_after_step {ω σ : Type} (p : Prims) (O : Exec.Oracles 
 theorem checkGuardZeroVar_eval {D : Defs} {GZ : GuardZero} {p : Prims} {env : Env}
     (hD : D.Valid p env) (hGZ : GuardZero.Valid p env GZ)
     {c : Expr} {pos : Bool} {v : Var} (hg : checkGuardZeroVar D GZ c pos v = true)
-    (hc : c.eval p env = some (if pos then 0 else 1)) : env v = 0 := by
+    (hc : c.eval p env = some (if pos then 0 else 1)) : env v = .native 0 := by
   unfold checkGuardZeroVar at hg
   simp only [List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hg
   obtain ⟨⟨w, g, p0⟩, hmem, rfl, hcond⟩ := hg
@@ -411,10 +423,11 @@ theorem checkGuardZeroVar_eval {D : Defs} {GZ : GuardZero} {p : Prims} {env : En
     rcases hnot with h1 | h2
     · have hn := isNot_eval hD h1
       rw [hn]
-      simp only [Expr.eval, hc, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind, Option.bind_some]
+      simp only [Expr.eval_select, Expr.eval_const, hc, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind,
+        Option.bind_some]
       cases pos <;> simp [asBool_zero, asBool_one]
     · have hn := isNot_eval hD h2
-      simp only [hc, Expr.eval, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind] at hn
+      simp only [hc, Expr.eval_select, Expr.eval_const, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind] at hn
       cases hge : g.eval p env with
       | none => simp [hge] at hn
       | some gv =>
@@ -436,14 +449,13 @@ theorem isGuardZero_eval {D : Defs} {GZ : GuardZero} {p : Prims} {env : Env}
   simp only [Bool.or_eq_true] at hg
   rcases hg with hdirect | hresolved
   · cases e with
-    | var v => exact congrArg some (checkGuardZeroVar_eval hD hGZ hdirect hc)
+    | var v => rw [Expr.eval_var, checkGuardZeroVar_eval hD hGZ hdirect hc]; rfl
     | _ => simp at hdirect
   · cases hres : D.resolve e with
     | var v =>
         rw [hres] at hresolved
         have hv0 := checkGuardZeroVar_eval hD hGZ hresolved hc
-        rw [← Defs.resolve_eval hD e, hres]
-        exact congrArg some hv0
+        rw [← Defs.resolve_eval hD e, hres, Expr.eval_var, hv0]; rfl
     | _ => rw [hres] at hresolved; simp at hresolved
 
 /-! ## Value-insensitive expression rewriting -/
@@ -459,12 +471,12 @@ theorem rwPhashesExpr_eval (p : Prims) (env : Env) {old new : Expr}
       split
       · next heq => rw [← beq_iff_eq.mp heq] at h; exact h
       · rfl
-  | .add a b => by simp only [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval p env h a, rwPhashesExpr_eval p env h b]
-  | .mul a b => by simp only [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval p env h a, rwPhashesExpr_eval p env h b]
-  | .eq a b => by simp only [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval p env h a, rwPhashesExpr_eval p env h b]
-  | .neg a => by simp only [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval p env h a]
-  | .disclose a => by simp only [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval p env h a]
-  | .var _ | .const _ | .invalid _ | .lt .. | .select .. | .hash .. | .divmod .. => rfl
+  | .add a b => by simp only [rwPhashesExpr, Expr.eval_add, rwPhashesExpr_eval p env h a, rwPhashesExpr_eval p env h b]
+  | .mul a b => by simp only [rwPhashesExpr, Expr.eval_mul, rwPhashesExpr_eval p env h a, rwPhashesExpr_eval p env h b]
+  | .eq a b => by simp only [rwPhashesExpr, Expr.eval_eq, rwPhashesExpr_eval p env h a, rwPhashesExpr_eval p env h b]
+  | .neg a => by simp only [rwPhashesExpr, Expr.eval_neg, rwPhashesExpr_eval p env h a]
+  | .disclose a => by simp only [rwPhashesExpr, Expr.eval_disclose, rwPhashesExpr_eval p env h a]
+  | .var _ | .const _ | .invalid _ | .lt .. | .select .. | .hash .. | .divmod .. | .zop .. => rfl
 
 private theorem bind_isSome_pair {α β γ : Type} (A1 A2 : Option α) (B1 B2 : Option β) (f : α → β → γ)
     (hA : A1.isSome = A2.isSome) (hB : B1.isSome = B2.isSome) :
@@ -481,26 +493,26 @@ theorem rwPhashesExpr_isSome (p : Prims) (env : Env) {old new : Expr}
       · next heq => rw [← beq_iff_eq.mp heq] at h; exact h
       · rfl
   | .add a b => by
-      simp only [rwPhashesExpr, Expr.eval, Option.bind_eq_bind]
+      simp only [rwPhashesExpr, Expr.eval_add, Option.pure_def, Option.bind_eq_bind]
       exact bind_isSome_pair _ _ _ _ (· + ·)
         (rwPhashesExpr_isSome p env h a) (rwPhashesExpr_isSome p env h b)
   | .mul a b => by
-      simp only [rwPhashesExpr, Expr.eval, Option.bind_eq_bind]
+      simp only [rwPhashesExpr, Expr.eval_mul, Option.pure_def, Option.bind_eq_bind]
       exact bind_isSome_pair _ _ _ _ (· * ·)
         (rwPhashesExpr_isSome p env h a) (rwPhashesExpr_isSome p env h b)
   | .eq a b => by
-      simp only [rwPhashesExpr, Expr.eval, Option.bind_eq_bind]
+      simp only [rwPhashesExpr, Expr.eval_eq, Option.pure_def, Option.bind_eq_bind]
       exact bind_isSome_pair _ _ _ _ (fun x y => Fr.ofBool (x = y))
         (rwPhashesExpr_isSome p env h a) (rwPhashesExpr_isSome p env h b)
   | .neg a => by
-      simp only [rwPhashesExpr, Expr.eval]
+      simp only [rwPhashesExpr, Expr.eval_neg]
       have ha := rwPhashesExpr_isSome p env h a
       cases h1 : (rwPhashesExpr old new a).eval p env <;>
         cases h2 : a.eval p env <;> simp_all [Option.bind_eq_bind]
   | .disclose a => by
-      simp only [rwPhashesExpr, Expr.eval]
+      simp only [rwPhashesExpr, Expr.eval_disclose]
       exact rwPhashesExpr_isSome p env h a
-  | .var _ | .const _ | .invalid _ | .lt .. | .select .. | .hash .. | .divmod .. => rfl
+  | .var _ | .const _ | .invalid _ | .lt .. | .select .. | .hash .. | .divmod .. | .zop .. => rfl
 
 theorem findPhashesExpr_eval_none (p : Prims) (env : Env) {h0 al0 xs0} :
     ∀ e : Expr, (h0, al0, xs0) ∈ findPhashesExpr e → (Expr.phash h0 al0 xs0).eval p env = none →
@@ -511,26 +523,26 @@ theorem findPhashesExpr_eval_none (p : Prims) (env : Env) {h0 al0 xs0} :
   | .add a b, hm, hn => by
       simp only [findPhashesExpr, List.mem_append] at hm
       rcases hm with hm | hm
-      · simp [Expr.eval, findPhashesExpr_eval_none p env a hm hn]
-      · simp [Expr.eval, findPhashesExpr_eval_none p env b hm hn]
+      · simp [findPhashesExpr_eval_none p env a hm hn]
+      · simp [findPhashesExpr_eval_none p env b hm hn]
   | .mul a b, hm, hn => by
       simp only [findPhashesExpr, List.mem_append] at hm
       rcases hm with hm | hm
-      · simp [Expr.eval, findPhashesExpr_eval_none p env a hm hn]
-      · simp [Expr.eval, findPhashesExpr_eval_none p env b hm hn]
+      · simp [findPhashesExpr_eval_none p env a hm hn]
+      · simp [findPhashesExpr_eval_none p env b hm hn]
   | .eq a b, hm, hn => by
       simp only [findPhashesExpr, List.mem_append] at hm
       rcases hm with hm | hm
-      · simp [Expr.eval, findPhashesExpr_eval_none p env a hm hn]
-      · simp [Expr.eval, findPhashesExpr_eval_none p env b hm hn]
+      · simp [findPhashesExpr_eval_none p env a hm hn]
+      · simp [findPhashesExpr_eval_none p env b hm hn]
   | .neg a, hm, hn => by
       simp only [findPhashesExpr] at hm
-      simp [Expr.eval, findPhashesExpr_eval_none p env a hm hn]
+      simp [findPhashesExpr_eval_none p env a hm hn]
   | .disclose a, hm, hn => by
       simp only [findPhashesExpr] at hm
-      simp [Expr.eval, findPhashesExpr_eval_none p env a hm hn]
+      simp [findPhashesExpr_eval_none p env a hm hn]
   | .var _, hm, _ | .const _, hm, _ | .invalid _, hm, _
-  | .lt .., hm, _ | .select .., hm, _ | .hash .., hm, _ | .divmod .., hm, _ => by
+  | .lt .., hm, _ | .select .., hm, _ | .hash .., hm, _ | .divmod .., hm, _ | .zop .., hm, _ => by
       simp [findPhashesExpr] at hm
 
 theorem rwPhashesExpr_eval_none (p : Prims) (env : Env) {h0 al0 xs0 new} :
@@ -543,26 +555,26 @@ theorem rwPhashesExpr_eval_none (p : Prims) (env : Env) {h0 al0 xs0 new} :
   | .add a b, hm, hn => by
       simp only [findPhashesExpr, List.mem_append] at hm
       rcases hm with hm | hm
-      · simp [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval_none p env a hm hn]
-      · simp [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval_none p env b hm hn]
+      · simp [rwPhashesExpr, rwPhashesExpr_eval_none p env a hm hn]
+      · simp [rwPhashesExpr, rwPhashesExpr_eval_none p env b hm hn]
   | .mul a b, hm, hn => by
       simp only [findPhashesExpr, List.mem_append] at hm
       rcases hm with hm | hm
-      · simp [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval_none p env a hm hn]
-      · simp [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval_none p env b hm hn]
+      · simp [rwPhashesExpr, rwPhashesExpr_eval_none p env a hm hn]
+      · simp [rwPhashesExpr, rwPhashesExpr_eval_none p env b hm hn]
   | .eq a b, hm, hn => by
       simp only [findPhashesExpr, List.mem_append] at hm
       rcases hm with hm | hm
-      · simp [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval_none p env a hm hn]
-      · simp [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval_none p env b hm hn]
+      · simp [rwPhashesExpr, rwPhashesExpr_eval_none p env a hm hn]
+      · simp [rwPhashesExpr, rwPhashesExpr_eval_none p env b hm hn]
   | .neg a, hm, hn => by
       simp only [findPhashesExpr] at hm
-      simp [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval_none p env a hm hn]
+      simp [rwPhashesExpr, rwPhashesExpr_eval_none p env a hm hn]
   | .disclose a, hm, hn => by
       simp only [findPhashesExpr] at hm
-      simp [rwPhashesExpr, Expr.eval, rwPhashesExpr_eval_none p env a hm hn]
+      simp [rwPhashesExpr, rwPhashesExpr_eval_none p env a hm hn]
   | .var _, hm, _ | .const _, hm, _ | .invalid _, hm, _
-  | .lt .., hm, _ | .select .., hm, _ | .hash .., hm, _ | .divmod .., hm, _ => by
+  | .lt .., hm, _ | .select .., hm, _ | .hash .., hm, _ | .divmod .., hm, _ | .zop .., hm, _ => by
       simp [findPhashesExpr] at hm
 
 /-! ## `alignWidths` ↔ `alignSlots` and `SlotsAgree` -/
@@ -914,8 +926,8 @@ private theorem aligned_mapM_none_of_encode_none (p : Prims) (env : Env)
   obtain ⟨al, vs⟩ := v
   simp only [Impact.Aligned.encode, List.mem_append, List.mem_cons, List.mem_map] at he
   rcases he with (rfl | ⟨_, _, rfl⟩) | hc
-  · simp [Expr.eval] at hn
-  · simp [Expr.eval] at hn
+  · simp at hn
+  · simp at hn
   · simp only [Impact.Aligned.mapM, bind]
     have hvm : vs.mapM (Expr.eval p env) = none := by
       induction vs with
@@ -933,16 +945,16 @@ private theorem stateLit_mapM_none_of_encode_none (p : Prims) (env : Env) :
       e ∈ sl.encode .const → e.eval p env = none → sl.mapM (Expr.eval p env) = none
   | .null, e, he, hn | .emptyMap, e, he, hn | .emptyMerkleTree _, e, he, hn => by
       simp only [Impact.StateLit.encode, List.mem_singleton] at he
-      subst he; simp [Expr.eval] at hn
+      subst he; simp at hn
   | .cell v, e, he, hn => by
       simp only [Impact.StateLit.encode, List.mem_cons] at he
       rcases he with rfl | hc
-      · simp [Expr.eval] at hn
+      · simp at hn
       · simp [Impact.StateLit.mapM, aligned_mapM_none_of_encode_none p env v e hc hn]
   | .array es, e, he, hn => by
       simp only [Impact.StateLit.encode, List.mem_cons] at he
       rcases he with rfl | hc
-      · simp [Expr.eval] at hn
+      · simp at hn
       · simp [Impact.StateLit.mapM, stateLitList_mapM_none_of_encode_none p env es e hc hn]
 
 private theorem stateLitList_mapM_none_of_encode_none (p : Prims) (env : Env) :
@@ -970,18 +982,18 @@ private theorem op_mapM_none_of_encode_none (p : Prims) (env : Env) :
   | .branch _, e, he, hn | .jmp _, e, he, hn | .concat _, e, he, hn
   | .concatCached _, e, he, hn => by
       simp only [Impact.Op.encode, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> simp [Expr.eval] at hn
+      rcases he with rfl | rfl <;> simp at hn
   | .addi i, e, he, hn | .subi i, e, he, hn => by
       simp only [Impact.Op.encode, List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl
-      · simp [Expr.eval] at hn
+      · simp at hn
       · simp [Impact.Op.mapM, hn]
   | .popeq c a r, e, he, hn => by
       simp only [Impact.Op.encode, List.mem_append, List.mem_cons, List.mem_map] at he
       rcases he with (rfl | rfl | ⟨_, _, rfl⟩) | he'
-      · simp [Expr.eval] at hn
-      · simp [Expr.eval] at hn
-      · simp [Expr.eval] at hn
+      · simp at hn
+      · simp at hn
+      · simp at hn
       · simp only [Impact.Op.mapM]
         have hrm : r.mapM (Expr.eval p env) = none := by
           induction r with
@@ -995,18 +1007,18 @@ private theorem op_mapM_none_of_encode_none (p : Prims) (env : Env) :
   | .push s v, e, he, hn => by
       simp only [Impact.Op.encode, List.mem_cons] at he
       rcases he with rfl | rfl | he'
-      · simp [Expr.eval] at hn
-      · simp [Expr.eval] at hn
+      · simp at hn
+      · simp at hn
       · simp [Impact.Op.mapM, aligned_mapM_none_of_encode_none p env v e he' hn]
   | .pushState s v, e, he, hn => by
       simp only [Impact.Op.encode, List.mem_cons] at he
       rcases he with rfl | he'
-      · simp [Expr.eval] at hn
+      · simp at hn
       · simp [Impact.Op.mapM, stateLit_mapM_none_of_encode_none p env v e he' hn]
   | .idx c p' path, e, he, hn => by
       simp only [Impact.Op.encode, List.mem_cons, List.mem_flatMap] at he
       rcases he with rfl | ⟨k, hk, he'⟩
-      · simp [Expr.eval] at hn
+      · simp at hn
       · simp only [Impact.Op.mapM]
         have hpm : path.mapM (fun k : Impact.Aligned Expr => k.mapM (Expr.eval p env)) = none := by
           induction path with
@@ -1020,7 +1032,7 @@ private theorem op_mapM_none_of_encode_none (p : Prims) (env : Env) :
   | .idxStack pre, e, he, hn => by
       simp only [Impact.Op.encode, List.mem_append, List.mem_cons, List.mem_flatMap] at he
       rcases he with (rfl | ⟨k, hk, he'⟩) | hneg
-      · simp [Expr.eval] at hn
+      · simp at hn
       · simp only [Impact.Op.mapM]
         have hpm : pre.mapM (fun k : Impact.Aligned Expr => k.mapM (Expr.eval p env)) = none := by
           induction pre with
@@ -1033,7 +1045,7 @@ private theorem op_mapM_none_of_encode_none (p : Prims) (env : Env) :
         simp [hpm]
       · simp at hneg
         subst hneg
-        simp [Expr.eval] at hn
+        simp at hn
 
 private theorem request_eval_none (p : Prims) (env : Env)
     {h0 al0 xs0} (hn : (Expr.phash h0 al0 xs0).eval p env = none) :
@@ -1130,7 +1142,7 @@ private theorem classifyAddSelFrom_toStmt {sel other : Expr} {left : Bool} {k : 
           exact ⟨rfl, fun _ _ _ h => by cases h⟩
         · cases hk
   | var _ | const _ | invalid _ | add _ _ | mul _ _ | neg _ | lt _ _ _
-  | eq _ _ | divmod _ _ _ | hash _ | phash _ _ _ | disclose _ =>
+  | eq _ _ | divmod _ _ _ | hash _ | phash _ _ _ | disclose _ | zop _ _ =>
       simp [classifyAddSelFrom] at hk
 
 private theorem classifyGuarded_toStmt {s : Stmt} {k : GuardedKind}
@@ -1138,7 +1150,8 @@ private theorem classifyGuarded_toStmt {s : Stmt} {k : GuardedKind}
     k.toStmt = s ∧
       (∀ g reads ops, k = GuardedKind.ledger g reads ops → (reads.isEmpty && ops.isEmpty) = false) := by
   cases s with
-  | bind _ _ _ | witness _ _ _ _ _ => simp [classifyGuarded] at hk
+  | bind _ _ _ | witness _ _ _ _ _ | bindVal _ _ _ | constrainEq _ _ | unpack _ _ _
+  | witnessTyped _ _ _ _ _ | ledgerTyped _ _ _ => simp [classifyGuarded] at hk
   | ledger g reads ops =>
       dsimp only [classifyGuarded] at hk
       by_cases hne : (reads.isEmpty && ops.isEmpty) = true
@@ -1203,10 +1216,10 @@ private theorem select_pos_eval_congr (p : Prims) (env : Env) {g old new e f : E
           (active = false → (new.eval p env).isSome = (old.eval p env).isSome)) :
     (Expr.select g (rwPhashesExpr old new e) f).eval p env = (Expr.select g e f).eval p env := by
   cases active with
-  | true => simp only [Expr.eval, hg, hb, Option.bind_eq_bind, Option.bind_some, rwPhashesExpr_eval p env (he.1 rfl)]
+  | true => simp only [Expr.eval_select, Option.pure_def, hg, hb, Option.bind_eq_bind, Option.bind_some, rwPhashesExpr_eval p env (he.1 rfl)]
   | false =>
       have his := rwPhashesExpr_isSome p env (he.2 rfl) e
-      simp only [Expr.eval, hg, hb, Option.bind_eq_bind, Option.bind_some]
+      simp only [Expr.eval_select, Option.pure_def, hg, hb, Option.bind_eq_bind, Option.bind_some]
       cases h1 : (rwPhashesExpr old new e).eval p env <;> cases h2 : e.eval p env <;> simp_all
 
 private theorem select_neg_eval_congr (p : Prims) (env : Env) {g old new t e : Expr}
@@ -1217,31 +1230,31 @@ private theorem select_neg_eval_congr (p : Prims) (env : Env) {g old new t e : E
   cases active with
   | true =>
       simp only [Bool.not_true] at hb
-      simp only [Expr.eval, hg, hb, Option.bind_eq_bind, Option.bind_some, rwPhashesExpr_eval p env (he.1 rfl)]
+      simp only [Expr.eval_select, Option.pure_def, hg, hb, Option.bind_eq_bind, Option.bind_some, rwPhashesExpr_eval p env (he.1 rfl)]
   | false =>
       simp only [Bool.not_false] at hb
       have his := rwPhashesExpr_isSome p env (he.2 rfl) e
-      simp only [Expr.eval, hg, hb, Option.bind_eq_bind, Option.bind_some]
+      simp only [Expr.eval_select, Option.pure_def, hg, hb, Option.bind_eq_bind, Option.bind_some]
       cases ht : t.eval p env <;> cases h1 : (rwPhashesExpr old new e).eval p env <;>
         cases h2 : e.eval p env <;> simp_all
 
 private theorem select_eval_none_cond (p : Prims) (env : Env) {g a b : Expr}
     (hg : g.eval p env = none) : (Expr.select g a b).eval p env = none := by
-  simp [Expr.eval, hg]
+  simp [hg]
 
 private theorem select_pos_eval_none (p : Prims) (env : Env) {g e f : Expr}
     (he : e.eval p env = none) : (Expr.select g e f).eval p env = none := by
-  simp only [Expr.eval, Option.bind_eq_bind]
+  simp only [Expr.eval_select, Option.pure_def, Option.bind_eq_bind]
   cases g.eval p env <;> simp [he]
 
 private theorem select_neg_eval_none_asBool (p : Prims) (env : Env) {g t e : Expr} {gx : Fr}
     (hgx : g.eval p env = some gx) (hbx : asBool gx = none) : (Expr.select g t e).eval p env = none := by
-  simp only [Expr.eval, hgx, Option.bind_eq_bind, Option.bind_some]
+  simp only [Expr.eval_select, Option.pure_def, hgx, Option.bind_eq_bind, Option.bind_some]
   cases t.eval p env <;> cases e.eval p env <;> simp [hbx]
 
 private theorem select_neg_eval_none (p : Prims) (env : Env) {g t e : Expr}
     (he : e.eval p env = none) : (Expr.select g t e).eval p env = none := by
-  simp only [Expr.eval, Option.bind_eq_bind]
+  simp only [Expr.eval_select, Option.pure_def, Option.bind_eq_bind]
   cases g.eval p env <;> cases t.eval p env <;> simp [he]
 
 private theorem constrain_add_eval_none (p : Prims) (env : Env) {a other : Expr} (left : Bool)
@@ -1252,9 +1265,9 @@ private theorem constrain_add_eval_none (p : Prims) (env : Env) {a other : Expr}
       Exec.step p O st (Stmt.constrain (if left then .add a other else .add other a) .zero) = none) := by
   have hadd : (if left then Expr.add a other else Expr.add other a).eval p env = none := by
     cases left
-    · simp only [Bool.false_eq_true, ite_false, Expr.eval, ha, Option.bind_eq_bind]
+    · simp only [Bool.false_eq_true, ite_false, Expr.eval_add, Option.pure_def, ha, Option.bind_eq_bind]
       cases other.eval p env <;> simp
-    · simp [Expr.eval, ha]
+    · simp [ha]
   exact ⟨fun st hst => by subst hst; simp [Stmt.exec, hadd],
          fun O st hst => by subst hst; simp [Exec.step, hadd]⟩
 
@@ -1263,9 +1276,9 @@ private theorem add_eval_congr_side (p : Prims) (env : Env) {a a' other : Expr} 
     (if left then Expr.add a' other else Expr.add other a').eval p env =
       (if left then Expr.add a other else Expr.add other a).eval p env := by
   cases left
-  · simp only [Bool.false_eq_true, ite_false, Expr.eval, Option.bind_eq_bind]
+  · simp only [Bool.false_eq_true, ite_false, Expr.eval_add, Option.pure_def, Option.bind_eq_bind]
     rw [h]
-  · simp only [ite_true, Expr.eval, Option.bind_eq_bind, h]
+  · simp only [ite_true, Expr.eval_add, Option.pure_def, Option.bind_eq_bind, h]
 
 private theorem classifyGuarded_exec_congr (s : Stmt) {k : GuardedKind}
     (hk : classifyGuarded s = some k) {old new : Expr} (st : RunState)
@@ -1297,7 +1310,7 @@ private theorem classifyGuarded_exec_congr (s : Stmt) {k : GuardedKind}
   | constrainMul g body =>
       simp only [GuardedKind.guard] at hg
       have hsp := heq st.env (fun _ _ => rfl)
-      simp only [GuardedKind.rwStmt, GuardedKind.toStmt, Stmt.exec, Range.holds, Expr.eval, hg,
+      simp only [GuardedKind.rwStmt, GuardedKind.toStmt, Stmt.exec, Range.holds, Expr.eval_mul, Option.pure_def, hg,
         Option.bind_eq_bind, Option.bind_some]
       cases active with
       | true => rw [rwPhashesExpr_eval Crypto.prims st.env (hsp.1 rfl)]
@@ -1399,7 +1412,7 @@ private theorem classifyGuarded_step_congr {ω σ : Type} (O : Exec.Oracles ω �
   | constrainMul g body =>
       simp only [GuardedKind.guard] at hg
       have hsp := heq st.env (fun _ _ => rfl)
-      simp only [GuardedKind.rwStmt, GuardedKind.toStmt, Exec.step, Range.holds, Expr.eval, hg,
+      simp only [GuardedKind.rwStmt, GuardedKind.toStmt, Exec.step, Range.holds, Expr.eval_mul, Option.pure_def, hg,
         Option.bind_eq_bind, Option.bind_some]
       cases active with
       | true => rw [rwPhashesExpr_eval Crypto.prims st.env (hsp.1 rfl)]
@@ -1460,20 +1473,20 @@ private theorem classifyGuarded_guard_none (s : Stmt) {k : GuardedKind}
              fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, hgn]⟩
   | constrainMul g body =>
       simp only [GuardedKind.guard] at hgn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, Expr.eval, hgn],
-             fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, Expr.eval, hgn]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, hgn],
+             fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, hgn]⟩
   | constrainSel g body =>
       simp only [GuardedKind.guard] at hgn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, Expr.eval, hgn],
-             fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, Expr.eval, hgn]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, hgn],
+             fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, hgn]⟩
   | constrainSelNeg g body =>
       simp only [GuardedKind.guard] at hgn
       rcases eval_select_not_none p env g hgn with hnone | ⟨gx, hgx, hbx⟩
-      · exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, Expr.eval, hnone],
-               fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, Expr.eval, hnone]⟩
+      · exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, hnone],
+               fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, hnone]⟩
       · refine ⟨fun st hst => ?_, fun O st hst => ?_⟩ <;>
           (subst hst; simp only [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, Exec.step, Range.holds,
-             Expr.eval, Fr.ofInt_zero, hgx, Option.bind_eq_bind, Option.bind_some];
+             Expr.eval_select, Expr.eval_const, Option.pure_def, Fr.ofInt_zero, hgx, Option.bind_eq_bind, Option.bind_some];
            constructor <;> cases body.eval p st.env <;> simp [hbx])
   | constrainAddSel g e f other left =>
       simp only [GuardedKind.guard] at hgn
@@ -1491,16 +1504,16 @@ private theorem classifyGuarded_guard_none (s : Stmt) {k : GuardedKind}
         exact ⟨fun st hst => ⟨ho.1 st hst, hrw.1 st hst⟩, fun O st hst => ⟨ho.2 O st hst, hrw.2 O st hst⟩⟩
   | assertSel g body msg =>
       simp only [GuardedKind.guard] at hgn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, Expr.eval, hgn],
-             fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, Expr.eval, hgn]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, hgn],
+             fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, hgn]⟩
   | assertSelNeg g body msg =>
       simp only [GuardedKind.guard] at hgn
       rcases eval_select_not_none p env g hgn with hnone | ⟨gx, hgx, hbx⟩
-      · exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, Expr.eval, hnone],
-               fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, Expr.eval, hnone]⟩
+      · exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, hnone],
+               fun O st hst => by subst hst; simp [GuardedKind.toStmt, GuardedKind.rwStmt, Exec.step, hnone]⟩
       · refine ⟨fun st hst => ?_, fun O st hst => ?_⟩ <;>
           (subst hst; simp only [GuardedKind.toStmt, GuardedKind.rwStmt, Stmt.exec, Exec.step,
-             Expr.eval, Fr.ofInt_one, hgx, Option.bind_eq_bind, Option.bind_some];
+             Expr.eval_select, Expr.eval_const, Option.pure_def, Fr.ofInt_one, hgx, Option.bind_eq_bind, Option.bind_some];
            constructor <;> cases body.eval p st.env <;> simp [hbx])
 
 private theorem classifyGuarded_orig_none_active (s : Stmt) {k : GuardedKind}
@@ -1536,19 +1549,19 @@ private theorem classifyGuarded_orig_none_active (s : Stmt) {k : GuardedKind}
   | constrainMul g body =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       have he := findPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, Expr.eval, hg, he],
-             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, Expr.eval, hg, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, hg, he],
+             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, hg, he]⟩
   | constrainSel g body =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       have he := findPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, Expr.eval, hg, he],
-             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, Expr.eval, hg, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, hg, he],
+             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, hg, he]⟩
   | constrainSelNeg g body =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       obtain ⟨gx, hgx, _⟩ := eval_select_not p env g hg hb
       have he := findPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, Expr.eval, hgx, he],
-             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, Expr.eval, hgx, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, hgx, he],
+             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, hgx, he]⟩
   | constrainAddSel g e f other left =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       have he := findPhashesExpr_eval_none p env _ hmem hn
@@ -1560,14 +1573,14 @@ private theorem classifyGuarded_orig_none_active (s : Stmt) {k : GuardedKind}
   | assertSel g body msg =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       have he := findPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, Expr.eval, hg, he],
-             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, Expr.eval, hg, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, hg, he],
+             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, hg, he]⟩
   | assertSelNeg g body msg =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       obtain ⟨gx, hgx, _⟩ := eval_select_not p env g hg hb
       have he := findPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, Expr.eval, hgx, he],
-             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, Expr.eval, hgx, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.toStmt, Stmt.exec, hgx, he],
+             fun O st hst => by subst hst; simp [GuardedKind.toStmt, Exec.step, hgx, he]⟩
 
 private theorem classifyGuarded_rw_none (s : Stmt) {k : GuardedKind}
     (hk : classifyGuarded s = some k) {h0 al0 xs0 new} (hmem : (h0, al0, xs0) ∈ k.phashes)
@@ -1617,19 +1630,19 @@ private theorem classifyGuarded_rw_none (s : Stmt) {k : GuardedKind}
   | constrainMul g body =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       have he := rwPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, Expr.eval, hg, he],
-             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, Expr.eval, hg, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, hg, he],
+             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, hg, he]⟩
   | constrainSel g body =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       have he := rwPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, Expr.eval, hg, he],
-             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, Expr.eval, hg, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, hg, he],
+             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, hg, he]⟩
   | constrainSelNeg g body =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       obtain ⟨gx, hgx, _⟩ := eval_select_not p env g hg hb
       have he := rwPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, Expr.eval, hgx, he],
-             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, Expr.eval, hgx, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, hgx, he],
+             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, hgx, he]⟩
   | constrainAddSel g e f other left =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       have he := rwPhashesExpr_eval_none p env _ hmem hn
@@ -1641,14 +1654,14 @@ private theorem classifyGuarded_rw_none (s : Stmt) {k : GuardedKind}
   | assertSel g body msg =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       have he := rwPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, Expr.eval, hg, he],
-             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, Expr.eval, hg, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, hg, he],
+             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, hg, he]⟩
   | assertSelNeg g body msg =>
       simp only [GuardedKind.guard, GuardedKind.phashes] at hg hmem
       obtain ⟨gx, hgx, _⟩ := eval_select_not p env g hg hb
       have he := rwPhashesExpr_eval_none p env _ hmem hn
-      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, Expr.eval, hgx, he],
-             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, Expr.eval, hgx, he]⟩
+      exact ⟨fun st hst => by subst hst; simp [GuardedKind.rwStmt, Stmt.exec, hgx, he],
+             fun O st hst => by subst hst; simp [GuardedKind.rwStmt, Exec.step, hgx, he]⟩
 
 /-! ## `stateAt`, `setAt`, and slice properties -/
 
@@ -1802,12 +1815,12 @@ private theorem isNot_guard_bool {D : Defs} {p : Prims} {env : Env} (hD : D.Vali
   rcases hn with h1 | h2
   · have he := isNot_eval hD h1
     rw [he]
-    simp only [Expr.eval, hc, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind, Option.bind_some]
+    simp only [Expr.eval_select, Expr.eval_const, Option.pure_def, hc, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind, Option.bind_some]
     cases b
     · exact ⟨1, by simp [asBool_zero], by simp [asBool_one]⟩
     · exact ⟨0, by simp [asBool_one], by simp [asBool_zero]⟩
   · have he := isNot_eval hD h2
-    simp only [hc, Expr.eval, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind] at he
+    simp only [hc, Expr.eval_select, Expr.eval_const, Option.pure_def, Fr.ofInt_zero, Fr.ofInt_one, Option.bind_eq_bind] at he
     cases hge : g.eval p env with
     | none => simp [hge] at he
     | some gv =>
@@ -1853,10 +1866,11 @@ private theorem zipSel_varsList : ∀ (c : Expr) (as bs : List Expr) (v : Var),
           · exact Or.inr (Or.inl (Or.inr has))
           · exact Or.inr (Or.inr (Or.inr hbs))
 
-theorem applyPair_exec (pair : BranchPair) (stmts : List Stmt) (s : RunState) :
-    execAll Crypto.prims (applyPair pair stmts) s = execAll Crypto.prims stmts s := by
+theorem applyPair_exec (f0 : Bounds.UB) (pair : BranchPair) (stmts : List Stmt) (s : RunState)
+    (hf0 : Bounds.Holds s.env f0) :
+    execAll Crypto.prims (applyPair f0 pair stmts) s = execAll Crypto.prims stmts s := by
   unfold applyPair
-  cases hval : validatePair pair stmts with
+  cases hval : validatePair f0 pair stmts with
   | none => rfl
   | some p' =>
       obtain ⟨si', sj'⟩ := p'
@@ -1864,11 +1878,11 @@ theorem applyPair_exec (pair : BranchPair) (stmts : List Stmt) (s : RunState) :
       split at hval; · cases hval
       next hlt =>
       simp only [Bool.not_eq_true, Bool.not_eq_false', Bool.and_eq_true, decide_eq_true_eq] at hlt
-      cases hsi : stateAt [] [] [] pair.i stmts with
+      cases hsi : stateAt [] f0 [] pair.i stmts with
       | none => simp [hsi] at hval
       | some st_i =>
           obtain ⟨Di, fi, GZi, si⟩ := st_i
-          cases hsj : stateAt [] [] [] pair.j stmts with
+          cases hsj : stateAt [] f0 [] pair.j stmts with
           | none => simp [hsi, hsj] at hval
           | some st_j =>
               obtain ⟨Dj, fj, GZj, sj⟩ := st_j
@@ -1895,8 +1909,8 @@ theorem applyPair_exec (pair : BranchPair) (stmts : List Stmt) (s : RunState) :
                       obtain ⟨_, hpair⟩ := ite_some_none_eq_some hval
                       obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpair
                       dsimp only
-                      obtain ⟨hil, hdi⟩ := stateAt_split [] [] [] pair.i stmts hsi
-                      obtain ⟨hjl, hdj⟩ := stateAt_split [] [] [] pair.j stmts hsj
+                      obtain ⟨hil, hdi⟩ := stateAt_split [] f0 [] pair.i stmts hsi
+                      obtain ⟨hjl, hdj⟩ := stateAt_split [] f0 [] pair.j stmts hsj
                       obtain ⟨hL, hRw, hslice, htake_j⟩ :=
                         pair_split_eq pair.i pair.j stmts si _ sj _ hlt.1 hlt.2 hdi hdj
                       simp only [Bool.not_eq_true, Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hgc hgj hnb hbt hphi hphj
@@ -1921,8 +1935,8 @@ theorem applyPair_exec (pair : BranchPair) (stmts : List Stmt) (s : RunState) :
                       | none => rfl
                       | some si_st =>
                           simp only [Option.bind_some]
-                          obtain ⟨hDi, hfi, hGZi⟩ := stateAt_execAll [] [] [] pair.i stmts hsi
-                            (Defs.valid_nil _ _) (Bounds.holds_nil _) (GuardZero.valid_nil _ _) hpre
+                          obtain ⟨hDi, hfi, hGZi⟩ := stateAt_execAll [] f0 [] pair.i stmts hsi
+                            (Defs.valid_nil _ _) hf0 (GuardZero.valid_nil _ _) hpre
                           have hgi_eq : ki.guard.eval Crypto.prims si_st.env = pair.c.eval Crypto.prims si_st.env := by
                             rw [← Defs.resolve_eval hDi ki.guard, hgc.1, Defs.resolve_eval hDi pair.c]
                           cases hce : pair.c.eval Crypto.prims si_st.env with
@@ -1960,8 +1974,8 @@ theorem applyPair_exec (pair : BranchPair) (stmts : List Stmt) (s : RunState) :
                                                   stmts.take pair.i ++ ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) by simp [List.append_assoc]]
                                               rw [execAll_append, hpre, Option.bind_some, execAll_append]
                                               simp [execAll, hsi_r, hmid]
-                                            obtain ⟨hDj, _, _⟩ := stateAt_execAll [] [] [] pair.j stmts hsj
-                                              (Defs.valid_nil _ _) (Bounds.holds_nil _) (GuardZero.valid_nil _ _) hpre_j
+                                            obtain ⟨hDj, _, _⟩ := stateAt_execAll [] f0 [] pair.j stmts hsj
+                                              (Defs.valid_nil _ _) hf0 (GuardZero.valid_nil _ _) hpre_j
                                             have hag_mid : ∀ v ∈ pair.c.vars ++ Expr.varsList pair.as ++ Expr.varsList pair.bs,
                                                 sj_st.env v = si_st.env v := by
                                               have h12 : execAll Crypto.prims ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) si_st = some sj_st := by
@@ -2030,8 +2044,8 @@ theorem applyPair_exec (pair : BranchPair) (stmts : List Stmt) (s : RunState) :
                                                   stmts.take pair.i ++ ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) by simp [List.append_assoc]]
                                               rw [execAll_append, hpre, Option.bind_some, execAll_append]
                                               simp [execAll, hsi_r, hmid]
-                                            obtain ⟨hDj, _, _⟩ := stateAt_execAll [] [] [] pair.j stmts hsj
-                                              (Defs.valid_nil _ _) (Bounds.holds_nil _) (GuardZero.valid_nil _ _) hpre_j
+                                            obtain ⟨hDj, _, _⟩ := stateAt_execAll [] f0 [] pair.j stmts hsj
+                                              (Defs.valid_nil _ _) hf0 (GuardZero.valid_nil _ _) hpre_j
                                             have hag_mid : ∀ v ∈ pair.c.vars ++ Expr.varsList pair.as ++ Expr.varsList pair.bs,
                                                 sj_st.env v = si_st.env v := by
                                               have h12 : execAll Crypto.prims ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) si_st = some sj_st := by
@@ -2130,8 +2144,8 @@ theorem applyPair_exec (pair : BranchPair) (stmts : List Stmt) (s : RunState) :
                                                   stmts.take pair.i ++ ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) by simp [List.append_assoc]]
                                               rw [execAll_append, hpre, Option.bind_some, execAll_append]
                                               simp [execAll, hsi_r, hmid]
-                                            obtain ⟨hDj, _, _⟩ := stateAt_execAll [] [] [] pair.j stmts hsj
-                                              (Defs.valid_nil _ _) (Bounds.holds_nil _) (GuardZero.valid_nil _ _) hpre_j
+                                            obtain ⟨hDj, _, _⟩ := stateAt_execAll [] f0 [] pair.j stmts hsj
+                                              (Defs.valid_nil _ _) hf0 (GuardZero.valid_nil _ _) hpre_j
                                             have hag_mid : ∀ v ∈ pair.c.vars ++ Expr.varsList pair.as ++ Expr.varsList pair.bs,
                                                 sj_st.env v = si_st.env v := by
                                               have h12 : execAll Crypto.prims ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) si_st = some sj_st := by
@@ -2168,10 +2182,11 @@ theorem applyPair_exec (pair : BranchPair) (stmts : List Stmt) (s : RunState) :
                                             simp [execAll, hsj_eq]
 
 theorem applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ)
-    (pair : BranchPair) (stmts : List Stmt) (s : Exec.State ω σ) :
-    Exec.steps Crypto.prims O (applyPair pair stmts) s = Exec.steps Crypto.prims O stmts s := by
+    (f0 : Bounds.UB) (pair : BranchPair) (stmts : List Stmt) (s : Exec.State ω σ)
+    (hf0 : Bounds.Holds s.env f0) :
+    Exec.steps Crypto.prims O (applyPair f0 pair stmts) s = Exec.steps Crypto.prims O stmts s := by
   unfold applyPair
-  cases hval : validatePair pair stmts with
+  cases hval : validatePair f0 pair stmts with
   | none => rfl
   | some p' =>
       obtain ⟨si', sj'⟩ := p'
@@ -2179,11 +2194,11 @@ theorem applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ)
       split at hval; · cases hval
       next hlt =>
       simp only [Bool.not_eq_true, Bool.not_eq_false', Bool.and_eq_true, decide_eq_true_eq] at hlt
-      cases hsi : stateAt [] [] [] pair.i stmts with
+      cases hsi : stateAt [] f0 [] pair.i stmts with
       | none => simp [hsi] at hval
       | some st_i =>
           obtain ⟨Di, fi, GZi, si⟩ := st_i
-          cases hsj : stateAt [] [] [] pair.j stmts with
+          cases hsj : stateAt [] f0 [] pair.j stmts with
           | none => simp [hsi, hsj] at hval
           | some st_j =>
               obtain ⟨Dj, fj, GZj, sj⟩ := st_j
@@ -2210,8 +2225,8 @@ theorem applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ)
                       obtain ⟨_, hpair⟩ := ite_some_none_eq_some hval
                       obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpair
                       dsimp only
-                      obtain ⟨hil, hdi⟩ := stateAt_split [] [] [] pair.i stmts hsi
-                      obtain ⟨hjl, hdj⟩ := stateAt_split [] [] [] pair.j stmts hsj
+                      obtain ⟨hil, hdi⟩ := stateAt_split [] f0 [] pair.i stmts hsi
+                      obtain ⟨hjl, hdj⟩ := stateAt_split [] f0 [] pair.j stmts hsj
                       obtain ⟨hL, hRw, hslice, htake_j⟩ :=
                         pair_split_eq pair.i pair.j stmts si _ sj _ hlt.1 hlt.2 hdi hdj
                       simp only [Bool.not_eq_true, Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hgc hgj hnb hbt hphi hphj
@@ -2236,8 +2251,8 @@ theorem applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ)
                       | none => rfl
                       | some si_st =>
                           simp only [Option.bind_some]
-                          obtain ⟨hDi, hfi, hGZi⟩ := stateAt_steps O [] [] [] pair.i stmts hsi
-                            (Defs.valid_nil _ _) (Bounds.holds_nil _) (GuardZero.valid_nil _ _) hpre
+                          obtain ⟨hDi, hfi, hGZi⟩ := stateAt_steps O [] f0 [] pair.i stmts hsi
+                            (Defs.valid_nil _ _) hf0 (GuardZero.valid_nil _ _) hpre
                           have hgi_eq : ki.guard.eval Crypto.prims si_st.env = pair.c.eval Crypto.prims si_st.env := by
                             rw [← Defs.resolve_eval hDi ki.guard, hgc.1, Defs.resolve_eval hDi pair.c]
                           cases hce : pair.c.eval Crypto.prims si_st.env with
@@ -2275,8 +2290,8 @@ theorem applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ)
                                                   stmts.take pair.i ++ ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) by simp [List.append_assoc]]
                                               rw [steps_append, hpre, Option.bind_some, steps_append]
                                               simp [Exec.steps, hsi_r, hmid]
-                                            obtain ⟨hDj, _, _⟩ := stateAt_steps O [] [] [] pair.j stmts hsj
-                                              (Defs.valid_nil _ _) (Bounds.holds_nil _) (GuardZero.valid_nil _ _) hpre_j
+                                            obtain ⟨hDj, _, _⟩ := stateAt_steps O [] f0 [] pair.j stmts hsj
+                                              (Defs.valid_nil _ _) hf0 (GuardZero.valid_nil _ _) hpre_j
                                             have hag_mid : ∀ v ∈ pair.c.vars ++ Expr.varsList pair.as ++ Expr.varsList pair.bs,
                                                 sj_st.env v = si_st.env v := by
                                               have h12 : Exec.steps Crypto.prims O ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) si_st = some sj_st := by
@@ -2345,8 +2360,8 @@ theorem applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ)
                                                   stmts.take pair.i ++ ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) by simp [List.append_assoc]]
                                               rw [steps_append, hpre, Option.bind_some, steps_append]
                                               simp [Exec.steps, hsi_r, hmid]
-                                            obtain ⟨hDj, _, _⟩ := stateAt_steps O [] [] [] pair.j stmts hsj
-                                              (Defs.valid_nil _ _) (Bounds.holds_nil _) (GuardZero.valid_nil _ _) hpre_j
+                                            obtain ⟨hDj, _, _⟩ := stateAt_steps O [] f0 [] pair.j stmts hsj
+                                              (Defs.valid_nil _ _) hf0 (GuardZero.valid_nil _ _) hpre_j
                                             have hag_mid : ∀ v ∈ pair.c.vars ++ Expr.varsList pair.as ++ Expr.varsList pair.bs,
                                                 sj_st.env v = si_st.env v := by
                                               have h12 : Exec.steps Crypto.prims O ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) si_st = some sj_st := by
@@ -2445,8 +2460,8 @@ theorem applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ)
                                                   stmts.take pair.i ++ ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) by simp [List.append_assoc]]
                                               rw [steps_append, hpre, Option.bind_some, steps_append]
                                               simp [Exec.steps, hsi_r, hmid]
-                                            obtain ⟨hDj, _, _⟩ := stateAt_steps O [] [] [] pair.j stmts hsj
-                                              (Defs.valid_nil _ _) (Bounds.holds_nil _) (GuardZero.valid_nil _ _) hpre_j
+                                            obtain ⟨hDj, _, _⟩ := stateAt_steps O [] f0 [] pair.j stmts hsj
+                                              (Defs.valid_nil _ _) hf0 (GuardZero.valid_nil _ _) hpre_j
                                             have hag_mid : ∀ v ∈ pair.c.vars ++ Expr.varsList pair.as ++ Expr.varsList pair.bs,
                                                 sj_st.env v = si_st.env v := by
                                               have h12 : Exec.steps Crypto.prims O ([si] ++ (stmts.drop (pair.i + 1)).take (pair.j - pair.i - 1)) si_st = some sj_st := by
@@ -2482,11 +2497,11 @@ theorem applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ)
                                                 rw [hnew', hold', hys_ok]; rfl
                                             simp [Exec.steps, hsj_eq]
 
-private theorem applyPair_ledgerProblem (pair : BranchPair) (stmts : List Stmt)
+private theorem applyPair_ledgerProblem (f0 : Bounds.UB) (pair : BranchPair) (stmts : List Stmt)
     (h : ∀ s ∈ stmts, s.ledgerProblem = none) :
-    ∀ s ∈ applyPair pair stmts, s.ledgerProblem = none := by
+    ∀ s ∈ applyPair f0 pair stmts, s.ledgerProblem = none := by
   unfold applyPair
-  cases hval : validatePair pair stmts with
+  cases hval : validatePair f0 pair stmts with
   | none => exact h
   | some p' =>
       obtain ⟨si', sj'⟩ := p'
@@ -2494,11 +2509,11 @@ private theorem applyPair_ledgerProblem (pair : BranchPair) (stmts : List Stmt)
       split at hval; · cases hval
       next hlt =>
       simp only [Bool.not_eq_true, Bool.not_eq_false', Bool.and_eq_true, decide_eq_true_eq] at hlt
-      cases hsi : stateAt [] [] [] pair.i stmts with
+      cases hsi : stateAt [] f0 [] pair.i stmts with
       | none => simp [hsi] at hval
       | some st_i =>
           obtain ⟨Di, fi, GZi, si⟩ := st_i
-          cases hsj : stateAt [] [] [] pair.j stmts with
+          cases hsj : stateAt [] f0 [] pair.j stmts with
           | none => simp [hsi, hsj] at hval
           | some st_j =>
               obtain ⟨Dj, fj, GZj, sj⟩ := st_j
@@ -2519,18 +2534,13 @@ private theorem applyPair_ledgerProblem (pair : BranchPair) (stmts : List Stmt)
                       obtain ⟨hok, hpair⟩ := ite_some_none_eq_some hval
                       obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpair
                       dsimp only
-                      obtain ⟨_, hdi⟩ := stateAt_split [] [] [] pair.i stmts hsi
-                      obtain ⟨_, hdj⟩ := stateAt_split [] [] [] pair.j stmts hsj
+                      obtain ⟨_, hdi⟩ := stateAt_split [] f0 [] pair.i stmts hsi
+                      obtain ⟨_, hdj⟩ := stateAt_split [] f0 [] pair.j stmts hsj
                       obtain ⟨hL, hRw, _, _⟩ := pair_split_eq pair.i pair.j stmts si _ sj _ hlt.1 hlt.2 hdi hdj
                       rw [hRw]
                       simp only [Bool.and_eq_true] at hok
-                      have ok_prob : ∀ st : Stmt,
-                          (match st with | .ledger _ rs ops => (IR.ledgerProblem rs ops).isNone | _ => true) = true →
-                          st.ledgerProblem = none := by
-                        intro st hst
-                        cases st with
-                        | ledger g rs ops => exact Option.isNone_iff_eq_none.mp hst
-                        | bind _ _ _ | assert _ _ | constrain _ _ | witness _ _ _ _ _ => rfl
+                      have ok_prob : ∀ st : Stmt, st.ledgerProblem.isNone = true →
+                          st.ledgerProblem = none := fun _ => Option.isNone_iff_eq_none.mp
                       intro s hs
                       simp only [List.mem_append, List.mem_singleton] at hs
                       rcases hs with (((hp | rfl) | hm) | rfl) | hq
@@ -2540,29 +2550,30 @@ private theorem applyPair_ledgerProblem (pair : BranchPair) (stmts : List Stmt)
                       · exact ok_prob _ hok.2
                       · exact h s (by rw [hL]; simp [hq])
 
-private theorem foldl_applyPair_exec : ∀ (ps : List BranchPair) (stmts : List Stmt) (s : RunState),
-    execAll Crypto.prims (ps.foldl (fun acc p => applyPair p acc) stmts) s = execAll Crypto.prims stmts s
-  | [], _, _ => rfl
-  | p :: ps, stmts, s => by
+private theorem foldl_applyPair_exec (f0 : Bounds.UB) : ∀ (ps : List BranchPair) (stmts : List Stmt)
+    (s : RunState), Bounds.Holds s.env f0 →
+    execAll Crypto.prims (ps.foldl (fun acc p => applyPair f0 p acc) stmts) s = execAll Crypto.prims stmts s
+  | [], _, _, _ => rfl
+  | p :: ps, stmts, s, hf0 => by
       simp only [List.foldl_cons]
-      rw [foldl_applyPair_exec ps, applyPair_exec]
+      rw [foldl_applyPair_exec f0 ps _ s hf0, applyPair_exec f0 _ _ _ hf0]
 
-private theorem foldl_applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ) :
-    ∀ (ps : List BranchPair) (stmts : List Stmt) (s : Exec.State ω σ),
-    Exec.steps Crypto.prims O (ps.foldl (fun acc p => applyPair p acc) stmts) s =
+private theorem foldl_applyPair_steps {ω σ : Type} (O : Exec.Oracles ω σ) (f0 : Bounds.UB) :
+    ∀ (ps : List BranchPair) (stmts : List Stmt) (s : Exec.State ω σ), Bounds.Holds s.env f0 →
+    Exec.steps Crypto.prims O (ps.foldl (fun acc p => applyPair f0 p acc) stmts) s =
       Exec.steps Crypto.prims O stmts s
-  | [], _, _ => rfl
-  | p :: ps, stmts, s => by
+  | [], _, _, _ => rfl
+  | p :: ps, stmts, s, hf0 => by
       simp only [List.foldl_cons]
-      rw [foldl_applyPair_steps O ps, applyPair_steps O]
+      rw [foldl_applyPair_steps O f0 ps _ s hf0, applyPair_steps O f0 _ _ _ hf0]
 
-private theorem foldl_applyPair_ledgerProblem : ∀ (ps : List BranchPair) (stmts : List Stmt),
+private theorem foldl_applyPair_ledgerProblem (f0 : Bounds.UB) : ∀ (ps : List BranchPair) (stmts : List Stmt),
     (∀ s ∈ stmts, s.ledgerProblem = none) →
-    ∀ s ∈ ps.foldl (fun acc p => applyPair p acc) stmts, s.ledgerProblem = none
+    ∀ s ∈ ps.foldl (fun acc p => applyPair f0 p acc) stmts, s.ledgerProblem = none
   | [], _, h => h
   | p :: ps, stmts, h => by
       simp only [List.foldl_cons]
-      exact foldl_applyPair_ledgerProblem ps _ (applyPair_ledgerProblem p stmts h)
+      exact foldl_applyPair_ledgerProblem f0 ps _ (applyPair_ledgerProblem f0 p stmts h)
 
 end ShareBranchPhash
 
@@ -2570,16 +2581,26 @@ open ShareBranchPhash in
 theorem Circuit.shareBranchPhash_run (c : Circuit) (inputs priv pub : List Fr) :
     Circuit.run Crypto.prims c.shareBranchPhash inputs priv pub =
       Circuit.run Crypto.prims c inputs priv pub := by
-  unfold Circuit.run Circuit.shareBranchPhash
-  simp only [foldl_applyPair_exec]
+  simp only [Circuit.run, Circuit.shareBranchPhash, List.toList_toArray, Option.bind_eq_bind]
+  cases hb : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
+  | none => rfl
+  | some env0 =>
+      simp only [Option.bind_some]
+      rw [foldl_applyPair_exec _ _ _ _
+        (Bounds.init_holds Crypto.prims c.inputs [] _ inputs (Bounds.holds_nil _) hb)]
 
 open ShareBranchPhash in
 theorem Circuit.shareBranchPhash_exec {ω σ : Type} (O : Exec.Oracles ω σ)
     (c : Circuit) (inputs : List Fr) (w : ω) (l : σ) :
     Exec.run Crypto.prims O c.shareBranchPhash inputs w l =
       Exec.run Crypto.prims O c inputs w l := by
-  unfold Exec.run Circuit.shareBranchPhash
-  simp only [foldl_applyPair_steps O]
+  simp only [Exec.run, Circuit.shareBranchPhash, List.toList_toArray, Option.bind_eq_bind]
+  cases hb : bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs with
+  | none => rfl
+  | some env0 =>
+      simp only [Option.bind_some]
+      rw [foldl_applyPair_steps O _ _ _ _
+        (Bounds.init_holds Crypto.prims c.inputs [] _ inputs (Bounds.holds_nil _) hb)]
 
 /-- `Circuit.shareBranchPhash` is sound for `Damp.Crypto.prims`. -/
 theorem Circuit.shareBranchPhash_soundFor : Pass.SoundFor Crypto.prims Circuit.shareBranchPhash :=
@@ -2591,6 +2612,6 @@ open ShareBranchPhash in
 theorem Circuit.shareBranchPhash_ledgerProblem (c : Circuit)
     (h : ∀ s ∈ c.body.toList, s.ledgerProblem = none) :
     ∀ s ∈ c.shareBranchPhash.body.toList, s.ledgerProblem = none := by
-  simpa [Circuit.shareBranchPhash] using foldl_applyPair_ledgerProblem _ _ h
+  simpa [Circuit.shareBranchPhash] using foldl_applyPair_ledgerProblem _ _ _ h
 
 end Damp.IR

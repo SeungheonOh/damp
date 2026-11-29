@@ -17,7 +17,7 @@ def oldPrune (c : Circuit) : Circuit :=
     match s with
     | .bind v _ _ => if acc.2.contains v then (s :: acc.1, Emit.uses s ++ acc.2) else acc
     | _ => (s :: acc.1, Emit.uses s ++ acc.2)
-  { c with body := (c.body.toList.foldr step ([], c.outputs.flatMap Expr.vars)).1.toArray }
+  { c with body := (c.body.toList.foldr step ([], c.outputs.flatMap (·.1.vars))).1.toArray }
 
 structure PCase where
   name : String

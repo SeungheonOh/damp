@@ -80,7 +80,7 @@ def circ (name : String) (n : Nat) (body : List Stmt) (outputs : List Expr)
     (inputs : List Nat := List.range n) : Circuit :=
   { name, args := (List.range n).map fun i => (s!"a{i}", fld),
     inputs := inputs.map fun i => { name := s!"a{i}", var := i, range := none },
-    body := body.toArray, result := .vector outputs.length fld, outputs }
+    body := body.toArray, result := .vector outputs.length fld, outputs := outputs.map (·, .native) }
 
 /-- `bind 10 e`, returning variable 10. -/
 def ex (name : String) (n : Nat) (e : Expr) : Circuit := circ name n [.bind 10 "x" e] [V 10]
@@ -472,6 +472,7 @@ def exprTag : Expr → String
   | .var _ => "var" | .const _ => "const" | .invalid _ => "invalid" | .disclose _ => "disclose"
   | .add .. => "add" | .mul .. => "mul" | .neg _ => "neg" | .lt .. => "lt" | .eq .. => "eq"
   | .select .. => "select" | .hash _ => "hash" | .phash .. => "phash" | .divmod .. => "divmod"
+  | .zop .. => "zop"
 
 /-- Coverage only: which clause a statement exercises. -/
 def stmtTag (env : Env) : Stmt → String
@@ -480,12 +481,17 @@ def stmtTag (env : Env) : Stmt → String
   | .constrain _ r => s!"constrain ({match r with | .zero => "zero" | .bool => "bool" | .bits _ => "bits" | .below .. => "below"})"
   | .witness g _ _ outs _ => s!"witness, {guardTag env g}{if outs.isEmpty then ", nothing to read" else ""}"
   | .ledger g reads ops => s!"ledger, {guardTag env g}{if reads.isEmpty && ops.isEmpty then ", nothing to run" else ""}"
+  | .bindVal _ _ e => s!"bindVal ({exprTag e})"
+  | .constrainEq .. => "constrainEq"
+  | .unpack .. => "unpack"
+  | .witnessTyped g .. => s!"witnessTyped, {guardTag env g}"
+  | .ledgerTyped g .. => s!"ledgerTyped, {guardTag env g}"
 
 /-- `Exec.run`, one `Exec.step` at a time, logging each statement's questions. -/
 def stepwise (c : Circuit) (inputs : List Fr) (wit led : Script) : IO Run := do
   let ref ← IO.mkRef (#[] : Array Ask)
   let O := scripted ref
-  let some env := bindInputs (fun _ => 0) c.inputs inputs | return { failure := some .inputs }
+  let some env := bindInputs Crypto.prims (fun _ => .native 0) c.inputs inputs | return { failure := some .inputs }
   let mut s : Exec.State Script Script := { env, private_ := wit, «ledger» := led }
   let mut asks : Array (List Ask) := #[]
   let mut tags : Array String := #[]
@@ -503,7 +509,7 @@ def stepwise (c : Circuit) (inputs : List Fr) (wit led : Script) : IO Run := do
         tags := tags.push (stmtTag s.env stmt ++ ": ok")
         s := s'
     i := i + 1
-  match Expr.evalList Crypto.prims s.env c.outputs with
+  match Expr.evalList Crypto.prims s.env (c.outputs.map Prod.fst) with
   | none => return { failure := some .outputs, asks, tags }
   | some outputs =>
       return { result := some { outputs, priv := s.priv, pub := s.pub, groups := s.groups,

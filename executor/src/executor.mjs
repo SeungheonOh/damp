@@ -12,6 +12,8 @@
 //
 // Inside a circuit every value is a field element (BigInt). Types only matter
 // at the boundary: arguments, results, witness values and ledger cells.
+// The typed IR adds values of the other ZKIR types (points, curve scalars and
+// base field elements, Bool, Byte, Bytes<N>); see "typed values" below.
 
 import * as rt from '@midnight-ntwrk/compact-runtime';
 
@@ -66,17 +68,28 @@ const descriptor = (ty) => {
     }
     case 'bytes': return new rt.CompactTypeBytes(ty.length);
     case 'enum': return new rt.CompactTypeEnum(ty.max, Math.max(1, Math.ceil(bitLen(BigInt(ty.max)) / 8)));
+    // A typed (ZKIR) leaf: its alignment (`alignedOfTyped`), the value checked on the way.
+    case 'zkir': {
+      const t = tyOf(ty.type);
+      return { alignment: () => alignedOfTyped(t, defaultVal(t)).alignment, toValue: (v) => alignedOfTyped(t, valOfJs(t, v)).value };
+    }
     default: throw new Error(`unknown type ${ty.kind}`);
   }
 };
 
-const widthOf = (ty) => (ty.kind === 'bytes' ? byteLimbs(ty.length) : 1);
+const widthOf = (ty) => (ty.kind === 'bytes' ? byteLimbs(ty.length) : ty.kind === 'zkir' ? encodedWidth(tyOf(ty.type)) : 1);
 
 /** Field elements of a primitive JS value. */
 const toFields = (ty, v) => {
   switch (ty.kind) {
     case 'bool': return [v ? 1n : 0n];
     case 'bytes': return bytesToLimbs(v, ty.length);
+    // A typed leaf: `encodeVal` of the value (for bytes, 31 per element from the first byte on).
+    case 'zkir': {
+      const fs = encodeVal(valOfJs(tyOf(ty.type), v));
+      if (fs === null) throw new rt.CompactError(`a ${ty.type} value has no encoding`);
+      return fs;
+    }
     default: return [BigInt(v)];
   }
 };
@@ -87,6 +100,13 @@ const fromFields = (ty, next) => {
     case 'bool': return next() === 1n;
     case 'bytes': return limbsToBytes(Array.from({ length: byteLimbs(ty.length) }, next), ty.length);
     case 'enum': return Number(next());
+    // A typed leaf: `decodeVal` of its `encodedWidth` elements.
+    case 'zkir': {
+      const t = tyOf(ty.type);
+      const v = decodeVal(t, Array.from({ length: encodedWidth(t) }, next));
+      if (v === null) throw new rt.CompactError(`not a ${ty.type} value`);
+      return jsOfVal(v);
+    }
     default: return next();
   }
 };
@@ -96,6 +116,7 @@ const zeroLeaf = (ty) => {
     case 'bool': return false;
     case 'bytes': return new Uint8Array(ty.length);
     case 'enum': return 0;
+    case 'zkir': return jsOfVal(defaultVal(tyOf(ty.type)));
     default: return 0n;
   }
 };
@@ -137,6 +158,7 @@ const alignedOfLeaves = (leaves) => ({
   alignment: leaves.flatMap((l) => descriptor(l.ty).alignment()),
 });
 
+/** AlignedValue of a value: as a transcript and as a ledger cell or key hold it (`Shape.aligns`). */
 const alignedOfShape = (shape, v) => alignedOfLeaves(flatten(shape, v));
 const fieldsOfLeaves = (leaves) => leaves.flatMap((l) => toFields(l.ty, l.val));
 
@@ -274,12 +296,810 @@ function bytesToNatives(bs) {
   return [mod(le(bs.slice(0, 31))), ...bytesToNatives(bs.slice(31))];
 }
 
+// ---------------------------------------------------------------- typed values (Zkir.Value)
+//
+// The typed IR (Damp/IR/Basic.lean `ZOp`, `UnpackOp`, `Ty.zkir`) works on
+// `Zkir.Value`s (Damp/Zkir/Semantics.lean). A native element is a bigint, as
+// everywhere else in this file; the other values are objects:
+//
+//   { t: 'bool', b }                    Value.bool
+//   { t: 'byte', v }                    Value.byte (v a number)
+//   { t: 'bytes', bs }                  Value.bytes (bs an array of numbers)
+//   { t: 'point', c, x, y, id }         Value.point (c a curve name, x y bigints)
+//   { t: 'ff', w, x }                   Value.ffield (w the type's name, e.g. 'Base<Secp256k1>')
+//
+// A type (`IrType`) is parsed from its .zkir spelling into
+//   { k: 'native' } | { k: 'bool' } | { k: 'byte' } | { k: 'bytes', n }
+//   | { k: 'point', c } | { k: 'ff', w, c, base }
+// The concrete primitives are those of Damp/Crypto/Prims.lean (`prims`) and
+// Damp/Crypto/Curves.lean. Where the runtime has the operation it is used;
+// the rest follows the Lean definition. A Lean `none` is a `null` here, turned
+// into a Failure by the caller.
+
+const CURVES = ['Jubjub', 'Secp256k1', 'Secp256r1', 'Curve25519'];
+const SW_CURVES = new Set(['Secp256k1', 'Secp256r1']);
+
+/** `Curves.modulus`, by type name. */
+const FF_MODULUS = {
+  'Scalar<Jubjub>': 0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7n,
+  'Base<Secp256k1>': 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn,
+  'Scalar<Secp256k1>': 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n,
+  'Base<Secp256r1>': 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn,
+  'Scalar<Secp256r1>': 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n,
+  'Base<Curve25519>': 0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffedn,
+  'Scalar<Curve25519>': 0x1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3edn,
+};
+
+/** Parse an `IrType` from its .zkir spelling (`Zkir.IrType.toJson`). */
+function parseType(s) {
+  if (typeof s !== 'string') throw new Error(`not a ZKIR type: ${JSON.stringify(s)}`);
+  if (s === 'Scalar<BLS12-381>') return { k: 'native' };
+  if (s === 'Bool') return { k: 'bool' };
+  if (s === 'Byte') return { k: 'byte' };
+  let m = /^Bytes<(\d+)>$/.exec(s);
+  if (m) return { k: 'bytes', n: Number(m[1]) };
+  m = /^Point<(\w+)>$/.exec(s);
+  if (m && CURVES.includes(m[1])) return { k: 'point', c: m[1] };
+  m = /^(Base|Scalar)<(\w+)>$/.exec(s);
+  if (m && Object.hasOwn(FF_MODULUS, s)) return { k: 'ff', w: s, c: m[2], base: m[1] === 'Base' };
+  throw new Error(`unknown ZKIR type ${s}`);
+}
+
+const typeCache = new Map();
+const tyOf = (s) => {
+  if (!typeCache.has(s)) typeCache.set(s, parseType(s));
+  return typeCache.get(s);
+};
+const isNativeType = (s) => tyOf(s).k === 'native';
+
+/**
+ * `IrType.encodedAlign` / `zkirEncodedAlign`: the alignment of a typed value in
+ * a transcript, a ledger cell and a hash, under which its field form is
+ * `encodeVal`. A Bytes<N> is one `bytes` atom per element (`bytesLimbSizes`: 31
+ * bytes each, the last one the rest): the runtime reads a single `bytes N` atom
+ * over 31 bytes most significant element first, `encode` has the first bytes
+ * first.
+ */
+function encodedAlign(t) {
+  const B = (length) => ({ kind: 'bytes', length });
+  const F = { kind: 'field' };
+  switch (t.k) {
+    case 'native': return [F];
+    case 'bool': case 'byte': return [B(1)];
+    case 'bytes': {
+      const out = [];
+      for (let n = t.n; n > 0; n -= 31) out.push(B(Math.min(31, n)));
+      return out;
+    }
+    case 'ff':
+      if (t.w === 'Scalar<Jubjub>') return [F];
+      return t.w === 'Scalar<Curve25519>' ? [B(26), B(7)] : [B(24), B(8)];
+    case 'point':
+      if (t.c === 'Jubjub') return [F, F];
+      if (t.c === 'Curve25519') return [B(24), B(8), B(24), B(8)];
+      return [B(24), B(8), B(24), B(8), F];
+    default: throw new Error(`unknown type ${t.k}`);
+  }
+}
+
+/** `IrType.encodedWidth`. */
+const encodedWidth = (t) => (t.k === 'bytes' ? Math.max(1, Math.ceil(t.n / 31)) : encodedAlign(t).length);
+
+/** `Zkir.maxBytesLen`: the longest byte string there is a type for. */
+const MAX_BYTES_LEN = 1 << 24;
+
+/** `IrType.valid`: `Bytes<N>` is a type for 1 ≤ N ≤ maxBytesLen only. */
+const typeValid = (t) => t.k !== 'bytes' || (t.n > 0 && t.n <= MAX_BYTES_LEN);
+
+/** `Value.defaultVal`. */
+function defaultVal(t) {
+  switch (t.k) {
+    case 'native': return 0n;
+    case 'bool': return { t: 'bool', b: false };
+    case 'byte': return { t: 'byte', v: 0 };
+    case 'bytes': return { t: 'bytes', bs: new Array(t.n).fill(0) };
+    case 'point':
+      return SW_CURVES.has(t.c) ? { t: 'point', c: t.c, x: 0n, y: 0n, id: true } : { t: 'point', c: t.c, x: 0n, y: 1n, id: false };
+    case 'ff': return { t: 'ff', w: t.w, x: 0n };
+    default: throw new Error(`unknown type ${t.k}`);
+  }
+}
+
+/** `Value.typeMatches`. */
+function typeMatches(t, v) {
+  switch (t.k) {
+    case 'native': return typeof v === 'bigint';
+    case 'bool': return v?.t === 'bool';
+    case 'byte': return v?.t === 'byte' && v.v < 256;
+    case 'point': return v?.t === 'point' && v.c === t.c;
+    case 'ff': return v?.t === 'ff' && v.w === t.w;
+    case 'bytes': return t.n > 0 && v?.t === 'bytes' && v.bs.length === t.n;
+    default: return false;
+  }
+}
+
+/** Equality of values (Lean's `DecidableEq Value`). */
+function valEq(a, b) {
+  if (typeof a === 'bigint' || typeof b === 'bigint') return a === b;
+  if (a.t !== b.t) return false;
+  switch (a.t) {
+    case 'bool': return a.b === b.b;
+    case 'byte': return a.v === b.v;
+    case 'bytes': return a.bs.length === b.bs.length && a.bs.every((x, i) => x === b.bs[i]);
+    case 'point': return a.c === b.c && a.x === b.x && a.y === b.y && a.id === b.id;
+    case 'ff': return a.w === b.w && a.x === b.x;
+    default: return false;
+  }
+}
+
+const showVal = (v) => {
+  if (typeof v === 'bigint') return `${v}`;
+  switch (v.t) {
+    case 'bool': return `${v.b}`;
+    case 'byte': return `byte ${v.v}`;
+    case 'bytes': return `bytes[${v.bs.length}] ${Buffer.from(v.bs).toString('hex')}`;
+    case 'point': return `Point<${v.c}>(${v.x}, ${v.y}${v.id ? ', identity' : ''})`;
+    case 'ff': return `${v.w} ${v.x}`;
+    default: return '?';
+  }
+};
+const kindOf = (v) => (typeof v === 'bigint' ? 'native' : v.t === 'point' ? `Point<${v.c}>` : v.t === 'ff' ? v.w : v.t);
+
+// ---- modular arithmetic (Curves.madd, msub, mneg, mmul, minv, mpow)
+
+const modp = (p, a) => ((a % p) + p) % p;
+const mneg = (p, a) => { const r = modp(p, a); return r === 0n ? 0n : p - r; };
+function mpow(p, b, e) {
+  if (p <= 1n) return 0n;
+  let r = 1n; b = modp(p, b);
+  for (; e > 0n; e >>= 1n) { if (e & 1n) r = (r * b) % p; b = (b * b) % p; }
+  return r;
+}
+const minv = (p, a) => (modp(p, a) === 0n ? null : mpow(p, a, p - 2n));
+
+/** `Curves.msqrt`: a square root of `a` modulo the prime `p` (Tonelli–Shanks), or null if there is none. */
+function msqrt(p, a) {
+  const n = modp(p, a);
+  if (n === 0n) return 0n;
+  if (mpow(p, n, (p - 1n) / 2n) !== 1n) return null;
+  if (p % 4n === 3n) return mpow(p, n, (p + 1n) / 4n);
+  let q = p - 1n, s = 0n;
+  while (q % 2n === 0n) { q /= 2n; s++; }
+  let z = 2n;
+  while (mpow(p, z, (p - 1n) / 2n) !== p - 1n) z++;
+  let m = s, c = mpow(p, z, q), t = mpow(p, n, q), r = mpow(p, n, (q + 1n) / 2n);
+  while (t !== 1n) {
+    let i = 0n;
+    for (let tt = t; tt !== 1n; tt = (tt * tt) % p) i++;
+    const b = mpow(p, c, 1n << (m - i - 1n));
+    m = i; c = (b * b) % p; t = (t * c) % p; r = (r * b) % p;
+  }
+  return r;
+}
+
+// ---- curve parameters (Curves.swParams, jubjubParams, curve25519Params)
+
+const SW = {
+  Secp256k1: { p: FF_MODULUS['Base<Secp256k1>'], a: 0n, b: 7n },
+  Secp256r1: {
+    p: FF_MODULUS['Base<Secp256r1>'], a: FF_MODULUS['Base<Secp256r1>'] - 3n,
+    b: 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn,
+  },
+};
+const ED = {
+  Jubjub: { p: MODULUS, d: 0x2a9318e74bfa2b48f5fd9207e6bd7fd4292d7f6d37579d2601065fd6d6343eb1n, r: FF_MODULUS['Scalar<Jubjub>'] },
+  Curve25519: {
+    p: FF_MODULUS['Base<Curve25519>'], d: 37095705934669439343138083508754565189542113879843219016388785533085940283555n,
+    r: FF_MODULUS['Scalar<Curve25519>'],
+  },
+};
+
+/** `swOnCurve pm x y false`. */
+const swOnCurve = ({ p, a, b }, x, y) => x < p && y < p && (y * y) % p === modp(p, x * x * x + a * x + b);
+
+/** `edOnCurve` (twisted Edwards, a = -1). */
+const edOnCurve = ({ p, d }, x, y) => {
+  if (!(x < p && y < p)) return false;
+  const x2 = (x * x) % p, y2 = (y * y) % p;
+  return modp(p, y2 - x2) === modp(p, 1n + d * ((x2 * y2) % p));
+};
+
+/** `edAdd`: the twisted Edwards addition, as Curves.lean writes it. */
+function edAdd({ p, d }, [x1, y1], [x2, y2]) {
+  const t = (d * ((x1 * x2 % p) * (y1 * y2 % p) % p)) % p;
+  const dx = minv(p, 1n + t), dy = minv(p, 1n - t);
+  if (dx === null || dy === null) return null;
+  return [((x1 * y2 + y1 * x2) % p) * dx % p, ((y1 * y2 + x1 * x2) % p) * dy % p];
+}
+
+/** `edMul`: double and add, from the identity (0, 1). */
+function edMul(pm, pt, s) {
+  let acc = [0n, 1n], base = pt;
+  for (let k = s; k > 0n; k >>= 1n) {
+    if (k & 1n) { acc = edAdd(pm, acc, base); if (acc === null) return null; }
+    base = edAdd(pm, base, base);
+    if (base === null) return null;
+  }
+  return acc;
+}
+
+/**
+ * `edInSubgroup`: on the curve, and sent to the identity by the order `r` of
+ * the prime-order subgroup. Lean's `edMul pm (x, y) pm.r == some (0, 1)`,
+ * computed in projective coordinates (the same group law, no inversions).
+ */
+function edInSubgroup(pm, x, y) {
+  if (!edOnCurve(pm, x, y)) return false;
+  const { p, d, r } = pm;
+  const add = ([X1, Y1, Z1], [X2, Y2, Z2]) => {
+    const A = (Z1 * Z2) % p, B = (A * A) % p, C = (X1 * X2) % p, D = (Y1 * Y2) % p;
+    const E = (d * ((C * D) % p)) % p, F = modp(p, B - E), G = (B + E) % p;
+    return [(A * F % p) * modp(p, (X1 + Y1) * (X2 + Y2) - C - D) % p, (A * G % p) * ((D + C) % p) % p, (F * G) % p];
+  };
+  let acc = [0n, 1n, 1n], base = [x, y, 1n];
+  for (let k = r; k > 0n; k >>= 1n) { if (k & 1n) acc = add(acc, base); base = add(base, base); }
+  return acc[0] === 0n && acc[1] === acc[2];
+}
+
+const point = (c, x, y, id = false) => ({ t: 'point', c, x, y, id });
+const ff = (w, x) => ({ t: 'ff', w, x });
+const ffBase = (c) => `Base<${c}>`;
+const ffScalar = (c) => `Scalar<${c}>`;
+
+/** A runtime point (`{x, y}` or `{x, y, identity}`) as a Value. */
+const pointOfRt = (c, q) => (SW_CURVES.has(c) && q.identity ? point(c, 0n, 0n, true) : point(c, q.x, q.y, false));
+const rtOfPoint = (v) => (SW_CURVES.has(v.c) ? { x: v.x, y: v.y, identity: v.id } : { x: v.x, y: v.y });
+
+/** The runtime's arithmetic for each foreign curve, where it has it. */
+const RT_CURVE = {
+  Secp256k1: { add: rt.secp256k1Add, mul: rt.secp256k1Mul, gen: rt.secp256k1MulGenerator },
+  Secp256r1: { add: rt.secp256r1Add, mul: rt.secp256r1Mul, gen: rt.secp256r1MulGenerator },
+  Curve25519: { add: rt.curve25519Add, mul: rt.curve25519Mul, gen: rt.curve25519MulGenerator },
+};
+
+/** The runtime's foreign-field arithmetic, by type name. */
+const RT_FF = {};
+for (const c of ['Secp256k1', 'Secp256r1', 'Curve25519']) {
+  const lc = c.charAt(0).toLowerCase() + c.slice(1);
+  for (const [k, w] of [['Base', ffBase(c)], ['Scalar', ffScalar(c)]]) {
+    RT_FF[w] = { add: rt[`${lc}${k}Add`], mul: rt[`${lc}${k}Mul`], neg: rt[`${lc}${k}Neg`], inv: rt[`${lc}${k}Inv`] };
+  }
+}
+
+/** `Curves.ecAdd`. Jubjub follows the Lean formula; the foreign curves go through the runtime. */
+function ecAdd(a, b) {
+  if (a.c === 'Jubjub') {
+    const r = edAdd(ED.Jubjub, [a.x, a.y], [b.x, b.y]);
+    return r && point('Jubjub', r[0], r[1]);
+  }
+  return pointOfRt(a.c, RT_CURVE[a.c].add(rtOfPoint(a), rtOfPoint(b)));
+}
+
+/** `Curves.ecNeg`. */
+function ecNeg(a) {
+  if (a.c === 'Jubjub' || a.c === 'Curve25519') return point(a.c, mneg(ED[a.c].p, a.x), a.y);
+  return a.id ? point(a.c, 0n, 0n, true) : point(a.c, a.x, mneg(SW[a.c].p, a.y));
+}
+
+/** `Curves.ecMul`: the scalar must be of the point's curve. */
+function ecMul(a, s) {
+  if (s?.t !== 'ff' || s.w !== ffScalar(a.c)) return null;
+  if (a.c === 'Jubjub') {
+    const r = edMul(ED.Jubjub, [a.x, a.y], s.x);
+    return r && point('Jubjub', r[0], r[1]);
+  }
+  return pointOfRt(a.c, RT_CURVE[a.c].mul(rtOfPoint(a), s.x));
+}
+
+/** `Curves.ecMulGen`. */
+function ecMulGen(c, s) {
+  if (c === 'Jubjub') return pointOfRt(c, rt.ecMulGenerator(s.x));
+  return pointOfRt(c, RT_CURVE[c].gen(s.x));
+}
+
+/** `Curves.hashToCurve`, by the runtime: its hash of field atoms is over the elements themselves. */
+function hashToCurve(xs) {
+  const q = rt.hashToCurve(asDescriptor({ value: xs.map(fieldAtomValue), alignment: xs.map(() => atomJson({ kind: 'field' })) }), null);
+  return point('Jubjub', q.x, q.y);
+}
+
+/** `Curves.fromCoords`: a point of Jubjub or Curve25519 must be in the prime-order subgroup. */
+function fromCoords(c, vx, vy) {
+  if (c === 'Jubjub') return edInSubgroup(ED.Jubjub, vx, vy) ? point(c, vx, vy) : null;
+  if (vx.w !== ffBase(c) || vy.w !== ffBase(c)) return null;
+  if (c === 'Curve25519') return edInSubgroup(ED.Curve25519, vx.x, vy.x) ? point(c, vx.x, vy.x) : null;
+  return swOnCurve(SW[c], vx.x, vy.x) ? point(c, vx.x, vy.x) : null;
+}
+
+/** `Curves.intoCoords`. */
+function intoCoords(v) {
+  if (v?.t !== 'point') return null;
+  if (v.c === 'Jubjub') return [mod(v.x), mod(v.y)];
+  if (v.id && SW_CURVES.has(v.c)) return null;
+  return [ff(ffBase(v.c), v.x), ff(ffBase(v.c), v.y)];
+}
+
+/** `ffAdd`, `ffMul`, `ffNeg`, `ffInv`: the runtime's, except for Scalar<Jubjub>, which it lacks. */
+function ffOp(op, w, a, b) {
+  const p = FF_MODULUS[w];
+  if (w === 'Scalar<Jubjub>') {
+    switch (op) {
+      case 'add': return (a + b) % p;
+      case 'mul': return (a * b) % p;
+      case 'neg': return mneg(p, a);
+      default: return minv(p, a);
+    }
+  }
+  if (op === 'inv' && modp(p, a) === 0n) return null;
+  return op === 'neg' || op === 'inv' ? RT_FF[w][op](a) : RT_FF[w][op](a, b);
+}
+
+// ---- encoding (Curves.encodeValue / decodeValue, Zkir.encodeVal / decodeVal)
+
+const foreignShift = (w) => (w === 'Scalar<Curve25519>' ? 204n : 192n);
+
+/** `encodeForeign`: value minus one (0 as p − 1), low `shift` bits then the rest. */
+function encodeForeign(w, v) {
+  const p = FF_MODULUS[w], sh = foreignShift(w);
+  const vr = v % p;
+  const v1 = vr === 0n ? p - 1n : vr - 1n;
+  return [v1 & ((1n << sh) - 1n), v1 >> sh];
+}
+
+/** `decodeForeign`. */
+function decodeForeign(w, lo, hi) {
+  const p = FF_MODULUS[w], sh = foreignShift(w);
+  if (lo >= 1n << sh) return null;
+  const v1 = (hi << sh) + lo;
+  if (v1 >= p) return null;
+  return v1 === p - 1n ? 0n : v1 + 1n;
+}
+
+/** `Zkir.nativesToBytes`: `len` bytes from 31-byte limbs, least significant limb first. */
+function nativesToBytes(len, xs) {
+  if (len === 0 && xs.length === 0) return [];
+  const out = [];
+  for (let i = 0; i < xs.length; i++) {
+    const x = xs[i];
+    if (i === xs.length - 1) {
+      if (!(len > 0 && len <= 31 && x < 1n << BigInt(8 * len))) return null;
+      for (let j = 0; j < len; j++) out.push(Number((x >> BigInt(8 * j)) & 0xffn));
+      return out;
+    }
+    if (!(len > 31 && x < 1n << 248n)) return null;
+    for (let j = 0; j < 31; j++) out.push(Number((x >> BigInt(8 * j)) & 0xffn));
+    len -= 31;
+  }
+  return null;   // no limbs for a nonzero length
+}
+
+/** `Zkir.bytesOfNatives`: `nativesToBytes`, for a length there is a type for. */
+const bytesOfNatives = (len, xs) => (len > 0 && len <= MAX_BYTES_LEN ? nativesToBytes(len, xs) : null);
+
+/** `Zkir.encodeVal` (with `Curves.encodeValue`): null where Lean has `none`. */
+function encodeVal(v) {
+  if (typeof v === 'bigint') return [v];
+  switch (v.t) {
+    case 'bool': return [v.b ? 1n : 0n];
+    case 'byte': return v.v < 256 ? [BigInt(v.v)] : null;
+    case 'bytes': return v.bs.length === 0 ? null : bytesToNatives(v.bs);
+    case 'ff':
+      if (v.w === 'Scalar<Jubjub>') return [mod(v.x)];
+      return encodeForeign(v.w, v.x);
+    case 'point':
+      if (v.c === 'Jubjub') return [mod(v.x), mod(v.y)];
+      if (v.c === 'Curve25519') return [...encodeForeign(ffBase(v.c), v.x), ...encodeForeign(ffBase(v.c), v.y)];
+      return [...encodeForeign(ffBase(v.c), v.id ? 0n : v.x), ...encodeForeign(ffBase(v.c), v.id ? 0n : v.y), v.id ? 1n : 0n];
+    default: return null;
+  }
+}
+
+/** `Zkir.decodeVal` (with `Curves.decodeValue`): null where Lean has `none`. */
+function decodeVal(t, xs) {
+  switch (t.k) {
+    case 'native': return xs.length === 1 ? xs[0] : null;
+    case 'bool': return xs.length === 1 && (xs[0] === 0n || xs[0] === 1n) ? { t: 'bool', b: xs[0] === 1n } : null;
+    case 'byte': return xs.length === 1 && xs[0] < 256n ? { t: 'byte', v: Number(xs[0]) } : null;
+    case 'bytes': {
+      const bs = bytesOfNatives(t.n, xs);
+      return bs && { t: 'bytes', bs };
+    }
+    case 'ff': {
+      if (t.w === 'Scalar<Jubjub>') return xs.length === 1 && xs[0] < FF_MODULUS[t.w] ? ff(t.w, xs[0]) : null;
+      if (xs.length !== 2) return null;
+      const x = decodeForeign(t.w, xs[0], xs[1]);
+      return x === null ? null : ff(t.w, x);
+    }
+    case 'point': {
+      if (t.c === 'Jubjub') return xs.length === 2 && edInSubgroup(ED.Jubjub, xs[0], xs[1]) ? point('Jubjub', xs[0], xs[1]) : null;
+      const w = ffBase(t.c);
+      if (t.c === 'Curve25519') {
+        if (xs.length !== 4) return null;
+        const x = decodeForeign(w, xs[0], xs[1]), y = decodeForeign(w, xs[2], xs[3]);
+        return x !== null && y !== null && edInSubgroup(ED.Curve25519, x, y) ? point(t.c, x, y) : null;
+      }
+      if (xs.length !== 5) return null;
+      const x = decodeForeign(w, xs[0], xs[1]), y = decodeForeign(w, xs[2], xs[3]);
+      if (x === null || y === null) return null;
+      if (xs[4] === 1n) return x === 0n && y === 0n ? point(t.c, 0n, 0n, true) : null;
+      if (xs[4] === 0n) return swOnCurve(SW[t.c], x, y) ? point(t.c, x, y) : null;
+      return null;
+    }
+    default: return null;
+  }
+}
+
+const leBytes32 = (n) => Array.from({ length: 32 }, (_, i) => Number((n >> BigInt(8 * i)) & 0xffn));
+const leVal = (bs) => bs.reduceRight((acc, b) => acc * 256n + BigInt(b), 0n);
+
+/**
+ * `Curves.toBytesVal`: the 32 little-endian bytes of a native or field value;
+ * a point in compressed form: on Jubjub and Curve25519 the 32 little-endian
+ * bytes of `y` with the parity of `x` in the top bit, on Secp256k1 and
+ * Secp256r1 the 33 bytes of SEC1 (02 or 03 by the parity of `y`, then `x`
+ * big-endian), the identity being 33 zero bytes.
+ */
+function toBytesVal(v) {
+  if (typeof v === 'bigint') return leBytes32(v);
+  if (v.t === 'ff') return leBytes32(v.x);
+  if (v.t !== 'point') return null;
+  if (!SW_CURVES.has(v.c)) return leBytes32(v.y + ((v.x % 2n) << 255n));
+  return v.id ? new Array(33).fill(0) : [2 + Number(v.y % 2n), ...leBytes32(v.x).reverse()];
+}
+
+/** `edDecompress`: the point with the `y` and the parity of `x` the bytes give, if there is one. */
+function edDecompress(c, bs) {
+  const pm = ED[c], { p, d } = pm;
+  const n = leVal(bs);
+  const y = n % (1n << 255n);
+  const y2 = (y * y) % p;
+  const den = minv(p, 1n + d * y2);
+  if (den === null) return null;
+  let x = msqrt(p, modp(p, y2 - 1n) * den);
+  if (x === null) return null;
+  if (x % 2n !== (n >> 255n) % 2n) x = mneg(p, x);
+  return edInSubgroup(pm, x, y) ? point(c, x, y) : null;
+}
+
+/** `swDecompress`: the point with the `x` and the parity of `y` the bytes give, if there is one; the identity for 33 zero bytes. */
+function swDecompress(c, bs) {
+  if (bs.length === 33 && bs.every((b) => b === 0)) return point(c, 0n, 0n, true);
+  const pm = SW[c], { p } = pm;
+  const x = leVal(bs.slice(1).reverse());
+  let y = msqrt(p, x * x * x + pm.a * x + pm.b);
+  if (y === null) return null;
+  if (y % 2n !== BigInt(bs[0] ?? 0) % 2n) y = mneg(p, y);
+  return swOnCurve(pm, x, y) ? point(c, x, y) : null;
+}
+
+/**
+ * `Curves.fromBytesVal`. For a field type: the little-endian value of the
+ * bytes, reduced. For a point type: the point whose compressed form
+ * (`toBytesVal`) is exactly these bytes; the candidate is kept only if it
+ * encodes back to them.
+ */
+function fromBytesVal(t, bs) {
+  if (t.k === 'native') return mod(leVal(bs));
+  if (t.k === 'ff') return ff(t.w, leVal(bs) % FF_MODULUS[t.w]);
+  if (t.k !== 'point') return null;
+  const cand = SW_CURVES.has(t.c) ? swDecompress(t.c, bs) : edDecompress(t.c, bs);
+  if (cand === null) return null;
+  const back = toBytesVal(cand);
+  return back.length === bs.length && back.every((b, i) => b === bs[i]) ? cand : null;
+}
+
+/** `Zkir.toBytes32`: `to_bytes`, when that gives exactly 32 bytes. */
+function toBytes32(v) {
+  const bs = toBytesVal(v);
+  return bs !== null && bs.length === 32 ? bs : null;
+}
+
+/** `Zkir.bytes32OfLowHigh`: 31 bytes of `lo` then one of `hi`, both read through `toBytes32` unless native. */
+function bytes32OfLowHigh(lo, hi) {
+  if (typeof lo === 'bigint' && typeof hi === 'bigint') return nativesToBytes(32, [lo, hi]);
+  const l = toBytes32(lo), h = toBytes32(hi);
+  if (l === null || h === null) return null;
+  return l[31] === 0 && h.slice(1).every((b) => b === 0) ? [...l.slice(0, 31), h[0]] : null;
+}
+
+/** `Prims.keccak256` / `Prims.sha512` / `Prims.persistentHash`: the digest bytes, or null when the elements do not fit. */
+function byteHash(kind, align, xs) {
+  if (kind === 'persistent') {
+    const d = persistentHash(align, xs);
+    return d && Array.from(d);
+  }
+  const aligned = parseAligned(align, xs);
+  if (aligned === null) return null;
+  const f = kind === 'keccak256' ? rt.keccak256 : kind === 'sha512' ? rt.sha512 : null;
+  if (f === null) throw new Error(`unknown byte hash ${kind}`);
+  return Array.from(f(asDescriptor(aligned), null));
+}
+
+// ---- ZOp.eval, UnpackOp.eval (Damp/IR/Semantics.lean)
+
+/** `asNatives`. */
+const asNatives = (vs) => (vs.every((v) => typeof v === 'bigint') ? vs : null);
+
+/** `runBoolValOp`. */
+function boolOp(f, vs) {
+  if (vs.length === 0 || !vs.every((v) => v?.t === 'bool')) return null;
+  return { t: 'bool', b: vs.slice(1).reduce((acc, v) => f(acc, v.b), vs[0].b) };
+}
+
+/** `ZOp.eval`: the value, or null where Lean has `none`. */
+function evalZop(op, vs) {
+  const n = vs.length;
+  const nat = (v) => (typeof v === 'bigint' ? v : null);
+  const bytesArg = () => (n === 1 && vs[0]?.t === 'bytes' ? vs[0].bs : null);
+  switch (op.kind) {
+    case 'copy': return n === 1 ? vs[0] : null;
+    case 'loadConstant': {
+      if (n !== 0) return null;
+      const t = tyOf(op.type);
+      if (!typeValid(t) || op.encoding.length !== encodedWidth(t)) return null;
+      const v = decodeVal(t, op.encoding.map(frOfInt));
+      return v !== null && typeMatches(t, v) ? v : null;
+    }
+    case 'condSelect': {
+      if (n !== 3) return null;
+      const c = nat(vs[0]);
+      if (c === null || (c !== 0n && c !== 1n)) return null;
+      const [x, y] = [vs[1], vs[2]];
+      if (typeof x === 'bigint' && typeof y === 'bigint') return c === 1n ? x : y;
+      if (typeof x === 'bigint' || typeof y === 'bigint' || x.t !== y.t) return null;
+      // `selectVal`: two values of one type; for byte strings that includes the length
+      if (x.t === 'bool' || x.t === 'byte') return c === 1n ? x : y;
+      if (x.t === 'bytes') return x.bs.length === y.bs.length ? (c === 1n ? x : y) : null;
+      if (x.t === 'point') return x.c === y.c ? (c === 1n ? x : y) : null;
+      if (x.t === 'ff') return x.w === y.w ? (c === 1n ? x : y) : null;
+      return null;
+    }
+    case 'testEq': {
+      if (n !== 2) return null;
+      const [x, y] = vs;
+      if (typeof x === 'bigint' || typeof y === 'bigint') return typeof x === typeof y ? (x === y ? 1n : 0n) : null;
+      // `testEqVal`: byte strings of different lengths are compared too (and differ)
+      if (x.t !== y.t) return null;
+      if (x.t === 'point' && x.c !== y.c) return null;
+      if (x.t === 'ff' && x.w !== y.w) return null;
+      return valEq(x, y) ? 1n : 0n;
+    }
+    case 'add': {
+      if (n !== 2) return null;
+      const [x, y] = vs;
+      if (typeof x === 'bigint' && typeof y === 'bigint') return mod(x + y);
+      if (x?.t === 'point' && y?.t === 'point') return x.c === y.c ? ecAdd(x, y) : null;
+      if (x?.t === 'ff' && y?.t === 'ff') return x.w === y.w ? ff(x.w, ffOp('add', x.w, x.x, y.x)) : null;
+      return null;
+    }
+    case 'mul': {
+      if (n !== 2) return null;
+      const [x, y] = vs;
+      if (typeof x === 'bigint' && typeof y === 'bigint') return mod(x * y);
+      if (x?.t === 'ff' && y?.t === 'ff') return x.w === y.w ? ff(x.w, ffOp('mul', x.w, x.x, y.x)) : null;
+      return null;
+    }
+    case 'neg': {
+      if (n !== 1) return null;
+      const x = vs[0];
+      if (typeof x === 'bigint') return mod(-x);
+      if (x.t === 'bool') return { t: 'bool', b: !x.b };
+      if (x.t === 'point') return ecNeg(x);
+      if (x.t === 'ff') return ff(x.w, ffOp('neg', x.w, x.x));
+      return null;
+    }
+    case 'inv': {
+      if (n !== 1) return null;
+      const x = vs[0];
+      if (typeof x === 'bigint') return x === 0n ? null : mpow(MODULUS, x, MODULUS - 2n);
+      if (x.t === 'ff') { const r = ffOp('inv', x.w, x.x); return r === null ? null : ff(x.w, r); }
+      return null;
+    }
+    case 'not': {
+      if (n !== 1) return null;
+      const c = nat(vs[0]);
+      return c === 0n ? 1n : c === 1n ? 0n : null;
+    }
+    case 'reconstituteField': {
+      if (n !== 2) return null;
+      const d = nat(vs[0]), m = nat(vs[1]);
+      if (d === null || m === null) return null;
+      const bits = BigInt(op.bits);
+      // `reconstitute`: 1 ≤ bits ≤ 248
+      if (op.bits > 0 && op.bits <= 248 && m < 1n << bits && (d << bits) + m < MODULUS) return (d << bits) + m;
+      return null;
+    }
+    case 'byteHash': {
+      const xs = asNatives(vs);
+      if (xs === null) return null;
+      const d = byteHash(op.hash, op.align, xs);
+      return d && { t: 'bytes', bs: d };
+    }
+    case 'bytesFromNatives': {
+      const xs = asNatives(vs);
+      if (xs === null) return null;
+      const bs = bytesOfNatives(op.length, xs);
+      return bs && { t: 'bytes', bs };
+    }
+    case 'toBytes':
+    case 'intoBytes32': {
+      if (n !== 1) return null;
+      const bs = op.kind === 'toBytes' ? toBytesVal(vs[0]) : toBytes32(vs[0]);
+      return bs && { t: 'bytes', bs };
+    }
+    case 'fromBytes':
+    case 'fromBytes32': {
+      const bs = bytesArg();
+      const t = tyOf(op.type);
+      if (bs === null || t.k === 'bytes') return null;
+      if (op.kind === 'fromBytes32' && bs.length !== 32) return null;
+      return fromBytesVal(t, bs);
+    }
+    case 'reverseBytes':
+    case 'reverse': {
+      const bs = bytesArg();
+      return bs && { t: 'bytes', bs: [...bs].reverse() };
+    }
+    case 'bytes32FromLowHigh': {
+      if (n !== 2) return null;
+      const bs = bytes32OfLowHigh(vs[0], vs[1]);
+      return bs && { t: 'bytes', bs };
+    }
+    case 'slice': {
+      const bs = bytesArg();
+      if (bs === null || !(op.length > 0 && op.start + op.length <= bs.length)) return null;
+      return { t: 'bytes', bs: bs.slice(op.start, op.start + op.length) };
+    }
+    case 'nth': {
+      const bs = bytesArg();
+      return bs !== null && op.index < bs.length ? { t: 'byte', v: bs[op.index] } : null;
+    }
+    case 'concat': {
+      if (n === 0) return null;
+      const out = [];
+      for (const v of vs) {
+        if (v?.t === 'byte') out.push(v.v);
+        else if (v?.t === 'bytes') for (const b of v.bs) out.push(b);
+        else return null;
+      }
+      return out.length <= MAX_BYTES_LEN ? { t: 'bytes', bs: out } : null;   // `bytesWithin`
+    }
+    case 'boolAnd': return boolOp((a, b) => a && b, vs);
+    case 'boolOr': return boolOp((a, b) => a || b, vs);
+    case 'boolXor': return boolOp((a, b) => a !== b, vs);
+    case 'ecMul': return n === 2 && vs[0]?.t === 'point' ? ecMul(vs[0], vs[1]) : null;
+    case 'ecMulGen': {
+      if (n !== 1 || vs[0]?.t !== 'ff') return null;
+      const t = tyOf(vs[0].w);
+      return t.base ? null : ecMulGen(t.c, vs[0]);   // `curveOfScalar?`
+    }
+    case 'hashToCurve': {
+      const xs = asNatives(vs);
+      return xs && hashToCurve(xs);
+    }
+    case 'fromCoords': {
+      if (n !== 2) return null;
+      const [x, y] = vs;
+      if (typeof x === 'bigint' && typeof y === 'bigint') return fromCoords('Jubjub', x, y);
+      if (x?.t === 'ff' && y?.t === 'ff' && x.w === y.w) {
+        const t = tyOf(x.w);
+        return t.base ? fromCoords(t.c, x, y) : null;   // `curveOfBase?`
+      }
+      return null;
+    }
+    case 'jubjubScalarFromNative': {
+      const x = n === 1 ? nat(vs[0]) : null;
+      return x === null ? null : ff('Scalar<Jubjub>', x % FF_MODULUS['Scalar<Jubjub>']);
+    }
+    default: throw new Error(`unknown zop ${op.kind}`);
+  }
+}
+
+/** `UnpackOp.eval`: the values, or null where Lean has `none`. */
+function evalUnpack(op, v) {
+  switch (op) {
+    case 'encode': return encodeVal(v);
+    case 'bytesIntoNatives': return v?.t === 'bytes' ? bytesToNatives(v.bs) : null;
+    case 'bytes32IntoLowHigh': return v?.t === 'bytes' && v.bs.length === 32 ? bytesToNatives(v.bs) : null;
+    case 'intoCoords': return intoCoords(v);
+    default: throw new Error(`unknown unpack op ${op}`);
+  }
+}
+
+// ---- typed values at the boundary
+//
+// The JS form of a typed value is the one compactc's module uses for the same
+// Compact type (compact-runtime 0.21.0): Scalar<BLS12-381>, scalars and base
+// field elements are bigints, Bool a boolean, Bytes<N> a Uint8Array, a Jubjub
+// or Curve25519 point `{ x, y }`, a Secp256k1 / Secp256r1 point
+// `{ x, y, identity }`. Byte (no Compact type of its own) is a bigint, as a
+// Uint<8> is.
+
+const isBig = (x) => typeof x === 'bigint';
+
+/** A typed value from its JS form; throws (a CompactError) when it is not one of the type. */
+function valOfJs(t, js) {
+  const bad = (what) => { throw new rt.CompactError(`expected ${what}, received ${typeof js === 'bigint' ? `${js}n` : JSON.stringify(js, (_k, x) => (typeof x === 'bigint' ? `${x}n` : x))}`); };
+  const inField = (x, p) => isBig(x) && x >= 0n && x < p;
+  switch (t.k) {
+    case 'native': return inField(js, MODULUS) ? js : bad('a field element (bigint)');
+    case 'bool': return typeof js === 'boolean' ? { t: 'bool', b: js } : bad('a boolean');
+    case 'byte': return inField(js, 256n) ? { t: 'byte', v: Number(js) } : bad('a byte (bigint 0..255)');
+    case 'bytes':
+      if (t.n === 0) return bad('a value of Bytes<0>, which has none');
+      return js instanceof Uint8Array && js.length === t.n ? { t: 'bytes', bs: Array.from(js) } : bad(`a Uint8Array of length ${t.n}`);
+    case 'ff': return inField(js, FF_MODULUS[t.w]) ? ff(t.w, js) : bad(`a ${t.w} (bigint below its modulus)`);
+    case 'point': {
+      const p = t.c === 'Jubjub' ? MODULUS : SW_CURVES.has(t.c) ? SW[t.c].p : ED.Curve25519.p;
+      if (typeof js !== 'object' || js === null || !inField(js.x, p) || !inField(js.y, p)) return bad(`a Point<${t.c}>`);
+      if (SW_CURVES.has(t.c)) {
+        if (typeof js.identity !== 'boolean') return bad(`a Point<${t.c}> ({ x, y, identity })`);
+        return js.identity ? point(t.c, 0n, 0n, true) : point(t.c, js.x, js.y);
+      }
+      return point(t.c, js.x, js.y);
+    }
+    default: throw new Error(`unknown type ${t.k}`);
+  }
+}
+
+/** The JS form of a typed value. */
+function jsOfVal(v) {
+  if (typeof v === 'bigint') return v;
+  switch (v.t) {
+    case 'bool': return v.b;
+    case 'byte': return BigInt(v.v);
+    case 'bytes': return Uint8Array.from(v.bs);
+    case 'ff': return v.x;
+    case 'point': return SW_CURVES.has(v.c) ? { x: v.x, y: v.y, identity: v.id } : { x: v.x, y: v.y };
+    default: throw new Error(`unknown value ${v.t}`);
+  }
+}
+
+/**
+ * AlignedValue of a typed leaf, in a transcript (inputs, outputs, witness
+ * results) and in a ledger cell or key alike: its encoding under
+ * `encodedAlign`, so that the runtime's field form of it is exactly
+ * `encodeVal` (the runtime's own descriptors give the same alignment for every
+ * curve type; a Bytes<N> over 31 bytes is one atom per element where the
+ * runtime's Bytes<N> descriptor has a single one).
+ */
+function alignedOfTyped(t, v) {
+  const fs = encodeVal(v);
+  if (fs === null) throw new rt.CompactError(`${showVal(v)} has no encoding`);
+  return alignedOfFields(encodedAlign(t), fs);
+}
+
+/** A typed leaf read back from the atoms of a ledger cell (taken from the front of `atoms`). */
+function typedOfAtoms(t, atoms) {
+  const align = encodedAlign(t);
+  if (atoms.length < align.length) throw new rt.CompactError(`expected ${typeName(t)}`);
+  const mine = atoms.splice(0, align.length);
+  const v = decodeVal(t, mine.map((a) => rt.valueToBigInt([a])));
+  if (v === null) throw new rt.CompactError(`expected ${typeName(t)}`);
+  return jsOfVal(v);
+}
+
+const typeName = (t) =>
+  t.k === 'native' ? 'Scalar<BLS12-381>' : t.k === 'bool' ? 'Bool' : t.k === 'byte' ? 'Byte' : t.k === 'bytes' ? `Bytes<${t.n}>`
+    : t.k === 'point' ? `Point<${t.c}>` : t.w;
+
+/** Internals of the typed layer, for tests. */
+export const typed = {
+  parseType, encodedAlign, encodedWidth, defaultVal, typeMatches, valEq, encodeVal, decodeVal,
+  evalZop, evalUnpack, valOfJs, jsOfVal, alignedOfTyped, nativesToBytes, bytesToNatives, edAdd, edMul, edInSubgroup, msqrt,
+  ED, SW, FF_MODULUS, MAX_BYTES_LEN,
+};
+
 // ---------------------------------------------------------------- Expr.eval
 
 function evalExpr(e, env) {
   switch (e.kind) {
     // | .var v => some (env v)          (the environment starts as `fun _ => 0`)
-    case 'var': return env.get(e.var) ?? 0n;
+    //   (`Expr.eval` is `evalVal` then `asNative`: a typed value fails here)
+    case 'var': {
+      const x = env.get(e.var) ?? 0n;
+      return typeof x === 'bigint' ? x : fail(`variable ${e.var} holds ${showVal(x)}, not a native field element`);
+    }
     // | .const c => some (Fr.ofInt c)
     case 'const': return frOfInt(e.value);
     // | .invalid _ => none
@@ -328,12 +1148,34 @@ function evalExpr(e, env) {
       if (natives.length !== 2) return fail('persistent hash: digest is not two elements');
       return e.high ? natives[1] : natives[0];
     }
+    // | .zop op args => do let vs ← Expr.evalValList args; op.eval vs      (then `asNative`)
+    case 'zop': {
+      const x = evalVal(e, env);
+      return typeof x === 'bigint' ? x : fail(`${e.op.kind} gives ${showVal(x)}, not a native field element`);
+    }
     default: throw new Error(`unknown expression ${e.kind}`);
   }
 }
 
 /** `Expr.evalList`: left to right, the first failure fails. */
 const evalList = (xs, env) => xs.map((x) => evalExpr(x, env));
+
+/**
+ * `Expr.evalVal`: a typed value. Only a variable and a `zop` can have a
+ * non-native value; every other expression is native (`evalExpr`), and fails
+ * on a typed operand exactly where `evalVal` does.
+ */
+function evalVal(e, env) {
+  switch (e.kind) {
+    case 'var': return env.get(e.var) ?? 0n;
+    case 'zop': {
+      const vs = e.args.map((a) => evalVal(a, env));
+      const v = evalZop(e.op, vs);
+      return v === null ? fail(`${e.op.kind} of [${vs.map(showVal).join(', ')}] is undefined`) : v;
+    }
+    default: return evalExpr(e, env);
+  }
+}
 
 // ---------------------------------------------------------------- Range.holds
 
@@ -383,6 +1225,161 @@ function bindInputs(vars, inputs) {
   const env = new Map();
   vars.forEach((v, k) => env.set(v, inputs[k]));
   return env;
+}
+
+/** A circuit input of contract.json: a bare variable (native) or `{ var, type }`. */
+const inputOf = (i) => (typeof i === 'number' ? { var: i, type: 'Scalar<BLS12-381>' } : i);
+
+/**
+ * `bindInputs` with typed inputs: a native input takes one element, a typed
+ * one decodes its `encodedWidth` elements. All of them must be used.
+ */
+function bindInputsTyped(inputs, xs) {
+  if (inputs.every((i) => typeof i === 'number')) return bindInputs(inputs, xs);
+  const env = new Map();
+  let k = 0;
+  for (const i of inputs.map(inputOf)) {
+    const t = tyOf(i.type);
+    if (t.k === 'native') {
+      if (k >= xs.length) fail(`${xs.length} input element(s): too few for the inputs`);
+      env.set(i.var, xs[k++]);
+      continue;
+    }
+    if (!typeValid(t)) fail(`input ${i.var} has type ${i.type}, which has no values`);
+    const w = encodedWidth(t);
+    if (xs.length - k < w) fail(`${xs.length} input element(s): too few for the inputs`);
+    const v = decodeVal(t, xs.slice(k, k + w));
+    if (v === null) fail(`input ${i.var}: [${xs.slice(k, k + w)}] is not a ${i.type}`);
+    env.set(i.var, v);
+    k += w;
+  }
+  if (k !== xs.length) fail(`${xs.length} input element(s) for ${k}`);
+  return env;
+}
+
+/** A circuit output of contract.json: an expression (native) or `{ expr, type }`. */
+const outputOf = (o) => (Object.hasOwn(o, 'expr') ? o : { expr: o, type: 'Scalar<BLS12-381>' });
+
+/** `evalOutputs`: a native output is one element; a typed one must match its type and is encoded. */
+function evalOutputs(outputs, env) {
+  return outputs.map(outputOf).flatMap(({ expr, type }) => {
+    const t = tyOf(type);
+    if (t.k === 'native') return [evalExpr(expr, env)];
+    const v = evalVal(expr, env);
+    if (!typeMatches(t, v)) fail(`output ${showVal(v)} is not a ${type}`);
+    const fs = encodeVal(v);
+    return fs === null ? fail(`output ${showVal(v)} has no encoding`) : fs;
+  });
+}
+
+/** `encodeArgList`: each argument's value, encoded. */
+const encodeArgList = (args, env) =>
+  args.flatMap((a) => {
+    const v = evalVal(a, env);
+    const fs = encodeVal(v);
+    return fs === null ? fail(`witness argument ${showVal(v)} has no encoding`) : fs;
+  });
+
+/** A range check on a typed value: only a native value can pass one. */
+function typedRangeHolds(range, v) {
+  return typeof v === 'bigint' && rangeHolds(range, v);
+}
+
+/**
+ * `Exec.assignTyped`: bind typed witness results from field elements. `outs` is
+ * a list of `{ var, type, range }`; every element must be used.
+ */
+function assignTyped(env, outs, vals, what) {
+  let k = 0;
+  for (const [j, { var: v, type, range }] of outs.entries()) {
+    const t = tyOf(type);
+    if (t.k === 'native') {
+      // | (v, .wire .native, range) :: rest, x :: tail => range check, then assign the rest
+      if (k >= vals.length) fail(`${what}: ${vals.length} value(s), too few for the results`);
+      const x = vals[k++];
+      if (range && !rangeHolds(range, x)) fail(`${what}: value ${j} is ${x}, not in range ${showRange(range)}`);
+      env.set(v, x);
+      continue;
+    }
+    // | (v, ty, range) :: rest, xs => decode `encodedWidth ty` elements, range check, then the rest
+    const w = encodedWidth(t);
+    if (vals.length - k < w) fail(`${what}: ${vals.length} value(s), too few for the results`);
+    const val = decodeVal(t, vals.slice(k, k + w));
+    if (val === null) fail(`${what}: [${vals.slice(k, k + w)}] is not a ${type}`);
+    if (range && !typedRangeHolds(range, val)) fail(`${what}: value ${j} is ${showVal(val)}, not in range ${showRange(range)}`);
+    env.set(v, val);
+    k += w;
+  }
+  if (k !== vals.length) fail(`${what}: ${vals.length} value(s) for ${k}`);
+}
+
+/** `readVal p t false`: the value of a statement not run, or a failure for a type with no values. */
+function inactiveVal(type, what) {
+  const t = tyOf(type);
+  if (!typeValid(t)) fail(`${what}: ${type} has no values`);
+  return defaultVal(t);
+}
+
+/** `readAllTyped p false`: every result its default, range-checked. */
+function zeroTyped(env, outs, what) {
+  outs.forEach(({ var: v, type, range }, j) => {
+    const val = inactiveVal(type, what);
+    if (range && !typedRangeHolds(range, val)) fail(`${what}: value ${j} is ${showVal(val)}, not in range ${showRange(range)}`);
+    env.set(v, val);
+  });
+}
+
+/** Bind a read and its `popeq` variables (`enc`) to the value and its encoding. */
+function bindRead(env, { var: v, enc }, val, fs, what) {
+  env.set(v, val);
+  if (enc.length !== fs.length) fail(`${what}: ${fs.length} encoded element(s) for ${enc.length} variable(s)`);
+  enc.forEach((w, i) => env.set(w, fs[i]));
+}
+
+const sameVars = (enc, v) => enc.length === 1 && enc[0] === v;
+
+/**
+ * `Exec.assignLedgerTyped`: bind typed ledger reads from the elements the
+ * `popeq`s read. A typed value must decode and encode back to exactly its
+ * elements.
+ */
+function assignLedgerTyped(env, reads, vals, what) {
+  let k = 0;
+  for (const r of reads) {
+    const t = tyOf(r.type);
+    if (t.k === 'native') {
+      if (k >= vals.length) fail(`${what}: ${vals.length} value(s), too few for the reads`);
+      const x = vals[k++];
+      if (sameVars(r.enc, r.var)) env.set(r.var, x);
+      else if (r.enc.length === 1) bindRead(env, r, x, [x], what);
+      else fail(`${what}: a native read with ${r.enc.length} popeq variable(s)`);
+      continue;
+    }
+    const w = encodedWidth(t);
+    if (vals.length - k < w) fail(`${what}: ${vals.length} value(s), too few for the reads`);
+    const slice = vals.slice(k, k + w);
+    const val = decodeVal(t, slice);
+    if (val === null) fail(`${what}: [${slice}] is not a ${r.type}`);
+    const fs = encodeVal(val);
+    if (fs === null || fs.length !== slice.length || fs.some((x, i) => x !== slice[i])) {
+      fail(`${what}: [${slice}] is not the encoding of the ${r.type} it decodes to`);
+    }
+    if (r.enc.length !== fs.length) fail(`${what}: ${fs.length} encoded element(s) for ${r.enc.length} variable(s)`);
+    bindRead(env, r, val, fs, what);
+    k += w;
+  }
+  if (k !== vals.length) fail(`${what}: ${vals.length} value(s) for ${k}`);
+}
+
+/** `readLedgerTyped p false`: every read its default, its `popeq` variables its encoding. */
+function zeroLedgerTyped(env, reads, what) {
+  for (const r of reads) {
+    const val = inactiveVal(r.type, what);
+    if (isNativeType(r.type) && sameVars(r.enc, r.var)) { env.set(r.var, val); continue; }
+    const fs = encodeVal(val);
+    if (fs === null) fail(`${what}: the default ${r.type} has no encoding`);
+    bindRead(env, r, val, fs, what);
+  }
 }
 
 // ---------------------------------------------------------------- ledger instructions (Damp/IR/Impact.lean)
@@ -574,6 +1571,92 @@ async function step(io, st, s, ev) {
       } else {
         //   let env ← assign s.env (reads.map fun v => (v, none)) (reads.map fun _ => 0)
         assign(st.env, reads, reads.map(() => 0n), 'zero reads of ledger statement, not run');
+        //   let groups ← ledgerGroups p env false ops; pure { s with env, groups := s.groups ++ groups }
+        st.groups.push(...ledgerGroups(st.env, false, s.ops));
+      }
+      return;
+    }
+
+    // | .bindVal v _ e => do let x ← e.evalVal p s.env; pure { s with env := s.env.setVal v x }
+    case 'bindVal':
+      st.env.set(s.var, evalVal(s.expr, st.env));
+      return;
+
+    // | .constrainEq a b => do let va ← a.evalVal; let vb ← b.evalVal; if va = vb then pure s else none
+    case 'constrainEq': {
+      const a = evalVal(s.a, st.env);
+      const b = evalVal(s.b, st.env);
+      if (!valEq(a, b)) fail(`constrain_eq: ${showVal(a)} is not ${showVal(b)}`);
+      return;
+    }
+
+    // | .unpack op inp outs => do let v ← inp.evalVal; let vs ← op.eval v;
+    //     if outs.length = vs.length then (bind each) else none
+    case 'unpack': {
+      const v = evalVal(s.input, st.env);
+      const vs = evalUnpack(s.op, v);
+      if (vs === null) fail(`${s.op} of ${showVal(v)} is undefined`);
+      if (vs.length !== s.outs.length) fail(`${s.op} of ${showVal(v)} gives ${vs.length} value(s) for ${s.outs.length} variable(s)`);
+      s.outs.forEach((w, i) => st.env.set(w, vs[i]));
+      return;
+    }
+
+    // | .witnessTyped guard name args outs _ => do
+    case 'witnessTyped': {
+      //   let g ← guard.eval p s.env
+      const g = evalExpr(s.guard, st.env);
+      //   if outs.isEmpty then
+      //     if g = 1 then (ask the witness on `encodeArgList args`; it must return nothing) else pure s
+      if (s.outs.length === 0) {
+        if (g === 1n) {
+          const argVals = encodeArgList(s.args, st.env);
+          const { vals, commit } = await io.witness(s, argVals, ev);
+          if (vals.length !== 0) fail(`witness ${s.name} returned a value where none is declared`);
+          commit();
+        }
+        return;
+      }
+      //   let active ← asBool g
+      if (asBool(g, `guard of witness ${s.name}`)) {
+        //   let argVals ← encodeArgList p s.env args
+        const argVals = encodeArgList(s.args, st.env);
+        //   let (vals, private_, ledger) ← O.witness name argVals s.private_ s.ledger
+        const { vals, commit } = await io.witness(s, argVals, ev);
+        //   let env ← assignTyped p s.env outs vals
+        assignTyped(st.env, s.outs, vals, `result of witness ${s.name}`);
+        //   pure { s with env, private_, ledger, priv := s.priv ++ vals }
+        st.priv.push(...vals);
+        commit();
+      } else {
+        //   let (env, _) ← readAllTyped p false s.env outs []; pure { s with env }
+        zeroTyped(st.env, s.outs, `default result of witness ${s.name}, not asked`);
+      }
+      return;
+    }
+
+    // | .ledgerTyped guard reads ops => do
+    case 'ledgerTyped': {
+      //   let g ← guard.eval p s.env
+      const g = evalExpr(s.guard, st.env);
+      //   if reads.isEmpty && ops.isEmpty then pure s
+      if (s.reads.length === 0 && s.ops.length === 0) return;
+      //   let active ← asBool g
+      if (asBool(g, 'guard of ledger statement')) {
+        //   let req ← request p s.env ops
+        const req = request(s.ops, st.env);
+        //   let (vals, ledger) ← O.ledger req s.ledger
+        const { vals, commit } = io.ledger(req, ev);
+        //   let env ← assignLedgerTyped p s.env reads vals
+        assignLedgerTyped(st.env, s.reads, vals, 'ledger reads');
+        //   let groups ← ledgerGroups p env true ops
+        const groups = ledgerGroups(st.env, true, s.ops);
+        //   pure { s with env, ledger, pub := s.pub ++ vals, groups := s.groups ++ groups }
+        st.pub.push(...vals);
+        st.groups.push(...groups);
+        commit();
+      } else {
+        //   let (env, _) ← readLedgerTyped p false s.env reads []
+        zeroLedgerTyped(st.env, s.reads, 'default reads of ledger statement, not run');
         //   let groups ← ledgerGroups p env false ops; pure { s with env, groups := s.groups ++ groups }
         st.groups.push(...ledgerGroups(st.env, false, s.ops));
       }
@@ -830,6 +1913,7 @@ function signatureType(spec, shape) {
     case 'bytes': return { tag: 'Bytes', length: Number(shape.length) };
     case 'enum':
       return { tag: 'Enum', name: 'enum', elements: Array.from({ length: Number(shape.max) + 1 }, (_, i) => String(i)) };
+    case 'zkir': return typedSignature(tyOf(shape.type));
     case 'struct':
       if (isInterface(spec, shape)) {
         return { tag: 'Contract', name: shape.name, circuits: declarationOf(spec, spec.interfaces.find((i) => i.name === shape.name)) };
@@ -838,6 +1922,23 @@ function signatureType(spec, shape) {
     case 'tuple': return { tag: 'Tuple', types: shape.elems.map((e) => signatureType(spec, e)) };
     case 'vector': return { tag: 'Vector', length: Number(shape.length), type: signatureType(spec, shape.elem) };
     default: throw new Error(`unknown shape ${shape.kind}`);
+  }
+}
+
+/**
+ * The signature type of a typed leaf: the Compact type with the same JS form
+ * (compactc's bare tags for the curve types). Bool, Byte and Bytes<N> are
+ * written as Boolean, Uint<8> and Bytes<N>.
+ */
+function typedSignature(t) {
+  switch (t.k) {
+    case 'native': return { tag: 'Field' };
+    case 'bool': return { tag: 'Boolean' };
+    case 'byte': return { tag: 'Uint', maxval: '255' };
+    case 'bytes': return { tag: 'Bytes', length: t.n };
+    case 'point': return { tag: `${t.c}Point` };
+    case 'ff': return { tag: t.w === 'Scalar<Jubjub>' ? 'JubjubScalar' : `${t.c}${t.base ? 'Base' : 'Scalar'}` };
+    default: throw new Error(`unknown type ${t.k}`);
   }
 }
 
@@ -852,7 +1953,7 @@ export function declarationOf(spec, iface) {
 /** compactc's `circuitSignatures` for a Damp contract: what a caller's runtime checks it against. */
 export function circuitSignatures(spec) {
   return Object.fromEntries(spec.circuits.map((c) => [c.name, {
-    pure: !c.proof && !c.body.some((s) => s.kind === 'witness'),
+    pure: !c.proof && !c.body.some((s) => s.kind === 'witness' || s.kind === 'witnessTyped'),
     provable: !!c.proof,
     argumentTypes: c.args.map((a) => signatureType(spec, a.shape)),
     resultType: signatureType(spec, c.result),
@@ -935,7 +2036,7 @@ async function callWitness(spec, s, argVals, ev, context, ppd) {
 
 const decodeAligned = (shape, aligned) => {
   const atoms = [...aligned.value];
-  return build(shape, (ty) => descriptor(ty).fromValue(atoms));
+  return build(shape, (ty) => (ty.kind === 'zkir' ? typedOfAtoms(tyOf(ty.type), atoms) : descriptor(ty).fromValue(atoms)));
 };
 
 /**
@@ -1053,7 +2154,7 @@ async function execBody(spec, circuit, witnesses, context, ppd, args, rec) {
   let outs;
   try {
     // let env ← bindInputs (fun _ => 0) c.inputs inputs
-    const st = { env: bindInputs(circuit.inputs, inputs), priv: [], pub: [], groups: rec.groups };
+    const st = { env: bindInputsTyped(circuit.inputs, inputs), priv: [], pub: [], groups: rec.groups };
     // let s ← steps p O c.body.toList { env, private_, ledger }     (Exec.steps: one step per statement, in order)
     for (const [i, s] of circuit.body.entries()) {
       at = i;
@@ -1063,7 +2164,7 @@ async function execBody(spec, circuit, witnesses, context, ppd, args, rec) {
     }
     // let outputs ← Expr.evalList p s.env c.outputs
     at = 'outputs';
-    outs = evalList(circuit.outputs, st.env);
+    outs = evalOutputs(circuit.outputs, st.env);
     rec.outputs = outs;
   } catch (e) {
     if (!(e instanceof Failure)) throw e;
