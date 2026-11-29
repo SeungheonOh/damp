@@ -15,9 +15,10 @@ one side is matched by a run of its instructions on the other (`Sim`).
 Registers hold typed values, as variables do. A typed operation is emitted as
 the one instruction with the same meaning (`zopInstr_step`). A native
 operation is emitted as an instruction that may also take typed operands, so
-the emitter asks that an operand certainly be native (`Emit.needNative`,
-`isNative_spec`): the instruction then fails on a typed value exactly where
-the IR, which has native arithmetic only, has no value.
+the emitter sees to it that an operand is native: it certainly is
+(`isNative_spec`), or it is first multiplied by 1 (`Emit.coerce`,
+`coerce_spec`). The instruction then fails on a typed value exactly where the
+IR, which has native arithmetic only, has no value.
 -/
 import Damp.Compile.Emit
 import Damp.IR.Semantics
@@ -165,11 +166,6 @@ theorem evalValList_append (p : Prims) (env : Env) :
         cases Expr.evalValList p env xs with
         | none => rfl
         | some ys' => cases Expr.evalValList p env ys <;> rfl
-
-/-- A list of native expressions evaluates to the native values of its elements. -/
-theorem evalList_eq (p : Prims) (env : Env) (xs : List Expr) :
-    Expr.evalList p env xs = (Expr.evalValList p env xs).bind asNatives :=
-  (Expr.evalValList_asNatives p env xs).symm
 
 /-- Variables of a concatenation are the variables of the parts. -/
 theorem varsList_append : ∀ xs ys : List Expr,
@@ -623,6 +619,13 @@ theorem spec1_divmod {quot : Bool} {bits : Nat} {a : Expr} {s s₁ : State}
 
 /-! ### Typed operations and native values -/
 
+/-- Evaluating a nonempty list evaluates its head and tail. -/
+theorem evalValList_cons_inv {env : Env} {x : Expr} {xs : List Expr} {vs : List Value}
+    (h : Expr.evalValList p env (x :: xs) = some vs) :
+    ∃ v vs', x.evalVal p env = some v ∧ Expr.evalValList p env xs = some vs' ∧ vs = v :: vs' := by
+  cases hx : x.evalVal p env <;> cases hys : Expr.evalValList p env xs <;>
+    simp_all [Expr.evalValList]
+
 /-- An expression that is certainly native has a native value, when the
     variables outside `typed` do. -/
 theorem isNative_spec {env : Env} (hn : Env.NativesExcept env typed) :
@@ -647,35 +650,68 @@ theorem isNative_spec {env : Env} (hn : Env.NativesExcept env typed) :
         | simp at hv
   | .zop op args, v, h, hv => by
       simp only [Expr.evalVal, Option.bind_eq_bind, Option.bind_eq_some_iff] at hv
-      obtain ⟨vs, -, hv⟩ := hv
-      cases op <;> simp only [isNative, reduceCtorEq] at h <;>
+      obtain ⟨vs, hvs, hv⟩ := hv
+      -- The operands that are certainly native have native values.
+      have ih : ∀ a ∈ args, isNative typed a = true → ∀ va, a.evalVal p env = some va →
+          ∃ x, va = .native x := fun a _ h' va hva => isNative_spec hn a h' hva
+      cases op
+      case testEq | not | reconstituteField =>
         rcases vs with _ | ⟨a, _ | ⟨b, _ | ⟨c, vs⟩⟩⟩ <;>
-        simp only [ZOp.eval, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-          Option.map_eq_some_iff, reduceCtorEq] at hv
-      all_goals repeat' first | (obtain ⟨_, -, hv⟩ : ∃ _, _ := hv) | split at hv
-      all_goals first | exact ⟨_, (Option.some.inj hv).symm⟩ | exact ⟨_, hv.symm⟩ | simp at hv
-
-/-- Evaluating a list of certainly native expressions gives native values. -/
-theorem asNatives_of_isNative {env : Env} (hn : Env.NativesExcept env typed) :
-    ∀ (xs : List Expr) {vs : List Value}, xs.all (isNative typed) = true →
-      Expr.evalValList p env xs = some vs → ∃ fs, asNatives vs = some fs
-  | [], _, _, h => by cases h; exact ⟨[], rfl⟩
-  | x :: xs, _, hall, h => by
-      simp only [Expr.evalValList, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-        Option.some.injEq] at h
-      obtain ⟨v, hv, vs', hvs, rfl⟩ := h
-      simp only [List.all_cons, Bool.and_eq_true] at hall
-      obtain ⟨y, rfl⟩ := isNative_spec hn x hall.1 hv
-      obtain ⟨fs, hfs⟩ := asNatives_of_isNative hn xs hall.2 hvs
-      exact ⟨y :: fs, by simp [asNatives, hfs]⟩
-
-/-- Emitted code that asks for a native operand was given one. -/
-theorem needNative_ok {α : Type} {es : List Expr} {r : Res α} {x : α × List Instr × State}
-    (h : needNative typed es r = .ok x) : es.any (isNative typed) = true ∧ r = .ok x := by
-  unfold needNative at h
-  split at h
-  · exact ⟨by assumption, h⟩
-  · cases h
+          simp only [ZOp.eval, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+            Option.map_eq_some_iff, reduceCtorEq] at hv
+        all_goals repeat' first | (obtain ⟨_, -, hv⟩ : ∃ _, _ := hv) | split at hv
+        all_goals first | exact ⟨_, (Option.some.inj hv).symm⟩ | exact ⟨_, hv.symm⟩ | simp at hv
+      case loadConstant ty enc =>
+        rcases ty with (_ | _ | _ | _ | _ | _) | _ <;> simp [isNative] at h
+        rcases vs with _ | ⟨a, vs⟩ <;> simp only [ZOp.eval, reduceCtorEq] at hv
+        split at hv
+        · simp only [Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff] at hv
+          obtain ⟨v', -, hv⟩ := hv
+          split at hv
+          · next hm =>
+            rw [← Option.some.inj hv]
+            cases v' <;> simp [Value.typeMatches] at hm
+            exact ⟨_, rfl⟩
+          · cases hv
+        · cases hv
+      case inv | neg | copy =>
+        rcases args with _ | ⟨a, _ | ⟨b, args⟩⟩ <;> simp [isNative] at h
+        obtain ⟨va, _, hva, hr₁, rfl⟩ := evalValList_cons_inv hvs
+        cases hr₁
+        obtain ⟨x, rfl⟩ := ih a (by simp) h va hva
+        simp only [ZOp.eval] at hv
+        repeat' split at hv
+        all_goals first | exact ⟨_, (Option.some.inj hv).symm⟩ | simp at hv
+      case add | mul =>
+        rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨c, args⟩⟩⟩ <;> simp [isNative] at h
+        obtain ⟨va, _, hva, hr₁, rfl⟩ := evalValList_cons_inv hvs
+        obtain ⟨vb, _, hvb, hr₂, rfl⟩ := evalValList_cons_inv hr₁
+        cases hr₂
+        rcases h with h | h
+        · obtain ⟨x, rfl⟩ := ih a (by simp) h va hva
+          cases vb <;> simp only [ZOp.eval, reduceCtorEq] at hv
+          exact ⟨_, (Option.some.inj hv).symm⟩
+        · obtain ⟨y, rfl⟩ := ih b (by simp) h vb hvb
+          cases va <;> simp only [ZOp.eval, reduceCtorEq] at hv
+          exact ⟨_, (Option.some.inj hv).symm⟩
+      case condSelect =>
+        rcases args with _ | ⟨c, _ | ⟨a, _ | ⟨b, _ | ⟨d, args⟩⟩⟩⟩ <;> simp [isNative] at h
+        obtain ⟨vc, _, -, hr₁, rfl⟩ := evalValList_cons_inv hvs
+        obtain ⟨va, _, hva, hr₂, rfl⟩ := evalValList_cons_inv hr₁
+        obtain ⟨vb, _, hvb, hr₃, rfl⟩ := evalValList_cons_inv hr₂
+        cases hr₃
+        simp only [ZOp.eval, Option.bind_eq_bind, Option.bind_eq_some_iff] at hv
+        obtain ⟨_, -, hv⟩ := hv
+        rcases h with h | h
+        · obtain ⟨x, rfl⟩ := ih a (by simp) h va hva
+          cases vb <;> first | exact ⟨_, (Option.some.inj hv).symm⟩ | cases hv
+        · obtain ⟨y, rfl⟩ := ih b (by simp) h vb hvb
+          cases va <;> first | exact ⟨_, (Option.some.inj hv).symm⟩ | cases hv
+      all_goals simp [isNative] at h
+termination_by e => sizeOf e
+decreasing_by
+  all_goals simp_wf
+  all_goals first | omega | (have := List.sizeOf_lt_of_mem ‹_ ∈ _›; omega)
 
 /-- With one of two expressions certainly native, one of their values is native. -/
 theorem native_or {env : Env} (hn : Env.NativesExcept env typed) {a b : Expr} {va vb : Value}
@@ -875,53 +911,172 @@ theorem zopInstr_step (p : Prims) {op : ZOp} {os : List Operand} {mk : Ident →
       (try simp only [Option.bind, Option.map, Function.comp]) <;> (repeat' split) <;>
       first | rfl | simp_all
 
-/-- Native addition, multiplication and equality are the typed operations
-    when one operand is certainly native. -/
-theorem evalVal_bin {env : Env} (hn : Env.NativesExcept env typed) {a b : Expr}
-    (hnat : [a, b].any (isNative typed) = true) :
-    (Expr.add a b).evalVal p env = (Expr.evalValList p env [a, b]).bind (ZOp.add.eval p) ∧
-    (Expr.mul a b).evalVal p env = (Expr.evalValList p env [a, b]).bind (ZOp.mul.eval p) ∧
-    (Expr.eq a b).evalVal p env = (Expr.evalValList p env [a, b]).bind (ZOp.testEq.eval p) := by
-  simp only [Expr.evalVal, Expr.evalValList, Option.bind_eq_bind, Option.pure_def]
-  cases ha : a.evalVal p env with
-  | none => exact ⟨rfl, rfl, rfl⟩
+/-- `checked` mentions the variables of the expression. -/
+theorem checked_vars (es : List Expr) (e : Expr) : (checked typed es e).vars = e.vars := by
+  unfold checked
+  split <;> simp [Expr.vars, Expr.varsList]
+
+/-- The typed product with 1 is the expression's native value, if it has one. -/
+theorem evalVal_mulOne (env : Env) (e : Expr) :
+    (Expr.zop .mul [e, .const 1]).evalVal p env = (e.eval p env).map .native := by
+  simp only [Expr.evalVal, Expr.evalValList, Expr.eval, Option.bind_eq_bind, Option.pure_def]
+  cases e.evalVal p env with
+  | none => rfl
+  | some v => cases v <;> simp [ZOp.eval, Fr.ofInt_one, Fr.mul_one]
+
+/-- An expression checked on its own account has the expression's native value, if it has one. -/
+theorem checked_evalVal {env : Env} (hn : Env.NativesExcept env typed) (e : Expr) :
+    (checked typed [e] e).evalVal p env = (e.eval p env).map .native := by
+  unfold checked
+  split
+  · next h =>
+    cases hv : e.evalVal p env with
+    | none => simp [Expr.eval, hv]
+    | some v =>
+      obtain ⟨x, rfl⟩ := isNative_spec hn e (by simpa using h) hv
+      simp [Expr.eval, hv]
+  · exact evalVal_mulOne env e
+
+/-- A checked expression without a value: the expression has no native value. -/
+theorem checked_none {env : Env} {es : List Expr} {e : Expr}
+    (h : (checked typed es e).evalVal p env = none) : e.eval p env = none := by
+  unfold checked at h
+  split at h
+  · simp [Expr.eval, h]
+  · rw [evalVal_mulOne] at h
+    cases he : e.eval p env <;> simp_all
+
+/-- A checked expression with a value: it is the expression's value. -/
+theorem checked_some {env : Env} {es : List Expr} {e : Expr} {v : Value}
+    (h : (checked typed es e).evalVal p env = some v) : e.evalVal p env = some v := by
+  unfold checked at h
+  split at h
+  · exact h
+  · rw [evalVal_mulOne, Expr.eval] at h
+    cases he : e.evalVal p env with
+    | none => simp [he] at h
+    | some w => cases w <;> simp_all
+
+/-- An expression checked next to another has a value: one of the two values is native. -/
+theorem checked_bin {env : Env} (hn : Env.NativesExcept env typed) {a b : Expr} {va vb : Value}
+    (ha : (checked typed [a, b] a).evalVal p env = some va) (hb : b.evalVal p env = some vb) :
+    (∃ x, va = .native x) ∨ ∃ y, vb = .native y := by
+  unfold checked at ha
+  split at ha
+  · next h => exact native_or hn h ha hb
+  · rw [evalVal_mulOne] at ha
+    cases he : a.eval p env <;> simp [he] at ha
+    exact Or.inl ⟨_, ha.symm⟩
+
+/-- A list starting with a checked expression evaluates its elements in order. -/
+theorem evalValList_checked (env : Env) (es : List Expr) (a : Expr) (rest : List Expr) :
+    Expr.evalValList p env (checked typed es a :: rest) =
+      ((checked typed es a).evalVal p env).bind fun va =>
+        (Expr.evalValList p env rest).map (va :: ·) := by
+  simp only [Expr.evalValList, Option.bind_eq_bind, Option.pure_def]
+  cases (checked typed es a).evalVal p env with
+  | none => rfl
+  | some va => cases Expr.evalValList p env rest <;> rfl
+
+/-- Native addition, multiplication and equality are the typed operations on a
+    checked first operand. -/
+theorem evalVal_bin {env : Env} (hn : Env.NativesExcept env typed) (a b : Expr) :
+    (Expr.add a b).evalVal p env =
+      (Expr.evalValList p env [checked typed [a, b] a, b]).bind (ZOp.add.eval p) ∧
+    (Expr.mul a b).evalVal p env =
+      (Expr.evalValList p env [checked typed [a, b] a, b]).bind (ZOp.mul.eval p) ∧
+    (Expr.eq a b).evalVal p env =
+      (Expr.evalValList p env [checked typed [a, b] a, b]).bind (ZOp.testEq.eval p) := by
+  rw [evalValList_checked, evalValList_single]
+  simp only [Expr.evalVal, Option.bind_eq_bind, Option.pure_def]
+  cases ha : (checked typed [a, b] a).evalVal p env with
+  | none =>
+    have hx := checked_none ha
+    simp only [Expr.eval, Option.bind_eq_none_iff] at hx
+    cases hva : a.evalVal p env with
+    | none => exact ⟨rfl, rfl, rfl⟩
+    | some va =>
+      have := hx va hva
+      cases va <;> simp at this <;> cases b.evalVal p env <;> exact ⟨rfl, rfl, rfl⟩
   | some va =>
+    rw [checked_some ha]
     cases hb : b.evalVal p env with
     | none => exact ⟨rfl, rfl, rfl⟩
     | some vb =>
-      rcases native_or hn hnat ha hb with ⟨x, rfl⟩ | ⟨y, rfl⟩
+      rcases checked_bin hn ha hb with ⟨x, rfl⟩ | ⟨y, rfl⟩
       · cases vb <;> exact ⟨rfl, rfl, rfl⟩
       · cases va <;> exact ⟨rfl, rfl, rfl⟩
 
-/-- A native conditional is the typed one when one branch is certainly native. -/
-theorem evalVal_select {env : Env} (hn : Env.NativesExcept env typed) {c a b : Expr}
-    (hnat : [a, b].any (isNative typed) = true) :
+/-- A native conditional is the typed one on a checked first branch. -/
+theorem evalVal_select {env : Env} (hn : Env.NativesExcept env typed) (c a b : Expr) :
     (Expr.select c a b).evalVal p env =
-      (Expr.evalValList p env [c, a, b]).bind (ZOp.condSelect.eval p) := by
-  simp only [Expr.evalVal, Expr.evalValList, Option.bind_eq_bind, Option.pure_def]
+      (Expr.evalValList p env [c, checked typed [a, b] a, b]).bind (ZOp.condSelect.eval p) := by
+  simp only [Expr.evalVal, Expr.evalValList.eq_2 p env c, evalValList_checked, evalValList_single,
+    Option.bind_eq_bind, Option.pure_def]
   cases hc : c.evalVal p env with
   | none => rfl
   | some vc =>
-    cases ha : a.evalVal p env with
-    | none => rfl
+    cases ha : (checked typed [a, b] a).evalVal p env with
+    | none =>
+      have hx := checked_none ha
+      simp only [Expr.eval, Option.bind_eq_none_iff] at hx
+      cases hva : a.evalVal p env with
+      | none => rfl
+      | some va =>
+        have := hx va hva
+        cases va <;> simp at this <;> cases b.evalVal p env <;> first | rfl | (cases vc <;> rfl)
     | some va =>
+      rw [checked_some ha]
       cases hb : b.evalVal p env with
       | none => rfl
       | some vb =>
-        rcases native_or hn hnat ha hb with ⟨x, rfl⟩ | ⟨y, rfl⟩
+        rcases checked_bin hn ha hb with ⟨x, rfl⟩ | ⟨y, rfl⟩
         · cases vb <;> cases vc <;> simp [ZOp.eval] <;> (cases asBool _ <;> rfl)
         · cases va <;> cases vc <;> simp [ZOp.eval] <;> (cases asBool _ <;> rfl)
 
-/-- Native negation is the typed one when the operand is certainly native. -/
-theorem evalVal_neg {env : Env} (hn : Env.NativesExcept env typed) {a : Expr}
-    (hnat : [a].any (isNative typed) = true) :
-    (Expr.neg a).evalVal p env = (Expr.evalValList p env [a]).bind (ZOp.neg.eval p) := by
-  simp only [Expr.evalVal, Expr.evalValList, Option.bind_eq_bind, Option.pure_def]
-  cases ha : a.evalVal p env with
+/-- Native negation is the typed one on a checked operand. -/
+theorem evalVal_neg {env : Env} (hn : Env.NativesExcept env typed) (a : Expr) :
+    (Expr.neg a).evalVal p env =
+      (Expr.evalValList p env [checked typed [a] a]).bind (ZOp.neg.eval p) := by
+  rw [evalValList_single, checked_evalVal hn]
+  simp only [Expr.evalVal, Expr.eval, Option.bind_eq_bind, Option.pure_def]
+  cases a.evalVal p env with
   | none => rfl
-  | some va =>
-    obtain ⟨x, rfl⟩ := isNative_spec hn a (by simpa using hnat) ha
-    rfl
+  | some va => cases va <;> rfl
+
+/-- Compiling an expression and coercing its operand succeeded: the
+    expression compiled, and the result is the coercion of what it gave. -/
+theorem coerced_ok {es : List Expr} {hint : String} {e : Expr} {r : Res Operand} {o : Operand}
+    {is : List Instr} {s' : State} (h : coerced typed es hint e r = .ok (o, is, s')) :
+    ∃ o₀ is₀ s₀, r = .ok (o₀, is₀, s₀) ∧ coerce typed es hint e o₀ is₀ s₀ = (o, is, s') := by
+  cases r with
+  | error m => cases h
+  | ok x =>
+    obtain ⟨o₀, is₀, s₀⟩ := x
+    exact ⟨o₀, is₀, s₀, rfl, by simpa [coerced] using h⟩
+
+/-- The coerced code of an expression computes the checked expression. -/
+theorem coerce_spec {es : List Expr} {hint : String} {e : Expr} {s s₀ s' : State}
+    {o₀ o : Operand} {is₀ is : List Instr} (hsub : Spec1 p typed e s o₀ is₀ s₀)
+    (h : coerce typed es hint e o₀ is₀ s₀ = (o, is, s')) :
+    Spec1 p typed (checked typed es e) s o is s' := by
+  unfold coerce at h
+  unfold checked
+  split at h
+  · next hc =>
+    simp only [hc, ↓reduceIte]
+    cases h
+    exact hsub
+  · next hc =>
+    simp only [hc, ↓reduceIte]
+    have := spec1_finish (e := .zop .mul [e, .const 1]) (hint := hint)
+      (mk := fun x => Instr.mul x o₀ (.imm 1)) (f := ZOp.mul.eval p)
+      (hsub.spec.append (spec1_const p typed 1 s₀).spec) (fun env _ => rfl)
+      (by simp [Expr.vars, Expr.varsList])
+      (fun σ out vs hr => zopInstr_step p (op := .mul) (mk := fun x => Instr.mul x o₀ (.imm 1))
+        out rfl hr)
+    rw [List.append_nil, h] at this
+    exact this
 
 /-! ### The expression lemma -/
 
@@ -947,26 +1102,26 @@ theorem expr_spec (p : Prims) (typed : List Var) : ∀ (e : Expr) (hint : String
       · next o' hm => cases h; exact spec1_memo hm
       split at h
       · cases h
-      next a' is1 s1 ha =>
+      next a' is1 s1 hca =>
       split at h
       · cases h
       next b' is2 s2 hb =>
-      obtain ⟨hnat, h⟩ := needNative_ok h
       simp only [Except.ok.injEq] at h
-      have hsub := (expr_spec p typed a "t" s a' is1 s1 ha).spec.append
+      obtain ⟨a₀, is₀, s₀, ha, hco⟩ := coerced_ok hca
+      have hsub := (coerce_spec (expr_spec p typed a "t" s a₀ is₀ s₀ ha) hco).spec.append
         (expr_spec p typed b "t" s1 b' is2 s2 hb).spec
       first
       | (have := spec1_finish (e := .add a b) (hint := hint) (mk := fun x => Instr.add x a' b')
-          (f := ZOp.add.eval p) hsub (fun env hn => (evalVal_bin hn hnat).1)
-          (by simp [Expr.vars, Expr.varsList]) (fun σ out vs hr => zopInstr_step p (op := .add) (mk := fun x => Instr.add x a' b') out rfl hr)
+          (f := ZOp.add.eval p) hsub (fun env hn => (evalVal_bin hn a b).1)
+          (by simp [Expr.vars, Expr.varsList, checked_vars]) (fun σ out vs hr => zopInstr_step p (op := .add) (mk := fun x => Instr.add x a' b') out rfl hr)
          rw [h] at this; exact this)
       | (have := spec1_finish (e := .mul a b) (hint := hint) (mk := fun x => Instr.mul x a' b')
-          (f := ZOp.mul.eval p) hsub (fun env hn => (evalVal_bin hn hnat).2.1)
-          (by simp [Expr.vars, Expr.varsList]) (fun σ out vs hr => zopInstr_step p (op := .mul) (mk := fun x => Instr.mul x a' b') out rfl hr)
+          (f := ZOp.mul.eval p) hsub (fun env hn => (evalVal_bin hn a b).2.1)
+          (by simp [Expr.vars, Expr.varsList, checked_vars]) (fun σ out vs hr => zopInstr_step p (op := .mul) (mk := fun x => Instr.mul x a' b') out rfl hr)
          rw [h] at this; exact this)
       | (have := spec1_finish (e := .eq a b) (hint := hint) (mk := fun x => Instr.testEq x a' b')
-          (f := ZOp.testEq.eval p) hsub (fun env hn => (evalVal_bin hn hnat).2.2)
-          (by simp [Expr.vars, Expr.varsList]) (fun σ out vs hr => zopInstr_step p (op := .testEq) (mk := fun x => Instr.testEq x a' b') out rfl hr)
+          (f := ZOp.testEq.eval p) hsub (fun env hn => (evalVal_bin hn a b).2.2)
+          (by simp [Expr.vars, Expr.varsList, checked_vars]) (fun σ out vs hr => zopInstr_step p (op := .testEq) (mk := fun x => Instr.testEq x a' b') out rfl hr)
          rw [h] at this; exact this)
   | .lt bits a b, hint, s, o, is, s', h => by
       simp only [expr] at h
@@ -1009,12 +1164,12 @@ theorem expr_spec (p : Prims) (typed : List Var) : ∀ (e : Expr) (hint : String
       · next o' hm => cases h; exact spec1_memo hm
       split at h
       · cases h
-      next a' is1 s1 ha =>
-      obtain ⟨hnat, h⟩ := needNative_ok h
+      next a' is1 s1 hca =>
       simp only [Except.ok.injEq] at h
+      obtain ⟨a₀, is₀, s₀, ha, hco⟩ := coerced_ok hca
       have := spec1_finish (e := .neg a) (hint := hint) (mk := fun x => Instr.neg x a')
-        (f := ZOp.neg.eval p) (expr_spec p typed a "t" s a' is1 s1 ha).spec
-        (fun env hn => evalVal_neg hn hnat) (by simp [Expr.vars, Expr.varsList])
+        (f := ZOp.neg.eval p) (coerce_spec (expr_spec p typed a "t" s a₀ is₀ s₀ ha) hco).spec
+        (fun env hn => evalVal_neg hn a) (by simp [Expr.vars, Expr.varsList, checked_vars])
         (fun σ out vs hr => zopInstr_step p (op := .neg) (mk := fun x => Instr.neg x a') out rfl hr)
       rw [h] at this; exact this
   | .select c a b, hint, s, o, is, s', h => by
@@ -1026,18 +1181,18 @@ theorem expr_spec (p : Prims) (typed : List Var) : ∀ (e : Expr) (hint : String
       next c' is0 s0 hc =>
       split at h
       · cases h
-      next a' is1 s1 ha =>
+      next a' is1 s1 hca =>
       split at h
       · cases h
       next b' is2 s2 hb =>
-      obtain ⟨hnat, h⟩ := needNative_ok h
       simp only [Except.ok.injEq] at h
+      obtain ⟨a₀, is₀, s₀', ha, hco⟩ := coerced_ok hca
       have := spec1_finish (e := .select c a b) (hint := hint)
         (mk := fun x => Instr.condSelect x c' a' b') (f := ZOp.condSelect.eval p)
         (((expr_spec p typed c "t" s c' is0 s0 hc).spec.append
-          (expr_spec p typed a "t" s0 a' is1 s1 ha).spec).append
+          (coerce_spec (expr_spec p typed a "t" s0 a₀ is₀ s₀' ha) hco).spec).append
           (expr_spec p typed b "t" s1 b' is2 s2 hb).spec)
-        (fun env hn => evalVal_select hn hnat) (by simp [Expr.vars, Expr.varsList])
+        (fun env hn => evalVal_select hn c a b) (by simp [Expr.vars, Expr.varsList, checked_vars])
         (fun σ out vs hr => zopInstr_step p (op := .condSelect)
           (mk := fun x => Instr.condSelect x c' a' b') out rfl hr)
       rw [h] at this; exact this
@@ -1116,6 +1271,59 @@ theorem exprs_spec (p : Prims) (typed : List Var) : ∀ (xs : List Expr) (s : St
       exact (expr_spec p typed x "t" s x' is1 s1 hx).spec.append
         (exprs_spec p typed xs s1 xs' is2 s2 hxs)
 end
+
+/-- The code for expressions read as field elements computes them, checked (`Spec`). -/
+theorem nativeExprs_spec (p : Prims) (typed : List Var) : ∀ (xs : List Expr) (s : State)
+    (os : List Operand) (is : List Instr) (s' : State), nativeExprs typed xs s = .ok (os, is, s') →
+    Spec p typed (xs.map fun x => checked typed [x] x) s os is s'
+  | [], s, os, is, s', h => by simp only [nativeExprs] at h; cases h; exact Spec.nil p typed s
+  | x :: xs, s, os, is, s', h => by
+      simp only [nativeExprs] at h
+      split at h
+      · cases h
+      next x' is1 s1 hcx =>
+      split at h
+      · cases h
+      next xs' is2 s2 hxs =>
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      obtain ⟨x₀, is₀, s₀, hx, hco⟩ := coerced_ok hcx
+      exact (coerce_spec (expr_spec p typed x "t" s x₀ is₀ s₀ hx) hco).spec.append
+        (nativeExprs_spec p typed xs s1 xs' is2 s2 hxs)
+
+/-- Checked expressions evaluate to the native values of the expressions. -/
+theorem evalValList_checkedAll {env : Env} (hn : Env.NativesExcept env typed) :
+    ∀ xs : List Expr, Expr.evalValList p env (xs.map fun x => checked typed [x] x) =
+      (Expr.evalList p env xs).map (·.map .native)
+  | [] => rfl
+  | x :: xs => by
+      simp only [List.map_cons, Expr.evalValList, Expr.evalList, checked_evalVal hn,
+        evalValList_checkedAll hn xs, Option.bind_eq_bind, Option.pure_def]
+      cases x.eval p env with
+      | none => rfl
+      | some y => cases Expr.evalList p env xs <;> rfl
+
+/-- Native values read back as the field elements they hold. -/
+theorem asNatives_map_native : ∀ fs : List Fr, asNatives (fs.map .native) = some fs
+  | [] => rfl
+  | f :: fs => by simp [asNatives, asNatives_map_native fs]
+
+/-- The coerced code for an expression the IR reads as a field element: both
+    sides fail, or the code runs and the result operand holds that element. -/
+theorem coerced_cases {e : Expr} {hint hint' : String} {s s' : State} {o : Operand}
+    {is : List Instr} (h : coerced typed [e] hint e (expr typed hint' e s) = .ok (o, is, s'))
+    {env : Env} {σ : Zkir.State} (hinv : Inv p s env σ.mem) (hn : Env.NativesExcept env typed) :
+    (e.eval p env = none ∧ exec p is σ = none) ∨
+    ∃ m' x, e.eval p env = some x ∧ exec p is σ = some { σ with mem := m' } ∧
+      MemEq s.next σ.mem m' ∧ Inv p s' env m' ∧ resolve m' o = some (.native x) := by
+  obtain ⟨o₀, is₀, s₀, he, hco⟩ := coerced_ok h
+  obtain ⟨f, k⟩ := coerce_spec (expr_spec p typed e hint' s o₀ is₀ s₀ he) hco env σ hinv hn
+  rw [checked_evalVal hn] at f k
+  cases hx : e.eval p env with
+  | none => exact Or.inl ⟨rfl, f (by simp [hx])⟩
+  | some x =>
+    obtain ⟨m', he', hm, hi, ho, -⟩ := k (.native x) (by simp [hx])
+    exact Or.inr ⟨m', x, rfl, he', hm, hi, ho⟩
 
 /-! ## Range checks -/
 
@@ -1732,24 +1940,21 @@ theorem operands_spec (p : Prims) (typed : List Var) :
       split at h
       · cases h
       next oss' is₂ s₂ hrest =>
-      split at h
-      rotate_left
-      · cases h
-      next hall =>
       simp only [Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl, rfl⟩ := h
-      obtain ⟨f₁, k₁⟩ := exprs_spec p typed xs s os is₁ s₁ hxs env σ hinv hnat
+      obtain ⟨f₁, k₁⟩ := nativeExprs_spec p typed xs s os is₁ s₁ hxs env σ hinv hnat
+      rw [evalValList_checkedAll hnat] at f₁ k₁
       rw [exec_append]
-      simp only [evalLists, evalList_eq]
-      cases hx : Expr.evalValList p env xs with
-      | none => simp [f₁ hx]
-      | some vals =>
-      obtain ⟨m₁, he₁, hm₁, hi₁, hr₁, hle₁, -, -⟩ := k₁ vals hx
-      obtain ⟨v, hv⟩ := asNatives_of_isNative hnat xs hall hx
-      have hn₁ : natives m₁ os = some v := by rw [natives_of_resolves hr₁, hv]
+      simp only [evalLists]
+      cases hx : Expr.evalList p env xs with
+      | none => simp [f₁ (by simp [hx])]
+      | some v =>
+      obtain ⟨m₁, he₁, hm₁, hi₁, hr₁, hle₁, -, -⟩ := k₁ (v.map .native) (by simp [hx])
+      have hn₁ : natives m₁ os = some v := by
+        rw [natives_of_resolves hr₁, asNatives_map_native]
       obtain ⟨f₂, k₂⟩ := operands_spec p typed rest s₁ s₂ oss' is₂ env { σ with mem := m₁ } hrest
         hi₁ hnat
-      simp only [he₁, hv, Option.bind_some]
+      simp only [he₁, Option.bind_some]
       cases hr : evalLists p env rest with
       | none => simp [f₂ hr]
       | some r =>
@@ -1851,19 +2056,17 @@ theorem stmt_bind {v : Var} {hint : String} {e : Expr} {s s' : State} {is : List
   simp only [stmt] at h
   split at h
   · cases h
-  next o is₁ s₁ he =>
+  next o is₁ s₁ hce =>
   split at h
   · cases h
   next s₂ hb =>
-  obtain ⟨hnat, h⟩ := needNative_ok h
   simp only [Except.ok.injEq, Prod.mk.injEq] at h
   obtain ⟨-, rfl, rfl⟩ := h
   obtain ⟨hfree, rfl⟩ := bindVar_ok hb
-  rcases expr_cases he hr.inv hn with ⟨hx, hz⟩ | ⟨m', val, he', -, hi, hv, ho, hx, -⟩
+  rcases coerced_cases hce hr.inv hn with ⟨hx, hz⟩ | ⟨m', x, hx, he', -, hi, ho⟩
   · have e₁ : (Stmt.bind v hint e).exec p ρ = none := by simp [Stmt.exec, hx]
     rw [e₁, hz]; trivial
-  · obtain ⟨x, rfl⟩ := isNative_spec hn e (by simpa using hnat) hv
-    have e₁ : (Stmt.bind v hint e).exec p ρ = some { ρ with env := ρ.env.set v x } := by
+  · have e₁ : (Stmt.bind v hint e).exec p ρ = some { ρ with env := ρ.env.set v x } := by
       simp [Stmt.exec, hx]
     rw [e₁, he']
     exact ⟨hi.bind hfree ho, hr.priv, hr.pub, hr.groups, hr.outputs⟩
@@ -2002,29 +2205,35 @@ theorem add_neg_eq_zero_iff (x y : Fr) : x + -y = 0 ↔ x = y := by
 /-- `constrain (a + -b) zero`, emitted as `constrain_eq a b`. -/
 theorem stmt_constrain_diff {a b : Expr} {s s' : State} {is : List Instr}
     {ρ : RunState} {σ : Zkir.State}
-    (h : (match expr typed "t" a s with
+    (h : (match coerced typed [a, b] "t" a (expr typed "t" a s) with
           | .error m => .error m
           | .ok (oa, is1, s1) =>
             match expr typed "t" b s1 with
             | .error m => .error m
-            | .ok (ob, is2, s2) =>
-                needNative typed [a, b] (.ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2)) : Res Unit)
+            | .ok (ob, is2, s2) => .ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2) : Res Unit)
       = .ok ((), is, s'))
     (hr : Rel p s ρ σ) (hn : Env.NativesExcept ρ.env typed) :
     Sim p s' ((Stmt.constrain (.add a (.neg b)) .zero).exec p ρ) (exec p is σ) := by
   split at h
   · cases h
-  next oa is₁ s₁ ha =>
+  next oa is₁ s₁ hca =>
   split at h
   · cases h
   next ob is₂ s₂ hb =>
-  obtain ⟨hnat, h⟩ := needNative_ok h
   simp only [Except.ok.injEq, Prod.mk.injEq] at h
   obtain ⟨-, rfl, rfl⟩ := h
+  obtain ⟨a₀, is₀, s₀, ha, hco⟩ := coerced_ok hca
+  obtain ⟨fa, ka⟩ := coerce_spec (expr_spec p typed a "t" s a₀ is₀ s₀ ha) hco ρ.env σ hr.inv hn
   rw [exec_append, exec_append]
-  rcases expr_cases ha hr.inv hn with ⟨hxa, hz⟩ | ⟨m₁, va, he₁, -, hi₁, hva, ho₁, hxa, -⟩
-  · have e₁ : (Stmt.constrain (.add a (.neg b)) .zero).exec p ρ = none := by simp [Stmt.exec, hxa]
-    rw [e₁, hz]; simp [Sim]
+  cases hca' : (checked typed [a, b] a).evalVal p ρ.env with
+  | none =>
+    have hxa := checked_none hca'
+    have e₁ : (Stmt.constrain (.add a (.neg b)) .zero).exec p ρ = none := by simp [Stmt.exec, hxa]
+    rw [e₁, fa hca']; simp [Sim]
+  | some va =>
+  obtain ⟨m₁, he₁, -, hi₁, ho₁, -⟩ := ka va hca'
+  have hva := checked_some hca'
+  have hxa : a.eval p ρ.env = va.asNative := by simp [Expr.eval, hva]
   rw [he₁, Option.bind_some]
   rcases expr_cases hb (σ := { σ with mem := m₁ }) hi₁ hn with
     ⟨hxb, hz⟩ | ⟨m₂, vb, he₂, hm₂, hi₂, hvb, ho₂, hxb, -⟩
@@ -2054,7 +2263,7 @@ theorem stmt_constrain_diff {a b : Expr} {s s' : State} {is : List Instr}
   · -- One value is native and the other typed: the IR has no sum, and they differ.
     have hne : va ≠ vb := by
       rintro rfl
-      rcases native_or hn hnat hva hvb with ⟨x, rfl⟩ | ⟨x, rfl⟩ <;> exact hnn ⟨x, x, rfl, rfl⟩
+      rcases checked_bin hn hca' hvb with ⟨x, rfl⟩ | ⟨x, rfl⟩ <;> exact hnn ⟨x, x, rfl, rfl⟩
     have e₁ : (Stmt.constrain (.add a (.neg b)) .zero).exec p ρ = none := by
       rcases va with xa | _ | _ | _ | _ | _ <;> rcases vb with xb | _ | _ | _ | _ | _ <;>
         first | exact absurd ⟨_, _, rfl, rfl⟩ hnn | simp [Stmt.exec, hxa, hxb]
@@ -2119,33 +2328,31 @@ theorem witnessCall_spec {guard : Expr} {name : String} {args : List Expr}
   split at h
   · cases h
   next rs s₂ hreads =>
-  have hres : is = is₁ ++ rs ∧ s₂ = s' ∧ (outs = [] → isNative typed guard = true) := by
-    split at h
-    · obtain ⟨hnat, h⟩ := needNative_ok h
-      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact ⟨h.2.1.symm, h.2.2, fun _ => by simpa using hnat⟩
-    · next hc =>
-      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact ⟨h.2.1.symm, h.2.2, fun ho => absurd (by simp [ho]) hc⟩
-  obtain ⟨rfl, rfl, hnat⟩ := hres
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h
+  obtain ⟨-, rfl, rfl⟩ := h
   rw [exec_append]
+  cases outs with
+  | nil =>
+    simp only [List.isEmpty_nil, ite_true] at he
+    simp only [reads, Except.ok.injEq, Prod.mk.injEq] at hreads
+    obtain ⟨-, rfl, rfl⟩ := hreads
+    rcases coerced_cases he hr.inv hn with ⟨hx, hz⟩ | ⟨m₁, x, hx, he₁, -, hi₁, -⟩
+    · have e₁ : (Stmt.witnessTyped guard name args [] shape).exec p ρ = none := by
+        simp [Stmt.exec, hx]
+      rw [e₁, hz]; trivial
+    · have e₁ : (Stmt.witnessTyped guard name args [] shape).exec p ρ = some ρ := by
+        simp [Stmt.exec, hx]
+      rw [e₁, he₁]
+      exact ⟨hi₁, hr.priv, hr.pub, hr.groups, hr.outputs⟩
+  | cons out rest =>
+  simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false] at he
   rcases expr_cases he hr.inv hn with ⟨hx, hz⟩ | ⟨m₁, gv, he₁, -, hi₁, hgv, hg, hge, -⟩
-  · have e₁ : (Stmt.witnessTyped guard name args outs shape).exec p ρ = none := by
+  · have e₁ : (Stmt.witnessTyped guard name args (out :: rest) shape).exec p ρ = none := by
       simp [Stmt.exec, hx]
     rw [e₁, hz]; trivial
   rw [he₁, Option.bind_some]
   have hσ : ({ σ with mem := m₁ } : Zkir.State) = putS true σ m₁ ρ.priv := by
     rw [← hr.priv]; rfl
-  cases outs with
-  | nil =>
-    simp only [reads, Except.ok.injEq, Prod.mk.injEq] at hreads
-    obtain ⟨-, rfl, rfl⟩ := hreads
-    obtain ⟨x, rfl⟩ := isNative_spec hn guard (hnat rfl) hgv
-    have e₁ : (Stmt.witnessTyped guard name args [] shape).exec p ρ = some ρ := by
-      simp [Stmt.exec, hge]
-    rw [e₁]
-    exact ⟨hi₁, hr.priv, hr.pub, hr.groups, hr.outputs⟩
-  | cons out rest =>
   cases hact : gv.asNative.bind asBool with
   | none =>
     have e₁ : (Stmt.witnessTyped guard name args (out :: rest) shape).exec p ρ = none := by
@@ -2194,35 +2401,31 @@ theorem ledgerCall_spec {guard : Expr} {rds : List (Var × IrType × List Var)}
   split at h
   · cases h
   next oss os s₃ hops =>
-  have hres : is = is₁ ++ rs ++ os ++ oss.map (Instr.impact g) ∧ s₃ = s' ∧
-      ((rds.isEmpty && ops.isEmpty) = true → isNative typed guard = true) := by
-    split at h
-    · obtain ⟨hnat, h⟩ := needNative_ok h
-      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact ⟨h.2.1.symm, h.2.2, fun _ => by simpa using hnat⟩
-    · next hc =>
-      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact ⟨h.2.1.symm, h.2.2, fun hc' => absurd hc' hc⟩
-  obtain ⟨rfl, rfl, hnat⟩ := hres
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h
+  obtain ⟨-, rfl, rfl⟩ := h
   simp only [exec_append]
+  by_cases hemp : rds = [] ∧ ops = []
+  · obtain ⟨rfl, rfl⟩ := hemp
+    simp only [List.isEmpty_nil, Bool.and_self, ite_true] at he
+    simp only [ledgerReads, Except.ok.injEq, Prod.mk.injEq] at hreads
+    obtain ⟨-, rfl, rfl⟩ := hreads
+    simp only [List.map_nil, operands, Except.ok.injEq, Prod.mk.injEq] at hops
+    obtain ⟨rfl, rfl, rfl⟩ := hops
+    rcases coerced_cases he hr.inv hn with ⟨hx, hz⟩ | ⟨m₁, x, hx, he₁, -, hi₁, -⟩
+    · have e₁ : (Stmt.ledgerTyped guard [] []).exec p ρ = none := by simp [Stmt.exec, hx]
+      rw [e₁, hz]; trivial
+    · have e₁ : (Stmt.ledgerTyped guard [] []).exec p ρ = some ρ := by simp [Stmt.exec, hx]
+      rw [e₁, he₁]
+      exact ⟨hi₁, hr.priv, hr.pub, hr.groups, hr.outputs⟩
+  have hne : (rds.isEmpty && ops.isEmpty) = false := by
+    cases rds <;> cases ops <;> simp_all
+  simp only [hne, Bool.false_eq_true, ite_false] at he
   rcases expr_cases he hr.inv hn with ⟨hx, hz⟩ | ⟨m₁, gv, he₁, -, hi₁, hgv, hg, hge, -⟩
   · have e₁ : (Stmt.ledgerTyped guard rds ops).exec p ρ = none := by simp [Stmt.exec, hx]
     rw [e₁, hz]; trivial
   rw [he₁, Option.bind_some]
   have hσ : ({ σ with mem := m₁ } : Zkir.State) = putS false σ m₁ ρ.pub := by
     rw [← hr.pub]; rfl
-  by_cases hemp : rds = [] ∧ ops = []
-  · obtain ⟨rfl, rfl⟩ := hemp
-    simp only [ledgerReads, Except.ok.injEq, Prod.mk.injEq] at hreads
-    obtain ⟨-, rfl, rfl⟩ := hreads
-    simp only [List.map_nil, operands, Except.ok.injEq, Prod.mk.injEq] at hops
-    obtain ⟨rfl, rfl, rfl⟩ := hops
-    obtain ⟨x, rfl⟩ := isNative_spec hn guard (hnat rfl) hgv
-    have e₁ : (Stmt.ledgerTyped guard [] []).exec p ρ = some ρ := by simp [Stmt.exec, hge]
-    rw [e₁]
-    exact ⟨hi₁, hr.priv, hr.pub, hr.groups, hr.outputs⟩
-  have hne : (rds.isEmpty && ops.isEmpty) = false := by
-    cases rds <;> cases ops <;> simp_all
   cases hact : gv.asNative.bind asBool with
   | none =>
     have e₁ : (Stmt.ledgerTyped guard rds ops).exec p ρ = none := by
@@ -2554,6 +2757,19 @@ theorem zopInstr_noOut {op : ZOp} {os : List Operand} {mk : Ident → Instr}
   unfold zopInstr at h
   split at h <;> cases h <;> intro vals hc <;> cases hc
 
+/-- Coercing the operand of code without an `output` adds none. -/
+theorem coerced_noOut {es : List Expr} {hint : String} {e : Expr} {r : Res Operand} {o : Operand}
+    {is : List Instr} {s' : State} (hr : ∀ o₀ is₀ s₀, r = .ok (o₀, is₀, s₀) → NoOut is₀)
+    (h : coerced typed es hint e r = .ok (o, is, s')) : NoOut is := by
+  obtain ⟨o₀, is₀, s₀, he, hco⟩ := coerced_ok h
+  have h₀ := hr o₀ is₀ s₀ he
+  unfold coerce at hco
+  split at hco
+  · cases hco; exact h₀
+  · simp only [finish, Prod.mk.injEq] at hco
+    obtain ⟨-, rfl, -⟩ := hco
+    exact h₀.append (NoOut.cons (by simp) NoOut.nil)
+
 mutual
 /-- The code for an expression has no `output`. -/
 theorem expr_noOut : ∀ (e : Expr) (hint : String) (s : State) (o : Operand) (is : List Instr)
@@ -2577,11 +2793,13 @@ theorem expr_noOut : ∀ (e : Expr) (hint : String) (s : State) (o : Operand) (i
       split at h
       · cases h
       next b' is2 s2 hb =>
-      first | replace h := (needNative_ok h).2 | skip
       simp only [finish, Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨-, rfl, -⟩ := h
-      exact ((expr_noOut a _ _ _ _ _ ha).append (expr_noOut b _ _ _ _ _ hb)).append
-        (NoOut.cons (by simp) NoOut.nil)
+      have hna : NoOut is1 := by
+        first
+        | exact coerced_noOut (fun _ _ _ he => expr_noOut a _ _ _ _ _ he) ha
+        | exact expr_noOut a _ _ _ _ _ ha
+      exact (hna.append (expr_noOut b _ _ _ _ _ hb)).append (NoOut.cons (by simp) NoOut.nil)
   | .neg a, hint, s, o, is, s', h => by
       simp only [expr] at h
       split at h
@@ -2589,10 +2807,10 @@ theorem expr_noOut : ∀ (e : Expr) (hint : String) (s : State) (o : Operand) (i
       split at h
       · cases h
       next a' is1 s1 ha =>
-      replace h := (needNative_ok h).2
       simp only [finish, Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨-, rfl, -⟩ := h
-      exact (expr_noOut a _ _ _ _ _ ha).append (NoOut.cons (by simp) NoOut.nil)
+      exact (coerced_noOut (fun _ _ _ he => expr_noOut a _ _ _ _ _ he) ha).append
+        (NoOut.cons (by simp) NoOut.nil)
   | .select c a b, hint, s, o, is, s', h => by
       simp only [expr] at h
       split at h
@@ -2606,10 +2824,10 @@ theorem expr_noOut : ∀ (e : Expr) (hint : String) (s : State) (o : Operand) (i
       split at h
       · cases h
       next b' is2 s2 hb =>
-      replace h := (needNative_ok h).2
       simp only [finish, Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨-, rfl, -⟩ := h
-      exact (((expr_noOut c _ _ _ _ _ hc).append (expr_noOut a _ _ _ _ _ ha)).append
+      exact (((expr_noOut c _ _ _ _ _ hc).append
+        (coerced_noOut (fun _ _ _ he => expr_noOut a _ _ _ _ _ he) ha)).append
         (expr_noOut b _ _ _ _ _ hb)).append (NoOut.cons (by simp) NoOut.nil)
   | .hash xs, hint, s, o, is, s', h => by
       simp only [expr] at h
@@ -2743,6 +2961,23 @@ theorem ledgerReads_noOut (g : Option Operand) :
         exact NoOut.nil
       · exact unpack_noOut henc
 
+/-- The code for expressions read as field elements has no `output`. -/
+theorem nativeExprs_noOut : ∀ (xs : List Expr) (s : State) (os : List Operand) (is : List Instr)
+    (s' : State), nativeExprs typed xs s = .ok (os, is, s') → NoOut is
+  | [], s, os, is, s', h => by simp only [nativeExprs] at h; cases h; exact NoOut.nil
+  | x :: xs, s, os, is, s', h => by
+      simp only [nativeExprs] at h
+      split at h
+      · cases h
+      next x' is1 s1 hx =>
+      split at h
+      · cases h
+      next xs' is2 s2 hxs =>
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨-, rfl, -⟩ := h
+      exact (coerced_noOut (fun _ _ _ he => expr_noOut _ _ _ _ _ _ he) hx).append
+        (nativeExprs_noOut xs _ _ _ _ hxs)
+
 /-- Ledger operands have no `output`. -/
 theorem operands_noOut : ∀ (xss : List (List Expr)) (s s' : State) (oss : List (List Operand))
     (is : List Instr), operands typed xss s = .ok (oss, is, s') → NoOut is
@@ -2758,12 +2993,9 @@ theorem operands_noOut : ∀ (xss : List (List Expr)) (s s' : State) (oss : List
       split at h
       · cases h
       next oss' is₂ s₂ hrest =>
-      split at h
-      rotate_left
-      · cases h
       simp only [Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨-, rfl, -⟩ := h
-      exact (exprs_noOut xs _ _ _ _ hxs).append (operands_noOut rest _ _ _ _ hrest)
+      exact (nativeExprs_noOut xs _ _ _ _ hxs).append (operands_noOut rest _ _ _ _ hrest)
 
 /-- A witness call's code has no `output`. -/
 theorem witnessCall_noOut {guard : Expr} {outs : List (Var × IrType × Option Range)}
@@ -2776,15 +3008,13 @@ theorem witnessCall_noOut {guard : Expr} {outs : List (Var × IrType × Option R
   split at h
   · cases h
   next rs s₂ hreads =>
-  have : is = is₁ ++ rs := by
-    split at h
-    · replace h := (needNative_ok h).2
-      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact h.2.1.symm
-    · simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact h.2.1.symm
-  subst this
-  exact (expr_noOut _ _ _ _ _ _ he).append (reads_noOut true _ _ _ _ _ hreads)
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h
+  obtain ⟨-, rfl, -⟩ := h
+  have hg : NoOut is₁ := by
+    split at he
+    · exact coerced_noOut (fun _ _ _ h' => expr_noOut _ _ _ _ _ _ h') he
+    · exact expr_noOut _ _ _ _ _ _ he
+  exact hg.append (reads_noOut true _ _ _ _ _ hreads)
 
 /-- A ledger statement's code has no `output`. -/
 theorem ledgerCall_noOut {guard : Expr} {rds : List (Var × IrType × List Var)}
@@ -2800,15 +3030,13 @@ theorem ledgerCall_noOut {guard : Expr} {rds : List (Var × IrType × List Var)}
   split at h
   · cases h
   next oss os s₃ hops =>
-  have : is = is₁ ++ rs ++ os ++ oss.map (Instr.impact g) := by
-    split at h
-    · replace h := (needNative_ok h).2
-      simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact h.2.1.symm
-    · simp only [Except.ok.injEq, Prod.mk.injEq] at h
-      exact h.2.1.symm
-  subst this
-  refine (((expr_noOut _ _ _ _ _ _ he).append (ledgerReads_noOut _ _ _ _ _ hreads)).append
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h
+  obtain ⟨-, rfl, -⟩ := h
+  have hg : NoOut is₁ := by
+    split at he
+    · exact coerced_noOut (fun _ _ _ h' => expr_noOut _ _ _ _ _ _ h') he
+    · exact expr_noOut _ _ _ _ _ _ he
+  refine ((hg.append (ledgerReads_noOut _ _ _ _ _ hreads)).append
     (operands_noOut _ _ _ _ _ hops)).append (NoOut.of_forall ?_)
   intro i hi vals
   obtain ⟨os', -, rfl⟩ := List.mem_map.1 hi
@@ -2825,10 +3053,11 @@ theorem stmt_noOut {st : Stmt} {s s' : State} {is : List Instr}
     next o is₁ s₁ he =>
     split at h
     · cases h
-    first | replace h := (needNative_ok h).2 | skip
     simp only [Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨-, rfl, -⟩ := h
-    exact expr_noOut _ _ _ _ _ _ he
+    first
+    | exact coerced_noOut (fun _ _ _ h' => expr_noOut _ _ _ _ _ _ h') he
+    | exact expr_noOut _ _ _ _ _ _ he
   | assert cond msg =>
     simp only [stmt] at h
     split at h
@@ -2853,10 +3082,10 @@ theorem stmt_noOut {st : Stmt} {s s' : State} {is : List Instr}
       split at h
       · cases h
       next ob is₂ s₂ hb =>
-      replace h := (needNative_ok h).2
       simp only [Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨-, rfl, -⟩ := h
-      exact ((expr_noOut _ _ _ _ _ _ ha).append (expr_noOut _ _ _ _ _ _ hb)).append
+      exact ((coerced_noOut (fun _ _ _ h' => expr_noOut _ _ _ _ _ _ h') ha).append
+        (expr_noOut _ _ _ _ _ _ hb)).append
         (NoOut.cons (by simp) NoOut.nil)
     split at h
     · cases h

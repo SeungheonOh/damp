@@ -26,6 +26,7 @@ import Examples.OptHashRanges
 import Examples.OptDeadPhash
 import Examples.OptBoolNorm
 import Examples.EmitZeroDiff
+import Examples.EmitNative
 import Examples.OptForwardBound
 import Examples.OptGuards
 import Examples.OptShareHashes

@@ -8,8 +8,9 @@ its reads as `public_input`s followed by one `impact` per VM instruction.
 Typed values (`Expr.zop`, the typed statements, typed inputs and outputs) are
 emitted as the ZKIR instructions of the same meaning. The native operations
 of the IR have no value on a typed operand, but several of the instructions
-they are emitted as do (`add` also adds curve points), so a circuit that uses
-a possibly typed value there is refused (`needNative`).
+they are emitted as do (`add` also adds curve points). Where an operand is
+not certainly native (`isNative`), one instruction that fails on a typed
+value is emitted first (`coerce`), so no circuit is refused for this.
 
 The functions here are written without a state monad: each takes the emitter
 state and returns the instructions it adds and the new state. That is what
@@ -42,25 +43,37 @@ def finish (e : Expr) (hint : String) (mk : Ident → Instr) (pre : List Instr) 
   (.var out, pre ++ [mk out], { s with next := s.next + 1, memo := (e, .var out) :: s.memo })
 
 /-- Whether an expression's value, when it has one, is certainly a native field
-    element, given the variables that may hold a typed value. -/
+    element, given the variables that may hold a typed value. A typed
+    operation certainly is when it yields only field elements, or yields one
+    whenever one of its operands is one and that operand certainly is. -/
 def isNative (typed : List Var) : Expr → Bool
   | .var v => !typed.contains v
   | .disclose e => isNative typed e
-  | .zop op _ =>
-      match op with
-      | .testEq | .not | .reconstituteField _ => true
-      | _ => false
+  | .zop .testEq _ | .zop .not _ | .zop (.reconstituteField _) _
+  | .zop (.loadConstant (.wire .native) _) _ => true
+  | .zop .inv [a] | .zop .neg [a] | .zop .copy [a] => isNative typed a
+  | .zop .add [a, b] | .zop .mul [a, b] | .zop .condSelect [_, a, b] =>
+      isNative typed a || isNative typed b
+  | .zop _ _ => false
   | _ => true
 
-/-- Refuse code unless one of `es` certainly has a native value. The ZKIR
-    `add`, `mul`, `neg`, `test_eq`, `cond_select` and `constrain_eq` also take
-    typed operands, where the native IR operation they are emitted for has no
-    value; with one operand certainly native, the instruction fails on a typed
-    one as the IR does. Likewise a value that no instruction looks at must
-    certainly be native where the IR asks for a field element. -/
-def needNative {α : Type} (typed : List Var) (es : List Expr) (r : Res α) : Res α :=
-  if es.any (isNative typed) then r
-  else .error "a typed value is used where a field element is expected"
+/-- `e`, made to fail on a typed value unless one of `es` is certainly native:
+    the typed product `e * 1`, which is `e` when `e` is native and has no value
+    otherwise. -/
+def checked (typed : List Var) (es : List Expr) (e : Expr) : Expr :=
+  if es.any (isNative typed) then e else .zop .mul [e, .const 1]
+
+/-- The operand and code of `checked typed es e`, from the operand `o` and code
+    `pre` of `e`: one more `mul o 1` into a fresh register, unless one of `es`
+    is certainly native. The ZKIR `add`, `mul`, `neg`, `test_eq`, `cond_select`
+    and `constrain_eq` also take typed operands, where the native IR operation
+    they are emitted for has no value; with one operand certainly native, the
+    instruction fails on a typed one as the IR does. Likewise a value that no
+    instruction looks at is checked where the IR asks for a field element. -/
+def coerce (typed : List Var) (es : List Expr) (hint : String) (e : Expr) (o : Operand)
+    (pre : List Instr) (s : State) : Operand × List Instr × State :=
+  if es.any (isNative typed) then (o, pre, s)
+  else finish (.zop .mul [e, .const 1]) hint (Instr.mul · o (.imm 1)) pre s
 
 /-- The instruction computing a typed operation of the operands into a
     register, when there are as many operands as the operation takes. -/
@@ -99,6 +112,12 @@ def zopInstr : ZOp → List Operand → Option (Ident → Instr)
   | .jubjubScalarFromNative, [a] => some (Instr.jubjubScalarFromNative · a)
   | _, _ => none
 
+/-- `coerce`, on the result of compiling `e`. -/
+def coerced (typed : List Var) (es : List Expr) (hint : String) (e : Expr) :
+    Res Operand → Res Operand
+  | .error m => .error m
+  | .ok (o, pre, s) => .ok (coerce typed es hint e o pre s)
+
 mutual
 def expr (typed : List Var) (hint : String) : Expr → State → Res Operand
   | .var v, s =>
@@ -112,31 +131,29 @@ def expr (typed : List Var) (hint : String) : Expr → State → Res Operand
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr typed "t" a s with
+        match coerced typed [a, b] "t" a (expr typed "t" a s) with
         | .error m => .error m
         | .ok (a', is1, s1) =>
           match expr typed "t" b s1 with
           | .error m => .error m
-          | .ok (b', is2, s2) =>
-              needNative typed [a, b] (.ok (finish e hint (Instr.add · a' b') (is1 ++ is2) s2))
+          | .ok (b', is2, s2) => .ok (finish e hint (Instr.add · a' b') (is1 ++ is2) s2)
   | e@(.mul a b), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr typed "t" a s with
+        match coerced typed [a, b] "t" a (expr typed "t" a s) with
         | .error m => .error m
         | .ok (a', is1, s1) =>
           match expr typed "t" b s1 with
           | .error m => .error m
-          | .ok (b', is2, s2) =>
-              needNative typed [a, b] (.ok (finish e hint (Instr.mul · a' b') (is1 ++ is2) s2))
+          | .ok (b', is2, s2) => .ok (finish e hint (Instr.mul · a' b') (is1 ++ is2) s2)
   | e@(.neg a), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr typed "t" a s with
+        match coerced typed [a] "t" a (expr typed "t" a s) with
         | .error m => .error m
-        | .ok (a', is1, s1) => needNative typed [a] (.ok (finish e hint (Instr.neg · a') is1 s1))
+        | .ok (a', is1, s1) => .ok (finish e hint (Instr.neg · a') is1 s1)
   | e@(.lt bits a b), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
@@ -151,13 +168,12 @@ def expr (typed : List Var) (hint : String) : Expr → State → Res Operand
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
       | none =>
-        match expr typed "t" a s with
+        match coerced typed [a, b] "t" a (expr typed "t" a s) with
         | .error m => .error m
         | .ok (a', is1, s1) =>
           match expr typed "t" b s1 with
           | .error m => .error m
-          | .ok (b', is2, s2) =>
-              needNative typed [a, b] (.ok (finish e hint (Instr.testEq · a' b') (is1 ++ is2) s2))
+          | .ok (b', is2, s2) => .ok (finish e hint (Instr.testEq · a' b') (is1 ++ is2) s2)
   | e@(.select c a b), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
@@ -165,14 +181,13 @@ def expr (typed : List Var) (hint : String) : Expr → State → Res Operand
         match expr typed "t" c s with
         | .error m => .error m
         | .ok (c', is0, s0) =>
-          match expr typed "t" a s0 with
+          match coerced typed [a, b] "t" a (expr typed "t" a s0) with
           | .error m => .error m
           | .ok (a', is1, s1) =>
             match expr typed "t" b s1 with
             | .error m => .error m
             | .ok (b', is2, s2) =>
-                needNative typed [a, b]
-                  (.ok (finish e hint (Instr.condSelect · c' a' b') (is0 ++ is1 ++ is2) s2))
+                .ok (finish e hint (Instr.condSelect · c' a' b') (is0 ++ is1 ++ is2) s2)
   | e@(.hash xs), s =>
       match s.memo.lookup e with
       | some o => .ok (o, [], s)
@@ -315,20 +330,31 @@ def ledgerReads (g : Option Operand) : List (Var × IrType × List Var) → Stat
           | .error m => .error m
           | .ok ((), is, s3) => .ok ((), .publicInput ty o g :: es ++ is, s3)
 
+/-- Compile expressions the IR reads as field elements where no instruction
+    need look at them, in order: each is checked unless it is certainly native. -/
+def nativeExprs (typed : List Var) : List Expr → State → Res (List Operand)
+  | [], s => .ok ([], [], s)
+  | x :: xs, s =>
+      match coerced typed [x] "t" x (expr typed "t" x s) with
+      | .error m => .error m
+      | .ok (x', is1, s1) =>
+        match nativeExprs typed xs s1 with
+        | .error m => .error m
+        | .ok (xs', is2, s2) => .ok (x' :: xs', is1 ++ is2, s2)
+
 /-- Compile the operands of each on-chain instruction, in order. Every operand
-    must certainly be native: an `impact` whose guard does not hold does not
-    look at its operands, where the IR still asks for field elements. -/
+    is checked unless it is certainly native: an `impact` whose guard does not
+    hold does not look at its operands, where the IR still asks for field
+    elements. -/
 def operands (typed : List Var) : List (List Expr) → State → Res (List (List Operand))
   | [], s => .ok ([], [], s)
   | xs :: rest, s =>
-      match exprs typed xs s with
+      match nativeExprs typed xs s with
       | .error m => .error m
       | .ok (os, is1, s1) =>
         match operands typed rest s1 with
         | .error m => .error m
-        | .ok (oss, is2, s2) =>
-            if xs.all (isNative typed) then .ok (os :: oss, is1 ++ is2, s2)
-            else .error "a typed value is used where a field element is expected"
+        | .ok (oss, is2, s2) => .ok (os :: oss, is1 ++ is2, s2)
 
 /-- A check `constrain (a + k) zero` with `k` a constant, as `(a, k)`: emitted
     as one `constrain_eq a (-k)` instead of an `add` and a `constrain_eq`
@@ -351,24 +377,25 @@ def negImm (k : Int) : Operand := .imm ((-(Fr.ofInt k)).val : Int)
 
 /-- A witness call: the guard, then one `private_input` per result, each
     followed by its range check. With nothing to read no instruction looks at
-    the guard, so it must certainly be native. -/
+    the guard, so it is checked unless it is certainly native. -/
 def witnessCall (typed : List Var) (guard : Expr) (outs : List (Var × IrType × Option Range))
     (s : State) : Res Unit :=
-  match expr typed "t" guard s with
+  match (if outs.isEmpty then coerced typed [guard] "t" guard (expr typed "t" guard s)
+    else expr typed "t" guard s) with
   | .error m => .error m
   | .ok (g, is, s1) =>
     match reads (fun ty o => .privateInput ty o (optGuard g)) outs s1 with
     | .error m => .error m
-    | .ok ((), rs, s2) =>
-        if outs.isEmpty then needNative typed [guard] (.ok ((), is ++ rs, s2))
-        else .ok ((), is ++ rs, s2)
+    | .ok ((), rs, s2) => .ok ((), is ++ rs, s2)
 
 /-- A ledger statement: the guard, its reads, the operands of every
     instruction, then one `impact` per instruction. With nothing to read or run
-    no instruction looks at the guard, so it must certainly be native. -/
+    no instruction looks at the guard, so it is checked unless it is certainly
+    native. -/
 def ledgerCall (typed : List Var) (guard : Expr) (rds : List (Var × IrType × List Var))
     (ops : List (Impact.Op Expr)) (s : State) : Res Unit :=
-  match expr typed "t" guard s with
+  match (if rds.isEmpty && ops.isEmpty then coerced typed [guard] "t" guard (expr typed "t" guard s)
+    else expr typed "t" guard s) with
   | .error m => .error m
   | .ok (g, is, s1) =>
     match ledgerReads (optGuard g) rds s1 with
@@ -377,10 +404,7 @@ def ledgerCall (typed : List Var) (guard : Expr) (rds : List (Var × IrType × L
       -- Operands of every instruction are computed before the first `impact`.
       match operands typed (ops.map fun op => op.encode Expr.const) s2 with
       | .error m => .error m
-      | .ok (oss, os, s3) =>
-          if rds.isEmpty && ops.isEmpty then
-            needNative typed [guard] (.ok ((), is ++ rs ++ os ++ oss.map (Instr.impact g), s3))
-          else .ok ((), is ++ rs ++ os ++ oss.map (Instr.impact g), s3)
+      | .ok (oss, os, s3) => .ok ((), is ++ rs ++ os ++ oss.map (Instr.impact g), s3)
 
 /-- A native witness result, as a typed one. -/
 def typedOut (o : Var × Option Range) : Var × IrType × Option Range := (o.1, .native, o.2)
@@ -391,12 +415,12 @@ def typedRead (v : Var) : Var × IrType × List Var := (v, .native, [v])
 /-- `typed` lists the variables that may hold a typed value (`Circuit.typedVars`). -/
 def stmt (typed : List Var) : Stmt → State → Res Unit
   | .bind v hint e, s =>
-      match expr typed hint e s with
+      match coerced typed [e] hint e (expr typed hint e s) with
       | .error m => .error m
       | .ok (o, is, s1) =>
         match bindVar v o s1 with
         | .error m => .error m
-        | .ok s2 => needNative typed [e] (.ok ((), is, s2))
+        | .ok s2 => .ok ((), is, s2)
   | .assert cond _, s =>
       match expr typed "t" cond s with
       | .error m => .error m
@@ -410,13 +434,12 @@ def stmt (typed : List Var) : Stmt → State → Res Unit
       | none =>
       match zeroDiff e r with
       | some (a, b) =>
-          match expr typed "t" a s with
+          match coerced typed [a, b] "t" a (expr typed "t" a s) with
           | .error m => .error m
           | .ok (oa, is1, s1) =>
             match expr typed "t" b s1 with
             | .error m => .error m
-            | .ok (ob, is2, s2) =>
-                needNative typed [a, b] (.ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2))
+            | .ok (ob, is2, s2) => .ok ((), is1 ++ is2 ++ [.constrainEq oa ob], s2)
       | none =>
       match expr typed "t" e s with
       | .error m => .error m
