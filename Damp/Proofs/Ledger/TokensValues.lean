@@ -31,16 +31,16 @@ theorem Value.width_contractAddress : Value.width ContractAddress = 2 := rfl
 theorem Value.width_zswapKey : Value.width ZswapCoinPublicKey = 2 := rfl
 theorem Value.width_userAddress : Value.width UserAddress = 2 := rfl
 theorem Value.width_coin : Value.width ShieldedCoinInfo = 5 := by
-  simp [Value.width, Value.ranges, Value.shape, Shape.ranges_struct, Shape.ranges_prim, Ty.ranges, ranges_uint,
+  simp [Value.width_native, Value.ranges, Value.shape, Shape.ranges_struct, Shape.ranges_prim, Ty.ranges, ranges_uint,
     byteLimbs]
   split <;> rfl
 theorem Value.width_qcoin : Value.width QualifiedShieldedCoinInfo = 6 := by
-  simp [Value.width, Value.ranges, Value.shape, Shape.ranges_struct, Shape.ranges_prim, Ty.ranges, ranges_uint,
+  simp [Value.width_native, Value.ranges, Value.shape, Shape.ranges_struct, Shape.ranges_prim, Ty.ranges, ranges_uint,
     byteLimbs]
   split <;> split <;> rfl
 theorem Value.width_either {α β : Type} [Value α] [Value β] :
     Value.width (Either α β) = 1 + Value.width α + Value.width β := by
-  simp [Value.width, Value.ranges, Value.shape, Shape.ranges_struct, Shape.ranges_prim, Ty.ranges]; omega
+  simp [Value.width, Value.slots, Value.shape, Shape.slots_struct, Shape.slots_prim, Ty.slots, Ty.ranges]; omega
 
 theorem roundTrip_contractAddress : Value.RoundTrip ContractAddress := fun es h => by
   show ExprsEquiv (es.take (byteLimbs 32)) es
@@ -96,9 +96,9 @@ theorem roundTrip_qcoin : Value.RoundTrip QualifiedShieldedCoinInfo := fun es h 
 theorem Value.width_sendResult : Value.width ShieldedSendResult =
     Value.width (Maybe ShieldedCoinInfo) + Value.width ShieldedCoinInfo := by
   show (Shape.struct "ShieldedSendResult" ["change", "sent"]
-    [Value.shape (Maybe ShieldedCoinInfo), Value.shape ShieldedCoinInfo]).ranges.length = _
-  rw [Shape.ranges_struct]
-  simp [Value.width, Value.ranges]
+    [Value.shape (Maybe ShieldedCoinInfo), Value.shape ShieldedCoinInfo]).slots.length = _
+  rw [Shape.slots_struct]
+  simp [Value.width, Value.slots]
 
 theorem roundTrip_sendResult : Value.RoundTrip ShieldedSendResult := fun es h => by
   rw [Value.width_sendResult] at h
@@ -196,16 +196,19 @@ theorem phash_pair_is {align : List Zkir.AlignAtom} {es : List Expr} {xs hs : Li
     · simp at hh
 
 /-- `persistentHash x` means `phashFs` of what `x` means. -/
-theorem persistentHash_is {α : Type} [Value α] {x : α} {xs hs : List Fr} (hx : Value.Is p env x xs)
-    (hh : phashFs p ((Value.tys α).map Ty.align) xs = some hs) : Value.Is p env (persistentHash x) hs :=
-  phash_pair_is hx hh id (fun _ => rfl)
+theorem persistentHash_is {α : Type} [Value α] [Value.Native α] {x : α} {xs hs : List Fr}
+    (hx : Value.Is p env x xs) (hh : phashFs p ((Value.tys α).map Ty.align) xs = some hs) :
+    Value.Is p env (persistentHash x) hs := by
+  have h := phash_pair_is hx hh id (fun _ => rfl)
+  rwa [← Value.nativeExprs_native x "persistentHash" "write `(← encoded x)` for it"] at h
 
 /-- `persistentCommit x r` means `phashFs` of `r` then `x`, aligned `bytes 32` first. -/
-theorem persistentCommit_is {α : Type} [Value α] {x : α} {r : Bytes 32} {xs rs hs : List Fr}
+theorem persistentCommit_is {α : Type} [Value α] [Value.Native α] {x : α} {r : Bytes 32} {xs rs hs : List Fr}
     (hx : Value.Is p env x xs) (hr : Value.Is p env r rs)
     (hh : phashFs p (.bytes 32 :: (Value.tys α).map Ty.align) (rs ++ xs) = some hs) :
-    Value.Is p env (persistentCommit x r) hs :=
-  phash_pair_is (evalList_append_some hr hx) hh .disclose (fun _ => rfl)
+    Value.Is p env (persistentCommit x r) hs := by
+  have h := phash_pair_is (evalList_append_some hr hx) hh .disclose (fun _ => rfl)
+  rwa [← Value.nativeExprs_native x "persistentCommit" "write `(← encoded x)` for it"] at h
 
 /-! ### Coin commitments and nullifiers -/
 

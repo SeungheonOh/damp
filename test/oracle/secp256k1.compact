@@ -1,0 +1,57 @@
+pragma language_version >= 0.28.0;
+import CompactStandardLibrary;
+export ledger kp: Secp256k1Point;
+export ledger kb: Secp256k1Base;
+export ledger ks: Secp256k1Scalar;
+export ledger pk: Secp256k1Point;
+export ledger ok: Boolean;
+export ledger addr: Bytes<20>;
+export ledger b32: Bytes<32>;
+export ledger f: Field;
+export ledger keys: Map<Secp256k1Scalar, Secp256k1Point>;
+export ledger seen: Set<Secp256k1Point>;
+export ledger log: List<Secp256k1Base>;
+export ledger tree: MerkleTree<4, Secp256k1Point>;
+witness secretPoint(): Secp256k1Point;
+export circuit kAdd(a: Secp256k1Point, b: Secp256k1Point): Secp256k1Point { const r = ecAdd(a, b); kp = disclose(r); return r; }
+export circuit kMul(a: Secp256k1Point, s: Secp256k1Scalar): Secp256k1Point { const r = ecMul(a, s); kp = disclose(r); return r; }
+export circuit kMulGen(s: Secp256k1Scalar): Secp256k1Point { const r = ecMulGenerator(s); kp = disclose(r); return r; }
+export circuit kX(a: Secp256k1Point): Secp256k1Base { const r = secp256k1PointX(a); kb = disclose(r); return r; }
+export circuit kY(a: Secp256k1Point): Secp256k1Base { const r = secp256k1PointY(a); kb = disclose(r); return r; }
+export circuit scalarAdd(x: Secp256k1Scalar, y: Secp256k1Scalar): Secp256k1Scalar { const r = x + y; ks = disclose(r); return r; }
+export circuit scalarSub(x: Secp256k1Scalar, y: Secp256k1Scalar): Secp256k1Scalar { const r = x - y; ks = disclose(r); return r; }
+export circuit scalarMul(x: Secp256k1Scalar, y: Secp256k1Scalar): Secp256k1Scalar { const r = x * y; ks = disclose(r); return r; }
+export circuit baseNeg(x: Secp256k1Base): Secp256k1Base { const r = neg(x); kb = disclose(r); return r; }
+export circuit baseInv(x: Secp256k1Base): Secp256k1Base { const r = inv(x); kb = disclose(r); return r; }
+export circuit scalarLit(): Secp256k1Scalar { const r = (5 as Bytes<32>) as Secp256k1Scalar; ks = disclose(r); return r; }
+export circuit bytesToScalar(x: Bytes<32>): Secp256k1Scalar { const r = x as Secp256k1Scalar; ks = disclose(r); return r; }
+export circuit scalarToBytes(x: Secp256k1Scalar): Bytes<32> { const r = x as Bytes<32>; b32 = disclose(r); return r; }
+export circuit bytesToBase(x: Bytes<32>): Secp256k1Base { const r = x as Secp256k1Base; kb = disclose(r); return r; }
+export circuit scalarToField(x: Secp256k1Scalar): Field { const r = (x as Bytes<32>) as Field; f = disclose(r); return r; }
+export circuit fieldToScalar(x: Field): Secp256k1Scalar { const r = (x as Bytes<32>) as Secp256k1Scalar; ks = disclose(r); return r; }
+export circuit pointEq(x: Secp256k1Point, y: Secp256k1Point): Boolean { const r = x == y; ok = disclose(r); return r; }
+export circuit pointSelect(c: Boolean, x: Secp256k1Point, y: Secp256k1Point): Secp256k1Point { const r = c ? x : y; kp = disclose(r); return r; }
+export circuit pointDefault(): Secp256k1Point { const r = default<Secp256k1Point>; kp = disclose(r); return r; }
+export circuit fromWitness(): Secp256k1Point { const r = disclose(secretPoint()); kp = r; return r; }
+export circuit readPoint(): Secp256k1Point { return kp; }
+export circuit condWrite(c: Boolean, p: Secp256k1Point): [] { if (disclose(c)) { kp = disclose(p); } }
+export circuit keyInsert(k: Secp256k1Scalar, v: Secp256k1Point): [] { keys.insert(disclose(k), disclose(v)); }
+export circuit keyLookup(k: Secp256k1Scalar): Secp256k1Point { return keys.lookup(disclose(k)); }
+export circuit keyKnown(k: Secp256k1Scalar): Boolean { return keys.member(disclose(k)); }
+export circuit seenInsert(p: Secp256k1Point): [] { seen.insert(disclose(p)); }
+export circuit logPush(x: Secp256k1Base): [] { log.pushFront(disclose(x)); }
+export circuit treeInsert(p: Secp256k1Point): [] { tree.insert(disclose(p)); }
+export circuit verifyArg(msgHash: Bytes<32>, sig: Secp256k1EcdsaSignature, key: Secp256k1Point): Boolean {
+  const r = secp256k1EcdsaVerify(msgHash, sig, key);
+  ok = disclose(r);
+  return r;
+}
+export circuit verifyLedger(msgHash: Bytes<32>, sig: Secp256k1EcdsaSignature): [] {
+  assert(secp256k1EcdsaVerify(msgHash, sig, pk), "bad ecdsa signature");
+}
+export circuit setKey(key: Secp256k1Point): [] { pk = disclose(key); }
+export circuit ethAddress(key: Secp256k1Point): Bytes<20> {
+  const a = secp256k1EthereumAddress(key);
+  addr = disclose(a);
+  return a;
+}

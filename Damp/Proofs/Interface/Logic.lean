@@ -207,6 +207,24 @@ theorem mapM {α β : Type} {f : α → CircuitM β} (hf : ∀ a, Grows (f a)) :
   | a :: l => by
     rw [List.mapM_cons]; exact bind (hf a) fun _ => bind (mapM hf l) fun _ => pure' _
 
+theorem unpackFresh (op : UnpackOp) (e : Expr) (m : Nat) : Grows (Damp.unpackFresh op e m) :=
+  bind (mapM (fun _ => freshVar) _) fun _ => bind (emit _) fun _ => pure' _
+
+theorem encodeSlot (x : Expr × Zkir.IrType) : Grows (Damp.encodeSlot x) := by
+  obtain ⟨e, ty⟩ := x
+  have hz : Grows (do
+      Pure.pure ((← Damp.unpackFresh .encode e ty.encodedWidth).map Expr.var)) :=
+    bind (unpackFresh _ _ _) fun _ => pure' _
+  cases ty with
+  | wire w => cases w <;> first | exact hz | exact pure' _
+  | bytes _ => exact hz
+
+theorem encode {α : Type} [Value α] (x : α) : Grows (Value.encode x) :=
+  bind (mapM encodeSlot _) fun _ => pure' _
+
+theorem encoded {α : Type} [Value α] (x : α) : Grows (Damp.encoded x) :=
+  bind (encode x) fun _ => pure' _
+
 theorem val {α : Type} [Value α] (x : α) (hint : String) : Grows (Damp.val x hint) :=
   bind (mapM (fun _ => bind freshVar fun _ => bind (emit _) fun _ => pure' _) _) fun _ => pure' _
 

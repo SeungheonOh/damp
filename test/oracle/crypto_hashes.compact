@@ -1,0 +1,24 @@
+pragma language_version >= 0.28.0;
+import CompactStandardLibrary;
+export ledger h32: Bytes<32>;
+export ledger h64: Bytes<64>;
+export ledger hf: Field;
+struct Msg { a: Field, b: Boolean, n: Uint<64>, d: Bytes<40>, k: Secp256k1Scalar, p: JubjubPoint }
+export circuit keccakBytes32(x: Bytes<32>): Bytes<32> { const r = keccak256<Bytes<32>>(x); h32 = disclose(r); return r; }
+export circuit keccakBytes5(x: Bytes<5>): Bytes<32> { const r = keccak256<Bytes<5>>(x); h32 = disclose(r); return r; }
+export circuit keccakBytes100(x: Bytes<100>): Bytes<32> { const r = keccak256<Bytes<100>>(x); h32 = disclose(r); return r; }
+export circuit keccakField(x: Field): Bytes<32> { const r = keccak256<Field>(x); h32 = disclose(r); return r; }
+export circuit keccakVecU8(x: Vector<4, Uint<8>>): Bytes<32> { const r = keccak256<Vector<4, Uint<8>>>(x); h32 = disclose(r); return r; }
+export circuit keccakStruct(x: Msg): Bytes<32> { const r = keccak256<Msg>(x); h32 = disclose(r); return r; }
+export circuit keccakTwice(x: Bytes<32>): Bytes<32> { const r = keccak256<Bytes<32>>(keccak256<Bytes<32>>(x)); h32 = disclose(r); return r; }
+export circuit sha512Bytes32(x: Bytes<32>): Bytes<64> { const r = sha512<Bytes<32>>(x); h64 = disclose(r); return r; }
+export circuit sha512Bytes5(x: Bytes<5>): Bytes<64> { const r = sha512<Bytes<5>>(x); h64 = disclose(r); return r; }
+export circuit sha512Struct(x: Msg): Bytes<64> { const r = sha512<Msg>(x); h64 = disclose(r); return r; }
+export circuit sha512ToScalar(x: Bytes<32>): Curve25519Scalar { const r = sha512<Bytes<32>>(x); h64 = disclose(r); return r as Curve25519Scalar; }
+export circuit persistentBytes32(x: Bytes<32>): Bytes<32> { const r = persistentHash<Bytes<32>>(x); h32 = disclose(r); return r; }
+export circuit persistentStruct(x: Msg): Bytes<32> { const r = persistentHash<Msg>(x); h32 = disclose(r); return r; }
+export circuit transientBytes32(x: Bytes<32>): Field { const r = transientHash<Bytes<32>>(x); hf = disclose(r); return r; }
+export circuit commitPersistent(x: Bytes<32>, o: Bytes<32>): Bytes<32> { const r = persistentCommit<Bytes<32>>(x, o); h32 = disclose(r); return r; }
+export circuit commitTransient(x: Bytes<32>, o: Field): Field { const r = transientCommit<Bytes<32>>(x, o); hf = disclose(r); return r; }
+export circuit degrade(x: Bytes<32>): Field { const r = degradeToTransient(x); hf = disclose(r); return r; }
+export circuit upgrade(x: Field): Bytes<32> { const r = upgradeFromTransient(x); h32 = disclose(r); return r; }

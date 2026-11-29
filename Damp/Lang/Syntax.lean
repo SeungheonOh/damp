@@ -28,6 +28,7 @@ without it.
 -/
 import Lean
 import Damp.Compile.Build
+import Damp.Lang.Native
 
 namespace Damp
 open Lean
@@ -295,6 +296,45 @@ private def toBracketed (bs : Array (TSyntax ``circuitBinder)) :
 
 private def strLit (i : Ident) : StrLit := Syntax.mkStrLit i.getId.toString
 
+/-! ### Field elements or typed values
+
+A type is made of field elements only when it has a `Value.Native` instance
+(`Damp/Lang/Native.lean`): every type of `Contract.lean` and
+`Ledger.lean` has one, the curve points, scalars and foreign-field elements of
+`Crypto.lean` do not. The declarations below ask, when they are elaborated,
+whether the types they are given have it, so that a declaration over field
+elements is the term it was before typed values existed. -/
+
+open Lean.Elab Lean.Meta in
+/-- Whether a type is made of field elements only: it has a `Value.Native` instance. -/
+private def isNativeType (ty : Expr) : MetaM Bool := do
+  try
+    return (← synthInstance? (← mkAppOptM ``Damp.Value.Native #[ty, none])).isSome
+  catch _ => return false
+
+/-- `native_args% [a, …] t e` is `t` when the type of every `a` is made of field
+    elements only, and `e` when one of them has a typed part. -/
+syntax (name := nativeArgs) "native_args% " "[" term,* "] " term:max ppSpace term:max : term
+
+open Lean.Elab Lean.Elab.Term Lean.Meta in
+@[term_elab nativeArgs] private def elabNativeArgs : TermElab := fun stx expectedType? => do
+  match stx with
+  | `(native_args% [$args,*] $t $e) =>
+      let native ← args.getElems.allM fun a => do
+        isNativeType (← instantiateMVars (← inferType (← elabTerm a none)))
+      elabTerm (if native then t else e) expectedType?
+  | _ => throwUnsupportedSyntax
+
+open Lean.Elab Lean.Elab.Command Lean.Meta in
+/-- `native_struct% S [T, …]` declares the structure `S`, whose fields have these
+    types, to be made of field elements only, when every one of them is. -/
+elab "native_struct% " name:ident " [" tys:term,* "]" : command => do
+  let native ← liftTermElabM <| tys.getElems.allM fun t => do isNativeType (← Term.elabType t)
+  if native then
+    let fields ← tys.getElems.foldrM (fun t acc => `(Damp.Value.Native.fields_cons ($t) $acc))
+      (← `(Damp.Value.Native.fields_nil))
+    elabCommand (← `(instance : Damp.Value.Native $name := Damp.Value.Native.of_struct rfl $fields))
+
 initialize circuitRegistry : SimplePersistentEnvExtension (Name × Name) (Array (Name × Name)) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := Array.push
@@ -358,7 +398,8 @@ macro_rules
       let binders ← toBracketed bs
       let exprs ← args.foldrM (fun a acc => `(Damp.Value.toExprs $a ++ $acc)) (← `([]))
       `($[$doc]? def $name $binders* : Damp.CircuitM $ret :=
-          Damp.askWitness $(strLit name) $ret $exprs)
+          native_args% [$args,*] (Damp.askWitness $(strLit name) $ret $exprs)
+            (Damp.askWitness $(strLit name) $ret $exprs true))
 
 /--
 `ledger` followed by `name : Type` lines declares the contract's public state.
@@ -433,7 +474,8 @@ macro_rules
           shape := .struct $(strLit name) [$fieldNames,*] [$shapes,*]
           toExprs := fun $x => $toExprs
           ofExprs := fun $rest => $ofExprs
-        instance : Damp.CmpEq $name $name := ⟨Damp.valueEq⟩)
+        instance : Damp.CmpEq $name $name := ⟨Damp.valueEq⟩
+        native_struct% $name [$tys,*])
 
 /--
 `enum E where` followed by `| variant` lines defines an enumeration. Variants
@@ -456,6 +498,7 @@ macro_rules
           toExprs := fun x => [x.code]
           ofExprs := fun xs => ⟨xs.headD (.const 0)⟩
         instance : Damp.CmpEq $name $name := ⟨Damp.valueEq⟩
+        instance : Damp.Value.Native $name := Damp.Value.Native.of_prim rfl rfl
         instance : Damp.EnumType $name := ⟨$(quote (variants.size - 1)), fun x => x.code, fun e => ⟨e⟩⟩)
       return mkNullNode (#[main.raw] ++ consts.map (·.raw))
 
@@ -609,10 +652,13 @@ macro_rules
         let argNames ← binderNames bs
         let binders ← toBracketed bs
         let exprs ← argNames.foldrM (fun a acc => `(Damp.Value.toExprs $a ++ $acc)) (← `([]))
+        -- A typed argument is passed as its encoding, as the callee's transcript has it.
+        let encoded ← argNames.foldrM (fun a acc => `((← Damp.Value.encode $a) ++ $acc)) (← `([]))
         let fn := mkIdentFrom c (name.getId ++ c.getId)
         methods := methods.push (← `(
           def $fn (self : $name) $binders* : Damp.CircuitM $ret :=
-            Damp.contractCall $ret $iname $(strLit c) self.bytes.limbs $exprs))
+            native_args% [$argNames,*] (Damp.contractCall $ret $iname $(strLit c) self.bytes.limbs $exprs)
+              (do Damp.contractCall $ret $iname $(strLit c) self.bytes.limbs $encoded)))
       let main ← `(
         $[$doc]? structure $name where
           bytes : Damp.Bytes 32
@@ -622,6 +668,8 @@ macro_rules
           toExprs a := a.bytes.limbs
           ofExprs xs := ⟨⟨xs.take (Damp.IR.byteLimbs 32)⟩⟩
         instance : Damp.CmpEq $name $name := ⟨Damp.valueEq⟩
+        instance : Damp.Value.Native $name :=
+          Damp.Value.Native.of_struct rfl (Damp.Value.Native.fields_cons (Damp.Bytes 32) Damp.Value.Native.fields_nil)
         def $decl : Damp.Interface := { name := $iname, circuits := [$entries,*] }
         def $ofAddr (b : Damp.Bytes 32) : $name := ⟨b⟩
         def $addr (r : $name) : Damp.Bytes 32 := r.bytes

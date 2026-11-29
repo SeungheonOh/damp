@@ -1,0 +1,32 @@
+pragma language_version >= 0.28.0;
+import CompactStandardLibrary;
+export ledger jp: JubjubPoint;
+export ledger f: Field;
+export ledger pk: JubjubPoint;
+export ledger ok: Boolean;
+export circuit jAdd(a: JubjubPoint, b: JubjubPoint): JubjubPoint { const r = ecAdd(a, b); jp = disclose(r); return r; }
+export circuit jMul(a: JubjubPoint, s: JubjubScalar): JubjubPoint { const r = ecMul(a, s); jp = disclose(r); return r; }
+export circuit jMulGen(s: JubjubScalar): JubjubPoint { const r = ecMulGenerator(s); jp = disclose(r); return r; }
+export circuit jNeg(a: JubjubPoint): JubjubPoint { const r = ecNeg(a); jp = disclose(r); return r; }
+export circuit jX(a: JubjubPoint): Field { const r = jubjubPointX(a); f = disclose(r); return r; }
+export circuit jY(a: JubjubPoint): Field { const r = jubjubPointY(a); f = disclose(r); return r; }
+export circuit jConstruct(x: Field, y: Field): JubjubPoint { const r = constructJubjubPoint(x, y); jp = disclose(r); return r; }
+export circuit jHashToCurve(x: Bytes<32>): JubjubPoint { const r = hashToCurve<Bytes<32>>(x); jp = disclose(r); return r; }
+export circuit jMulField(a: JubjubPoint, s: Field): JubjubPoint { const r = ecMul(a, s as JubjubScalar); jp = disclose(r); return r; }
+export circuit jCombo(a: JubjubPoint, b: JubjubPoint, s: JubjubScalar, t: JubjubScalar): JubjubPoint {
+  const r = ecAdd(ecMul(a, s), ecAdd(ecMulGenerator(t), ecNeg(b)));
+  jp = disclose(r);
+  return r;
+}
+export circuit scalarToField(s: JubjubScalar): Field { const r = s as Field; f = disclose(r); return r; }
+export circuit pointEq(a: JubjubPoint, b: JubjubPoint): Boolean { const r = a == b; ok = disclose(r); return r; }
+export circuit pointSelect(c: Boolean, a: JubjubPoint, b: JubjubPoint): JubjubPoint { const r = c ? a : b; jp = disclose(r); return r; }
+export circuit verifyArg(msg: Vector<3, Field>, sig: JubjubSchnorrSignature, key: JubjubPoint): Boolean {
+  const r = jubjubSchnorrVerify<3>(msg, sig, key);
+  ok = disclose(r);
+  return r;
+}
+export circuit verifyLedger(msg: Vector<2, Field>, sig: JubjubSchnorrSignature): [] {
+  assert(jubjubSchnorrVerify<2>(msg, sig, pk), "bad schnorr signature");
+}
+export circuit setKey(key: JubjubPoint): [] { pk = disclose(key); }

@@ -203,10 +203,11 @@ theorem fieldsOf_ofFields_ranges : ∀ (tys : List Ty) (vs : List Fr) (v : AV),
         rw [← hsplit]
 
 /-- `fieldsOf_ofFields_ranges` for a value type `α`. -/
-theorem fieldsOf_ofFields_value {α : Type} [Value α] (hα : ∀ t ∈ Value.tys α, Ty.LimbsAgree t)
+theorem fieldsOf_ofFields_value {α : Type} [Value α] [Value.Native α] (hα : ∀ t ∈ Value.tys α, Ty.LimbsAgree t)
     {vs : List Fr} {v : AV} (hl : vs.length = Value.width α) (hr : rangesHold (Value.ranges α) vs = true)
-    (h : AV.ofFields (alignOf α) vs = some v) : fieldsOf (alignOf α) v.atoms = some vs :=
-  fieldsOf_ofFields_ranges (Value.tys α) vs v hα hl hr h
+    (h : AV.ofFields (alignOf α) vs = some v) : fieldsOf (alignOf α) v.atoms = some vs := by
+  rw [alignOf_native] at h ⊢
+  exact fieldsOf_ofFields_ranges (Value.tys α) vs v hα (hl.trans Value.width_native) hr h
 
 /-! ## Typed values
 
@@ -240,7 +241,7 @@ theorem fieldsOf_ofFields_zkir (t : Zkir.IrType) {vs : List Fr} {v : AV}
 /-! ## The read-back theorems, for every byte length -/
 
 section
-variable {α : Type} [Value α] (H : Hooks) (c : Cell α) (p : Zkir.Prims) (env : Env)
+variable {α : Type} [Value α] [Value.Native α] (H : Hooks) (c : Cell α) (p : Zkir.Prims) (env : Env)
   (σ : LedgerState) (fields : List SV)
 
 /-- **`Cell.write_read`, for every alignment Damp produces.** After `write x`,
@@ -273,7 +274,7 @@ end
 /-- **`Map.insert_lookup`, for every alignment Damp produces**: insert, then
     look up the same key, and the value inserted comes back, whatever its byte
     lengths, given its type's range checks. -/
-theorem Map.insert_lookup_ranges {κ ν : Type} [Value κ] [Value ν] (H : Hooks) (p : Zkir.Prims) (env : Env)
+theorem Map.insert_lookup_ranges {κ ν : Type} [Value κ] [Value.Native κ] [Value ν] [Value.Native ν] (H : Hooks) (p : Zkir.Prims) (env : Env)
     (σ : LedgerState) (fields : List SV) (m : List (AV × SV)) (k : κ) (ks : List Fr) (kv : AV)
     (mp : Map κ ν) (v : ν) (vs : List Fr) (vv : AV)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)

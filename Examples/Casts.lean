@@ -23,6 +23,7 @@ export ledger v33: Vector<33, Uint<8>>;
 export ledger b33: Bytes<33>;
 export circuit b4_to_field(x: Bytes<4>): [] { f = disclose(x) as Field; }
 export circuit b31_to_field(x: Bytes<31>): [] { f = disclose(x) as Field; }
+export circuit b32_to_field(x: Bytes<32>): [] { f = disclose(x) as Field; }
 export circuit field_to_b32(x: Field): [] { b32 = disclose(x) as Bytes<32>; }
 export circuit field_to_b4(x: Field): [] { b4 = disclose(x) as Bytes<4>; }
 export circuit field_to_b31(x: Field): [] { b31 = disclose(x) as Bytes<31>; }
@@ -49,8 +50,8 @@ low limb apart first, compactc the high one), except that compactc
 first `copy`s a value it range-checks (`Field as Bytes<4>`, `Bytes<4> as
 Uint<16>`, `Field as E`, the last byte of `Bytes as Vector`), and rebuilds a limb
 from bytes with one `reconstitute_field` per byte where Damp uses a `mul` and an
-`add`. `Bytes<32> as Field` (a `reconstitute_field` that checks for overflow) is
-reported as unsupported. -/
+`add`. `Bytes<32> as Field` is compactc's one `reconstitute_field`, which
+checks for overflow. -/
 namespace Examples.Casts
 open Damp
 
@@ -75,6 +76,7 @@ ledger
 
 circuit b4_to_field (x : Bytes 4) : Unit := f.write (disclose x).toField
 circuit b31_to_field (x : Bytes 31) : Unit := f.write (disclose x).toField
+circuit b32_to_field (x : Bytes 32) : Unit := f.write (disclose x).toField
 circuit field_to_b32 (x : Field) : Unit := do b32.write (← (disclose x).toBytes 32)
 circuit field_to_b4 (x : Field) : Unit := do b4.write (← (disclose x).toBytes 4)
 circuit field_to_b31 (x : Field) : Unit := do b31.write (← (disclose x).toBytes 31)
@@ -93,9 +95,6 @@ circuit bool_to_u8 (x : Boolean) : Unit := u8.write (disclose x).toUint.widen
 circuit u8_to_bool (x : Uint8) : Unit := bo.write (disclose x).toBoolean
 circuit field_to_bool (x : Field) : Unit := bo.write (disclose x).toBoolean
 circuit bool_to_field (x : Boolean) : Unit := f.write (disclose x).toField
-
-/-- Not supported: Damp's IR cannot express compactc's overflow check. -/
-def b32_to_field (x : Bytes 32) : CircuitM Unit := f.write (disclose x).toField
 
 contract casts
 
@@ -122,6 +121,7 @@ def body (c : IR.Circuit) : List String :=
 
 #guard body b4_to_field.circuit == []
 #guard body b31_to_field.circuit == []
+#guard body b32_to_field.circuit == ["reconstitute_field bits=248"]
 #guard body field_to_b32.circuit == ["div_mod_power_of_two bits=248"]
 #guard body field_to_b40.circuit == ["div_mod_power_of_two bits=248"]
 #guard body field_to_b4.circuit == ["constrain_bits bits=32"]
@@ -140,8 +140,5 @@ def body (c : IR.Circuit) : List String :=
 #guard body u8_to_bool.circuit == ["test_eq", "cond_select"]
 #guard body field_to_bool.circuit == ["test_eq", "cond_select"]
 #guard body bool_to_field.circuit == []
-
--- `Bytes<32> as Field` is reported when the circuit is checked.
-#guard (circuitProblem (mkCircuit "b32_to_field" ["x"] b32_to_field)).isSome
 
 end Examples.Casts

@@ -174,8 +174,9 @@ theorem mapM {α β : Type} {f : α → CircuitM β} (hf : ∀ a, Quiet (f a)) :
   | a :: l => by
     rw [List.mapM_cons]; exact bind (hf a) fun _ => bind (mapM hf l) fun _ => pure' _
 
-theorem val {α : Type} [Value α] (x : α) (hint : String) : Quiet (Damp.val x hint) :=
-  bind (mapM (fun _ => bind freshVar fun _ => bind (emit rfl) fun _ => pure' _) _) fun _ => pure' _
+theorem val {α : Type} [Value α] [Value.Native α] (x : α) (hint : String) : Quiet (Damp.val x hint) := by
+  rw [val_native]
+  exact bind (mapM (fun _ => bind freshVar fun _ => bind (emit rfl) fun _ => pure' _) _) fun _ => pure' _
 
 theorem nameGuard (e : Expr) : Quiet (Damp.nameGuard e) := by
   unfold Damp.nameGuard
@@ -416,7 +417,7 @@ theorem XRuns.ledgerOp_off {ops : List (Impact.Op Expr)} {s : Build} {st : Exec.
 /-- The variables `ledgerRead` reads into, built from `s`. -/
 def readVarsAt (k w : Nat) : List Var := (List.range w).map (k + ·)
 
-theorem ledgerRead_run (α : Type) [Value α] (mk : List Expr → List (Impact.Op Expr)) (s : Build) :
+theorem ledgerRead_run (α : Type) [Value α] [Value.Native α] (mk : List Expr → List (Impact.Op Expr)) (s : Build) :
     (ledgerRead α mk).run s =
       (Value.ofExprs ((readVarsAt s.next (Value.width α)).map Expr.var),
        { s with next := s.next + Value.width α,
@@ -424,6 +425,7 @@ theorem ledgerRead_run (α : Type) [Value α] (mk : List Expr → List (Impact.O
                   (mk ((readVarsAt s.next (Value.width α)).map Expr.var))) }) := by
   have h := Ledger.mapM_freshVar (List.range (Value.width α)) s
   simp only [List.length_range] at h
+  rw [Ledger.ledgerRead_native]
   show (let r := ((List.range (Value.width α)).mapM (fun _ => freshVar)).run s;
         (Value.ofExprs (r.1.map Expr.var),
          { r.2 with stmts := r.2.stmts.push (.ledger r.2.guard r.1 (mk (r.1.map Expr.var))) })) = _
@@ -520,7 +522,7 @@ theorem ReadOps.popeq_last (pre : List (Impact.Op Expr)) (c : Bool) (a : List Zk
     the request of the instructions read into `readVars α`, the form the
     specifications of `Damp/Proofs/Ledger/` take); it completes exactly when the
     answer has the type's width, and the result means the values read. -/
-theorem XRuns.ledgerRead {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk : List Expr → List (Impact.Op Expr)}
+theorem XRuns.ledgerRead {α : Type} [Value α] [Value.Native α] (hrt : Value.RoundTrip α) {mk : List Expr → List (Impact.Op Expr)}
     (hmk : ReadOps mk) {s : Build} {st : Exec.State ω σ} {res : Option (List Fr × σ)}
     (hw : 0 < Value.width α) (hg : GuardIs p s st.runState true)
     (hreq : ∀ e, Agree s.next st.env e → Ledger.ReadsNative α e →
@@ -595,7 +597,7 @@ theorem XRuns.ledgerRead {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk :
 
 /-- A reading operation under a guard that is off: the oracle is not asked,
     nothing changes, and the result is zero. -/
-theorem XRuns.ledgerRead_off {α : Type} [Value α] (hrt : Value.RoundTrip α)
+theorem XRuns.ledgerRead_off {α : Type} [Value α] [Value.Native α] (hrt : Value.RoundTrip α)
     {mk : List Expr → List (Impact.Op Expr)} (hmk : ReadOps mk) {s : Build} {st : Exec.State ω σ}
     (hw : 0 < Value.width α) (hg : GuardIs p s st.runState false)
     (hreq : ∀ e, Agree s.next st.env e → Ledger.ReadsNative α e →
@@ -656,34 +658,92 @@ theorem mapM_freshVar_ranges : ∀ (rs : List (Option Range)) (s : Build),
     show Build.mk _ _ _ _ = Build.mk _ _ _ _
     congr 1; rw [Nat.add_assoc, Nat.add_comm 1]
 
-theorem askWitness_run (name : String) (α : Type) [Value α] (args : List Expr) (s : Build) :
+/-- Allocating a variable per slot numbers them from the next free variable. -/
+theorem allocSlots_run : ∀ (ss : List (Zkir.IrType × Option Range)) (s : Build),
+    (allocSlots ss).run s = ((List.range' s.next ss.length).zip ss, { s with next := s.next + ss.length })
+  | [], s => by simp [allocSlots]; rfl
+  | r :: ss, s => by
+    unfold allocSlots
+    rw [List.mapM_cons]
+    have h : ((((do pure ((← freshVar), r)) : CircuitM (Var × Zkir.IrType × Option Range)) >>= fun a =>
+        allocSlots ss >>= fun l => pure (a :: l)) : CircuitM _).run s =
+        ((s.next, r) :: ((allocSlots ss).run { s with next := s.next + 1 }).1,
+         ((allocSlots ss).run { s with next := s.next + 1 }).2) := rfl
+    show ((((do pure ((← freshVar), r)) : CircuitM (Var × Zkir.IrType × Option Range)) >>= fun a =>
+        allocSlots ss >>= fun l => pure (a :: l)) : CircuitM _).run s = _
+    rw [h, allocSlots_run ss]
+    simp only [List.length_cons, List.range'_succ, List.zip_cons_cons]
+    refine Prod.ext rfl ?_
+    show Build.mk _ _ _ _ = Build.mk _ _ _ _
+    congr 1; rw [Nat.add_assoc, Nat.add_comm 1]
+
+/-- What `askWitness` builds, for a result of any wire types. -/
+theorem askWitness_run_slots (name : String) (α : Type) [Value α] (args : List Expr) (typedArgs : Bool)
+    (s : Build) :
+    ((askWitness name α args typedArgs).run s).1 =
+        Value.ofExprs ((List.range' s.next (Value.width α)).map Expr.var) ∧
+      ((askWitness name α args typedArgs).run s).2.next = s.next + Value.width α ∧
+      ((askWitness name α args typedArgs).run s).2.guard = s.guard ∧
+      ((askWitness name α args typedArgs).run s).2.stmts.toList = s.stmts.toList ++
+        [witnessStmt s.guard name args ((List.range' s.next (Value.width α)).zip (Value.slots α)) (Value.shape α)
+          typedArgs] := by
+  have h := allocSlots_run (Value.slots α) s
+  have hc := checkUintBounds_run (Value.tys α)
+    { s with next := s.next + (Value.slots α).length,
+             stmts := s.stmts.push (witnessStmt s.guard name args
+               ((List.range' s.next (Value.slots α).length).zip (Value.slots α)) (Value.shape α) typedArgs) }
+  have e : (askWitness name α args typedArgs).run s =
+      (Value.ofExprs (((List.range' s.next (Value.slots α).length).zip (Value.slots α)).map fun o => Expr.var o.1),
+       ((checkUintBounds (Value.tys α)).run
+         { s with next := s.next + (Value.slots α).length,
+                  stmts := s.stmts.push (witnessStmt s.guard name args
+                    ((List.range' s.next (Value.slots α).length).zip (Value.slots α)) (Value.shape α)
+                    typedArgs) }).2) := by
+    show (let r := (allocSlots (Value.slots α)).run s;
+          let s1 := { r.2 with stmts := r.2.stmts.push (witnessStmt s.guard name args r.1 (Value.shape α) typedArgs) };
+          (Value.ofExprs (r.1.map fun o => Expr.var o.1), ((checkUintBounds (Value.tys α)).run s1).2)) = _
+    rw [h]
+  have hm : (((List.range' s.next (Value.slots α).length).zip (Value.slots α)).map fun o => Expr.var o.1) =
+      (List.range' s.next (Value.slots α).length).map Expr.var :=
+    map_zip_fst Expr.var _ _ (by simp)
+  rw [e, hc]
+  refine ⟨by rw [hm]; rfl, rfl, rfl, ?_⟩
+  simp [Value.width]
+
+/-- A witness call whose results are all field elements and whose arguments are not
+    said to be typed is a `witness` statement. -/
+theorem witnessStmt_native (g : Expr) (name : String) (args : List Expr) (shape : Shape) :
+    ∀ (vs : List Var) (rs : List (Option Range)),
+    witnessStmt g name args (vs.zip (rs.map fun r => (Zkir.IrType.native, r))) shape false =
+      .witness g name args (vs.zip rs) shape := by
+  have h : ∀ (vs : List Var) (rs : List (Option Range)),
+      (vs.zip (rs.map fun r => (Zkir.IrType.native, r))).all (·.2.1.isNative) = true ∧
+      ((vs.zip (rs.map fun r => (Zkir.IrType.native, r))).map fun o => (o.1, o.2.2)) = vs.zip rs := by
+    intro vs
+    induction vs with
+    | nil => intro rs; simp
+    | cons v vs ih =>
+      intro rs
+      cases rs with
+      | nil => simp
+      | cons r rs =>
+        obtain ⟨h1, h2⟩ := ih rs
+        refine ⟨?_, ?_⟩
+        · simp only [List.map_cons, List.zip_cons_cons, List.all_cons, h1]; rfl
+        · simp only [List.map_cons, List.zip_cons_cons, h2]
+  intro vs rs
+  simp [witnessStmt, (h vs rs).1, (h vs rs).2]
+
+theorem askWitness_run (name : String) (α : Type) [Value α] [Value.Native α] (args : List Expr) (s : Build) :
     ((askWitness name α args).run s).1 =
         Value.ofExprs ((List.range' s.next (Value.width α)).map Expr.var) ∧
       ((askWitness name α args).run s).2.next = s.next + Value.width α ∧
       ((askWitness name α args).run s).2.guard = s.guard ∧
       ((askWitness name α args).run s).2.stmts.toList = s.stmts.toList ++
         [.witness s.guard name args ((List.range' s.next (Value.width α)).zip (Value.ranges α)) (Value.shape α)] := by
-  have h := mapM_freshVar_ranges (Value.ranges α) s
-  have hc := checkUintBounds_run (Value.tys α)
-    { s with next := s.next + (Value.ranges α).length,
-             stmts := s.stmts.push (.witness s.guard name args
-               ((List.range' s.next (Value.ranges α).length).zip (Value.ranges α)) (Value.shape α)) }
-  have e : (askWitness name α args).run s =
-      (Value.ofExprs (((List.range' s.next (Value.ranges α).length).zip (Value.ranges α)).map fun (v, _) => Expr.var v),
-       ((checkUintBounds (Value.tys α)).run
-         { s with next := s.next + (Value.ranges α).length,
-                  stmts := s.stmts.push (.witness s.guard name args
-                    ((List.range' s.next (Value.ranges α).length).zip (Value.ranges α)) (Value.shape α)) }).2) := by
-    show (let r := ((Value.ranges α).mapM fun r => do pure ((← freshVar), r)).run s;
-          let s1 := { r.2 with stmts := r.2.stmts.push (.witness s.guard name args r.1 (Value.shape α)) };
-          (Value.ofExprs (r.1.map fun (v, _) => Expr.var v), ((checkUintBounds (Value.tys α)).run s1).2)) = _
-    rw [h]
-  have hm : (((List.range' s.next (Value.ranges α).length).zip (Value.ranges α)).map fun (v, _) => Expr.var v) =
-      (List.range' s.next (Value.ranges α).length).map Expr.var :=
-    map_zip_fst Expr.var _ _ (by simp)
-  rw [e, hc]
-  refine ⟨by rw [hm]; rfl, rfl, rfl, ?_⟩
-  simp [Value.width]
+  obtain ⟨h1, h2, h3, h4⟩ := askWitness_run_slots name α args false s
+  refine ⟨h1, h2, h3, ?_⟩
+  rw [h4, Value.slots_native, witnessStmt_native]
 
 /-- Binding fresh variables to values checked against ranges. -/
 theorem assign_range' : ∀ (rs : List (Option Range)) (k : Nat) (env : Env) (ys : List Fr) (env' : Env),
@@ -734,7 +794,7 @@ theorem assign_range'_some : ∀ (rs : List (Option Range)) (k : Nat) (env : Env
     type's width and passes its range checks; then the result means the answer,
     the private state is the one the oracle returned, and the ledger is
     unchanged. -/
-theorem XRuns.askWitness {α : Type} [Value α] (hrt : Value.RoundTrip α) (name : String) {args : List Expr}
+theorem XRuns.askWitness {α : Type} [Value α] [Value.Native α] (hrt : Value.RoundTrip α) (name : String) {args : List Expr}
     {argVals : List Fr} {s : Build} {st : Exec.State ω σ} (hw : 0 < Value.width α)
     (hg : GuardIs p s st.runState true) (hargs : Expr.evalList p st.env args = some argVals) :
     XRuns p O (Damp.askWitness name α args) s st
@@ -743,8 +803,9 @@ theorem XRuns.askWitness {α : Type} [Value α] (hrt : Value.RoundTrip α) (name
       (fun r e w l => ∃ ys, O.witness name argVals st.private_ st.ledger = some (ys, w, l) ∧
         rangesHold (Value.ranges α) ys = true ∧ Value.Is p e r ys) := by
   obtain ⟨h1, h2, h3, h4⟩ := askWitness_run name α args s
+  have hW : Value.width α = (Value.ranges α).length := Value.width_native
   have hne : ((List.range' s.next (Value.width α)).zip (Value.ranges α)).isEmpty = false := by
-    have : Value.width α = (Value.ranges α).length := rfl
+    have : Value.width α = (Value.ranges α).length := Value.width_native
     cases hr : Value.ranges α with
     | nil => rw [hr] at this; simp at this; omega
     | cons r rs =>
@@ -775,14 +836,14 @@ theorem XRuns.askWitness {α : Type} [Value α] (hrt : Value.RoundTrip α) (name
         cases ha : Exec.assign st.env ((List.range' s.next (Value.width α)).zip (Value.ranges α)) vals with
         | none => simp [ha] at h
         | some env' =>
-          obtain ⟨hv, -, hr⟩ := assign_range' (Value.ranges α) s.next st.env vals env' ha
+          obtain ⟨hv, -, hr⟩ := assign_range' (Value.ranges α) s.next st.env vals env' (by rw [← hW]; exact ha)
           exact ⟨vals, w', l', rfl, by
             have := congrArg List.length hv; simp only [List.length_map, List.length_range'] at this
-            exact this.symm, hr⟩
+            exact this.symm.trans hW.symm, hr⟩
     · rintro ⟨ys, w', l', hw', hl, hr⟩
-      obtain ⟨env', ha⟩ := assign_range'_some (Value.ranges α) s.next st.env ys hl hr
+      obtain ⟨env', ha⟩ := assign_range'_some (Value.ranges α) s.next st.env ys (hl.trans hW) hr
       rw [hw']
-      simp [show Value.width α = (Value.ranges α).length from rfl, ha]
+      simp [hW, ha]
   · intro st' h'
     rw [hstep] at h'
     cases hw' : O.witness name argVals st.private_ st.ledger with
@@ -795,24 +856,24 @@ theorem XRuns.askWitness {α : Type} [Value α] (hrt : Value.RoundTrip α) (name
       | some env' =>
         simp only [ha, Option.bind_some, Option.map_some, Option.some.injEq] at h'
         subst h'
-        obtain ⟨hv, hag, hr⟩ := assign_range' (Value.ranges α) s.next st.env vals env' ha
+        obtain ⟨hv, hag, hr⟩ := assign_range' (Value.ranges α) s.next st.env vals env' (by rw [← hW]; exact ha)
         refine ⟨hag, Exec.assign_nativesExcept _ _ _ hnat ha, ?_⟩
         rw [h1, h2]
         have hv' : (readVarsAt s.next (Value.width α)).map env' = vals.map .native := by
-          rw [readVarsAt_eq_range']; exact hv
+          rw [readVarsAt_eq_range', hW]; exact hv
         have := read_value_is (p := p) hrt hv'
         rw [readVarsAt_eq_range'] at this
         exact this.imp fun e h => ⟨vals, rfl, hr, h⟩
 
 /-- A witness call under a guard that is off: the oracle is not asked, and the
     result is zero (every range of the type must accept 0). -/
-theorem XRuns.askWitness_off {α : Type} [Value α] (hrt : Value.RoundTrip α) (name : String) {args : List Expr}
+theorem XRuns.askWitness_off {α : Type} [Value α] [Value.Native α] (hrt : Value.RoundTrip α) (name : String) {args : List Expr}
     {s : Build} {st : Exec.State ω σ} (hw : 0 < Value.width α) (hg : GuardIs p s st.runState false)
     (h0 : rangesHold (Value.ranges α) (List.replicate (Value.width α) 0) = true) :
     XRuns p O (Damp.askWitness name α args) s st True
       (fun r e w l => w = st.private_ ∧ l = st.ledger ∧ Value.Is p e r (List.replicate (Value.width α) 0)) := by
   obtain ⟨h1, h2, h3, h4⟩ := askWitness_run name α args s
-  have hW : Value.width α = (Value.ranges α).length := rfl
+  have hW : Value.width α = (Value.ranges α).length := Value.width_native
   have hne : ((List.range' s.next (Value.width α)).zip (Value.ranges α)).isEmpty = false := by
     cases hr : Value.ranges α with
     | nil => rw [hr] at hW; simp at hW; omega
@@ -846,13 +907,25 @@ theorem XRuns.askWitness_off {α : Type} [Value α] (hrt : Value.RoundTrip α) (
 theorem Grows.ledgerOp (reads : List Var) (ops : List (Impact.Op Expr)) : Grows (Damp.ledgerOp reads ops) :=
   fun s => by rw [ledgerOp_run]; exact ⟨Nat.le_refl _, rfl, _, Array.toList_push⟩
 
+theorem Grows.readSlot (x : Var × Zkir.IrType) : Grows (Damp.readSlot x) := by
+  obtain ⟨v, ty⟩ := x
+  have hz : Grows (do
+      let ws ← (List.range ty.encodedWidth).mapM fun _ => Damp.freshVar
+      pure ((v, ty, ws) : Var × Zkir.IrType × List Var)) :=
+    Grows.bind (Grows.mapM (fun _ => Grows.freshVar) _) fun _ => Grows.pure' _
+  cases ty with
+  | wire w => cases w <;> first | exact hz | exact Grows.pure' _
+  | bytes _ => exact hz
+
 theorem Grows.ledgerRead (α : Type) [Value α] (mk : List Expr → List (Impact.Op Expr)) :
     Grows (Damp.ledgerRead α mk) :=
-  fun s => by rw [ledgerRead_run]; exact ⟨Nat.le_add_right _ _, rfl, _, Array.toList_push⟩
+  Grows.bind (Grows.mapM (fun _ => Grows.freshVar) _) fun _ =>
+    Grows.bind (Grows.mapM Grows.readSlot _) fun _ =>
+      Grows.bind Grows.currentGuard fun _ => Grows.bind (Grows.emit _) fun _ => Grows.pure' _
 
-theorem Grows.askWitness (name : String) (α : Type) [Value α] (args : List Expr) :
-    Grows (Damp.askWitness name α args) := fun s => by
-  obtain ⟨-, h2, h3, h4⟩ := askWitness_run name α args s
+theorem Grows.askWitness (name : String) (α : Type) [Value α] (args : List Expr) (typedArgs : Bool := false) :
+    Grows (Damp.askWitness name α args typedArgs) := fun s => by
+  obtain ⟨-, h2, h3, h4⟩ := askWitness_run_slots name α args typedArgs s
   exact ⟨by rw [h2]; exact Nat.le_add_right _ _, h3, _, h4⟩
 
 /-! ## Guards: `when_` -/
@@ -983,47 +1056,57 @@ theorem XRuns.cond {α : Type} [Value α] {c : Boolean} {t e : CircuitM α} {s :
 
 /-! ## Circuits -/
 
-/-- `Exec.run` of a circuit `mkCircuit` builds: on inputs of the right number
-    passing their range checks, the executor runs the body's statements from
-    the inputs, the private state and the ledger state, and reads the outputs. -/
-theorem mkCircuit_exec {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : String) (names : List String) (f : φ)
-    (xs : List Fr) (w : ω) (l : σ) :
+/-- `Exec.run` of a circuit `mkCircuit` builds, arguments and result of any wire
+    types: the inputs are decoded into the slots of the arguments
+    (`decodeSlots`); if every checked slot is in range, the executor runs the
+    body's statements from the slot values, the private state and the ledger
+    state, and reads the outputs, each encoded as its type says. -/
+theorem mkCircuit_execTyped {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : String) (names : List String)
+    (f : φ) (xs : List Fr) (w : ω) (l : σ) :
     Exec.run p O (mkCircuit name names f) xs w l =
-      if xs.length = (CircuitFnSpec.ranges φ).length ∧ rangesHold (CircuitFnSpec.ranges φ) xs = true then
-        let r := (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length)).run
-          { next := (CircuitFnSpec.ranges φ).length }
-        (Exec.steps p O r.2.stmts.toList (Exec.State.start (fun v => .native (xs.getD v 0)) w l)).bind
-          fun s => (Expr.evalList p s.env (Value.toExprs r.1)).map fun outputs =>
-            { outputs, priv := s.priv, pub := s.pub, groups := s.groups, private_ := s.private_, ledger := s.ledger }
-      else none := by
+      (decodeSlots p (CircuitFnSpec.slots φ) xs).bind fun vs =>
+        if slotsHold (CircuitFnSpec.slots φ) vs = true then
+          let r := (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.slots φ).length)).run
+            { next := (CircuitFnSpec.slots φ).length }
+          (Exec.steps p O r.2.stmts.toList (Exec.State.start (fun v => vs.getD v (.native 0)) w l)).bind
+            fun s => (evalOutputs p s.env (Value.typed r.1)).map fun outputs =>
+              { outputs, priv := s.priv, pub := s.pub, groups := s.groups, private_ := s.private_,
+                ledger := s.ledger }
+        else none := by
   have hb := CircuitFnSpec.build_run f names {}
   unfold mkCircuit
   generalize (CircuitFn.build f names).run {} = q at hb
   obtain ⟨sig, st⟩ := q
-  obtain ⟨hi, ho, -, hst, hty⟩ := hb
-  have h0 : ({ ({} : Build) with next := ({} : Build).next + (CircuitFnSpec.ranges φ).length } : Build)
-      = { next := (CircuitFnSpec.ranges φ).length } := by simp
+  obtain ⟨hi, ho, -, hst⟩ := hb
+  have h0 : ({ ({} : Build) with next := ({} : Build).next + (CircuitFnSpec.slots φ).length } : Build)
+      = { next := (CircuitFnSpec.slots φ).length } := by simp
   rw [h0] at ho hst
   simp only at hi ho hst ⊢
-  generalize (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length)).run
-    { next := (CircuitFnSpec.ranges φ).length } = r at ho hst
-  generalize hrs : CircuitFnSpec.ranges φ = rs at hi ho hst
-  have hlen : sig.inputs.length = rs.length := by
+  generalize (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.slots φ).length)).run
+    { next := (CircuitFnSpec.slots φ).length } = r at ho hst
+  generalize hrs : CircuitFnSpec.slots φ = ss at hi ho hst
+  have hlen : sig.inputs.length = ss.length := by
     have := congrArg List.length hi; simpa using this
   have hvars : sig.inputs.map (·.var) = List.range' 0 sig.inputs.length := by
     have := congrArg (List.map Prod.fst) hi
     rw [List.map_map, List.map_fst_zip (by simp)] at this
     rw [hlen]; exact this
-  simp only [Exec.run, evalOutputs_native]
-  rw [bindInputs_consecutive _ 0 _ xs hvars hty, hlen]
-  by_cases hx : xs.length = rs.length
-  · have henv : (fun v => if 0 ≤ v ∧ v < 0 + rs.length then .native (xs.getD (v - 0) 0)
-          else (fun _ => Zkir.Value.native 0) v)
-        = fun v => .native (xs.getD v 0) := by
+  have htys : sig.inputs.map (fun i => (i.ty, i.range)) = ss := by
+    have := congrArg (List.map Prod.snd) hi
+    rw [List.map_map, List.map_snd_zip (by simp)] at this
+    exact this
+  simp only [Exec.run]
+  rw [bindInputs_slots _ 0 _ xs hvars, htys]
+  cases hd : decodeSlots p ss xs with
+  | none => rfl
+  | some vs =>
+    have hvl := decodeSlots_length ss xs hd
+    have henv : (fun v => if 0 ≤ v ∧ v < 0 + sig.inputs.length then vs.getD (v - 0) (.native 0)
+          else (fun _ => Zkir.Value.native 0) v) = fun v => vs.getD v (.native 0) := by
       funext v; split
       · simp
-      · rename_i h; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (show xs.length ≤ v by omega)]
-    simp only [hx, ↓reduceIte, henv, Array.toList_append, Option.bind_some]
+      · rename_i h; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (show vs.length ≤ v by omega)]
+    simp only [Option.map_some, Option.bind_some, henv, Array.toList_append]
     have hq : ∀ x ∈ inputChecks sig.inputs, x.quiet = true := by
       intro x hx
       simp only [inputChecks, List.mem_filterMap] at hx
@@ -1032,19 +1115,42 @@ theorem mkCircuit_exec {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Str
       | none => simp [hr] at hi
       | some r => simp [hr] at hi; subst hi; rfl
     change ((Exec.steps p O (inputChecks sig.inputs ++ st.stmts.toList)
-      (Exec.State.start (fun v => .native (xs.getD v 0)) w l)).bind _) = _
-    rw [steps_append, steps_quiet _ hq, execAll_inputChecks_eq _ _ (fun v => xs.getD v 0) fun _ _ => rfl]
-    have hall : (sig.inputs.all fun i => i.range.all (·.holds (xs.getD i.var 0))) = rangesHold rs xs := by
-      have := congrArg (List.all · fun (vr : Nat × Option Range) => vr.2.all (·.holds (xs.getD vr.1 0))) hi
+      (Exec.State.start (fun v => vs.getD v (.native 0)) w l)).bind _) = _
+    rw [steps_append, steps_quiet _ hq, execAll_inputChecks_typed]
+    have hall : (sig.inputs.all fun i => slotHolds i.range (vs.getD i.var (.native 0))) = slotsHold ss vs := by
+      have := congrArg (List.all · fun (x : Nat × Zkir.IrType × Option Range) =>
+        slotHolds x.2.2 (vs.getD x.1 (.native 0))) hi
       simp only [List.all_map] at this
-      rw [← all_zip_range' (fun v => xs.getD v 0) 0 rs xs hx (fun j hj => by simp [hj])]
+      rw [← all_zip_range'_slots (fun v => vs.getD v (.native 0)) 0 ss vs hvl (fun j hj => by simp [hj])]
       exact this
     simp only [Exec.State.runState, Exec.State.start, hall]
-    by_cases hh : rangesHold rs xs = true
+    by_cases hh : slotsHold ss vs = true
     · have hstm : st.stmts = r.2.stmts := (congrArg Build.stmts hst :)
-      simp only [hh, ↓reduceIte, true_and, hstm, ho, Option.map_some, Option.bind_some]
-      congr 1; funext s'; cases Expr.evalList p s'.env (Value.toExprs r.fst) <;> rfl
+      simp only [hh, ↓reduceIte, hstm, ho, Option.map_some, Option.bind_some]
+      congr 1; funext s'; cases evalOutputs p s'.env (Value.typed r.fst) <;> rfl
     · simp [hh]
+
+/-- `Exec.run` of a circuit `mkCircuit` builds: on inputs of the right number
+    passing their range checks, the executor runs the body's statements from
+    the inputs, the private state and the ledger state, and reads the outputs. -/
+theorem mkCircuit_exec {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] [CircuitFnSpec.Native φ] (name : String)
+    (names : List String) (f : φ) (xs : List Fr) (w : ω) (l : σ) :
+    Exec.run p O (mkCircuit name names f) xs w l =
+      if xs.length = (CircuitFnSpec.ranges φ).length ∧ rangesHold (CircuitFnSpec.ranges φ) xs = true then
+        let r := (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length)).run
+          { next := (CircuitFnSpec.ranges φ).length }
+        (Exec.steps p O r.2.stmts.toList (Exec.State.start (fun v => .native (xs.getD v 0)) w l)).bind
+          fun s => (Expr.evalList p s.env (Value.toExprs r.1)).map fun outputs =>
+            { outputs, priv := s.priv, pub := s.pub, groups := s.groups, private_ := s.private_, ledger := s.ledger }
+      else none := by
+  have : Value.Native (CircuitFnSpec.Res φ) := CircuitFnSpec.Native.res
+  rw [mkCircuit_execTyped, CircuitFnSpec.slots_length, CircuitFnSpec.Native.slots, decodeSlots_native]
+  by_cases hx : xs.length = (CircuitFnSpec.ranges φ).length
+  · have henv : (fun v => (xs.map Zkir.Value.native).getD v (.native 0)) = fun v => .native (xs.getD v 0) := by
+      funext v
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
+      cases xs[v]? <;> rfl
+    simp only [hx, ↓reduceIte, Option.bind_some, slotsHold_native, true_and, henv, evalOutputs_typed_native]
   · simp [hx]
 
 /-- **Contract-level runs through the executor.** If the body, applied to the
@@ -1053,8 +1159,8 @@ theorem mkCircuit_exec {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : Str
     and a final private and ledger state satisfying `P`, then on inputs of the
     right number that pass their range checks the executor completes exactly
     when `ok` holds, and then outputs `outs` and leaves states satisfying `P`. -/
-theorem mkCircuit_exec_of_XRuns {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : String) (names : List String)
-    (f : φ) {xs : List Fr} {w : ω} {l : σ} {ok : Prop} {outs : List Fr} {P : ω → σ → Prop}
+theorem mkCircuit_exec_of_XRuns {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] [CircuitFnSpec.Native φ]
+    (name : String) (names : List String) (f : φ) {xs : List Fr} {w : ω} {l : σ} {ok : Prop} {outs : List Fr} {P : ω → σ → Prop}
     (hlen : xs.length = (CircuitFnSpec.ranges φ).length)
     (hr : rangesHold (CircuitFnSpec.ranges φ) xs = true)
     (h : XRuns p O (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length))

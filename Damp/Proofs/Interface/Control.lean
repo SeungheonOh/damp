@@ -161,43 +161,59 @@ end Simple
 
 /-! ## `val`: computing a value once -/
 
-/-- The bindings `val` emits for a list of expressions, to variables from `k` on. -/
-def bindList (k : Nat) (hint : String) (es : List Expr) : List Stmt :=
-  ((List.range' k es.length).zip es).map fun (v, e) => .bind v hint e
+/-- The bindings `val` emits for a list of slot expressions, to variables from `k` on:
+    a `bind` for a field element, a `bindVal` for a typed value. -/
+def bindList (k : Nat) (hint : String) (es : List (Expr × Zkir.IrType)) : List Stmt :=
+  ((List.range' k es.length).zip es).map fun x => bindStmt x.2.2 x.1 hint x.2.1
 
 /-- The allocation-and-bind loop of `val`. -/
-abbrev valLoop (hint : String) (es : List Expr) : CircuitM (List Expr) :=
+abbrev valLoop (hint : String) (es : List (Expr × Zkir.IrType)) : CircuitM (List Expr) :=
   es.mapM fun e => do
     let v ← freshVar
-    emit (.bind v hint e)
+    emit (bindStmt e.2 v hint e.1)
     pure (Expr.var v)
 
-theorem valLoop_run (hint : String) : ∀ (es : List Expr) (s : Build),
+theorem valLoop_run (hint : String) : ∀ (es : List (Expr × Zkir.IrType)) (s : Build),
     ((valLoop hint es).run s).1 = argVars s.next es.length ∧
     ((valLoop hint es).run s).2.next = s.next + es.length ∧
     ((valLoop hint es).run s).2.guard = s.guard ∧
     ((valLoop hint es).run s).2.stmts.toList = s.stmts.toList ++ bindList s.next hint es
   | [], s => ⟨rfl, rfl, rfl, by show s.stmts.toList = _; simp [bindList]⟩
   | e :: es, s => by
-    have h1 : ((do let v ← freshVar; emit (.bind v hint e); pure (Expr.var v)) : CircuitM Expr).run s =
-        (.var s.next, { s with next := s.next + 1, stmts := s.stmts.push (.bind s.next hint e) }) := rfl
+    have h1 : ((do let v ← freshVar; emit (bindStmt e.2 v hint e.1); pure (Expr.var v)) : CircuitM Expr).run s =
+        (.var s.next, { s with next := s.next + 1, stmts := s.stmts.push (bindStmt e.2 s.next hint e.1) }) := rfl
     have hc : (valLoop hint (e :: es)).run s =
-        (Prod.fst ((valLoop hint es).run { s with next := s.next + 1, stmts := s.stmts.push (.bind s.next hint e) })
+        (Prod.fst ((valLoop hint es).run
+            { s with next := s.next + 1, stmts := s.stmts.push (bindStmt e.2 s.next hint e.1) })
           |> fun vs => Expr.var s.next :: vs,
-         ((valLoop hint es).run { s with next := s.next + 1, stmts := s.stmts.push (.bind s.next hint e) }).2) := by
+         ((valLoop hint es).run
+            { s with next := s.next + 1, stmts := s.stmts.push (bindStmt e.2 s.next hint e.1) }).2) := by
       simp only [valLoop, List.mapM_cons]
       rw [CircuitM.bind_run, h1, CircuitM.bind_run]; rfl
-    obtain ⟨r1, r2, r3, r4⟩ := valLoop_run hint es { s with next := s.next + 1, stmts := s.stmts.push (.bind s.next hint e) }
+    obtain ⟨r1, r2, r3, r4⟩ := valLoop_run hint es
+      { s with next := s.next + 1, stmts := s.stmts.push (bindStmt e.2 s.next hint e.1) }
     rw [hc]
     refine ⟨?_, ?_, r3, ?_⟩
     · simp only at r1 ⊢; rw [r1]; simp [argVars, List.range'_succ]
     · simp only at r2 ⊢; rw [r2, List.length_cons, Nat.add_assoc, Nat.add_comm 1]
     · simp only at r4 ⊢; rw [r4]; simp [bindList, List.range'_succ]
 
+/-- Naming a slot whose expression evaluates to a field element binds the variable to it,
+    whichever statement the slot's wire type selects. -/
+theorem exec_bindStmt (ty : Zkir.IrType) (v : Var) (hint : String) {e : Expr} {x : Fr} {st : RunState}
+    (h : e.eval p st.env = some x) :
+    (bindStmt ty v hint e).exec p st = some { st with env := st.env.set v x } := by
+  have hv : (Stmt.bindVal v hint e).exec p st = some { st with env := st.env.set v x } := by
+    simp [Stmt.exec, Expr.evalVal_of_eval h, Env.set]
+  cases ty with
+  | wire w => cases w <;> first | exact hv | simp [bindStmt, Stmt.exec, h]
+  | bytes _ => exact hv
+
 /-- Executing the bindings: each variable gets the value of its expression; nothing below `k₀`
     changes. -/
-theorem exec_bindList (hint : String) (k₀ : Nat) : ∀ (es : List Expr) (k : Nat) (st : RunState) (xs : List Fr),
-    k₀ ≤ k → Stable k₀ st.env (fun e => Expr.evalList p e es = some xs) →
+theorem exec_bindList (hint : String) (k₀ : Nat) : ∀ (es : List (Expr × Zkir.IrType)) (k : Nat) (st : RunState)
+    (xs : List Fr),
+    k₀ ≤ k → Stable k₀ st.env (fun e => Expr.evalList p e (es.map (·.1)) = some xs) →
     ∃ env', execAll p (bindList k hint es) st = some { st with env := env' } ∧
       Agree k st.env env' ∧ (List.range' k es.length).map env' = xs.map .native
   | [], k, st, xs, _, h => by
@@ -208,12 +224,12 @@ theorem exec_bindList (hint : String) (k₀ : Nat) : ∀ (es : List Expr) (k : N
     obtain ⟨x, xs', he, hes, rfl⟩ := evalList_cons.1 hx
     let st₁ : RunState := { st with env := st.env.set k x }
     have hag : Agree k₀ st.env st₁.env := Agree.set hk x
-    have h₁ : Stable k₀ st₁.env (fun e => Expr.evalList p e es = some xs') :=
+    have h₁ : Stable k₀ st₁.env (fun e => Expr.evalList p e (es.map (·.1)) = some xs') :=
       (h.transfer hag).imp fun e hh => by obtain ⟨_, _, _, h2, h3⟩ := evalList_cons.1 hh; cases h3; exact h2
     obtain ⟨env', hex, hagr, hvals⟩ := exec_bindList hint k₀ es (k + 1) st₁ xs' (by omega) h₁
     refine ⟨env', ?_, ?_, ?_⟩
     · simp only [bindList, List.length_cons, List.range'_succ, List.zip_cons_cons, List.map_cons, execAll]
-      simp only [Stmt.exec, he, bind, Option.bind]
+      simp only [exec_bindStmt e.2 k hint he, bind, Option.bind]
       exact hex
     · exact (Agree.set (Nat.le_refl k) x).trans (hagr.mono (Nat.le_succ k))
     · simp only [List.length_cons, List.range'_succ, List.map_cons, hvals, List.cons.injEq, and_true]
@@ -225,14 +241,15 @@ theorem Runs.val {α : Type} [Value α] (hrt : Value.RoundTrip α) {x : α} {xs 
     {s : Build} {st : RunState} (hlen : (Value.toExprs x).length = Value.width α)
     (hx : Stable s.next st.env (fun e => Value.Is p e x xs)) :
     Runs p (Damp.val x hint) s st True (fun r e => Value.Is p e r xs) := by
-  obtain ⟨r1, r2, r3, r4⟩ := valLoop_run hint (Value.toExprs x) s
+  obtain ⟨r1, r2, r3, r4⟩ := valLoop_run hint (Value.typed x) s
   have hrun : (Damp.val x hint).run s =
-      (Value.ofExprs ((valLoop hint (Value.toExprs x)).run s).1, ((valLoop hint (Value.toExprs x)).run s).2) := by
-    show (valLoop hint (Value.toExprs x) >>= fun vs => Pure.pure (Value.ofExprs vs)).run s = _
+      (Value.ofExprs ((valLoop hint (Value.typed x)).run s).1, ((valLoop hint (Value.typed x)).run s).2) := by
+    show (valLoop hint (Value.typed x) >>= fun vs => Pure.pure (Value.ofExprs vs)).run s = _
     rw [CircuitM.bind_run]; rfl
-  obtain ⟨env', hex, hag, hvals⟩ := exec_bindList (p := p) hint s.next (Value.toExprs x) s.next st xs
-    (Nat.le_refl _) hx
-  refine ⟨by rw [hrun, r2]; exact Nat.le_add_right _ _, by rw [hrun, r3], bindList s.next hint (Value.toExprs x),
+  obtain ⟨env', hex, hag, hvals⟩ := exec_bindList (p := p) hint s.next (Value.typed x) s.next st xs
+    (Nat.le_refl _) (by rw [Value.typed_map_fst]; exact hx)
+  rw [Value.typed_length] at r1 r2 hvals
+  refine ⟨by rw [hrun, r2]; exact Nat.le_add_right _ _, by rw [hrun, r3], bindList s.next hint (Value.typed x),
     by rw [hrun, r4], by rw [hex]; simp, fun st' h' => ?_⟩
   rw [hex, Option.some.injEq] at h'; subst h'
   refine ⟨hag, rfl, rfl, rfl, ?_⟩

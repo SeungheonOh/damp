@@ -76,8 +76,13 @@ theorem fieldsOf_ofFields : ∀ (a : List Zkir.AlignAtom) (vs : List Fr) (v : AV
 /-! ## The operations -/
 
 section
-variable {α : Type} [Value α] (H : Hooks) (c : Cell α) (p : Zkir.Prims) (env : Env)
+variable {α : Type} [Value α] [Value.Native α] (H : Hooks) (c : Cell α) (p : Zkir.Prims) (env : Env)
   (σ : LedgerState) (fields : List SV)
+
+/-- Writing a value made of field elements is one `ledger` statement: nothing is encoded. -/
+theorem Cell.write_native (x : α) : c.write x =
+    ledgerOp [] [.push false (fieldKey c.index), .push true (alignedOf x), .ins false 1] := by
+  simp only [Cell.write, aligned_native, pure_bind]
 
 /-- `Cell.write`: field `c.index` becomes the cell holding `x` (its field
     elements `vs` as the VM stores them, `v`); nothing else changes and nothing
@@ -88,7 +93,8 @@ theorem Cell.write_spec (x : α) (vs : List Fr) (v : AV)
     ∃ req, (emitted (c.write x)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField c.index (.cell v)) := by
   have he : emitted (c.write x) = some [.push false (fieldKey c.index),
-      .push true ⟨alignOf α, Value.toExprs x⟩, .ins false 1] := rfl
+      .push true ⟨alignOf α, Value.toExprs x⟩, .ins false 1] := by
+    simp only [Cell.write, aligned_native, pure_bind]; rfl
   rw [he]
   rw [evalList_eq_mapM] at hx
   refine ⟨[.push false ⟨[.bytes 1], [Fr.ofInt c.index]⟩, .push true ⟨alignOf α, vs⟩, .ins false 1], ?_, ?_⟩

@@ -1,7 +1,12 @@
 # Circuits whose verifier key differs from compactc's for a documented reason.
 # test/oracle.sh rewrites compactc's ZKIR for each with test/zkir-normalize.py
 # (which undoes exactly those differences) and requires the key of the result
-# to equal Damp's. One `contract.circuit` per line; see docs/tokens.md.
+# to equal Damp's. One `contract.circuit` per line; see docs/tokens.md
+# ("Differences from compactc"): differences 1 to 3 for the `tokens` circuits,
+# 4 for `secp256k1.keyKnown` (a `Map.member` whose key is a typed value), 5
+# for the three `zkir_full` circuits (the top byte of a limb, which Damp's
+# default level reads with one division where compactc uses two) and 6 for
+# the two `ed25519` circuits (the negation of a constant, folded).
 tokens.pay
 tokens.payImm
 tokens.keep
@@ -11,3 +16,9 @@ tokens.keepList
 tokens.spend
 tokens.mergeKept
 tokens.mergeHeld
+secp256k1.keyKnown
+ed25519.verifyArg
+ed25519.verifyLedger
+zkir_full.reverse4
+zkir_full.sliceAcross
+zkir_full.sliceTail

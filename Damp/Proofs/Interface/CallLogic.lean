@@ -72,7 +72,8 @@ theorem Grows.contractCall (ρ : Type) [Value ρ] (iface circuit : String) (ref 
   unfold Damp.contractCall
   exact Grows.bind (Grows.askWitness _ _ _) fun a => by
     obtain ⟨r, rd⟩ := a
-    exact Grows.bind (Grows.val _ _) fun _ => Grows.bind (Grows.ledgerOp _ _) fun _ => Grows.pure' _
+    exact Grows.bind (Grows.encode _) fun _ =>
+      Grows.bind (Grows.val _ _) fun _ => Grows.bind (Grows.ledgerOp _ _) fun _ => Grows.pure' _
 
 /-- **A cross-contract call**, under a guard that holds, the address meaning
     `refFs` and the arguments `argFs`, with the call oracle (`O.witness` at the
@@ -83,7 +84,7 @@ theorem Grows.contractCall (ρ : Type) [Value ρ] (iface circuit : String) (ref 
     than `2^64` calls were claimed before; its result means `resFs`; the
     private state is `w'`; and the ledger is the one before with only effects
     slot 3 changed: `(m.length, kv)` added (`claimedCall`). -/
-theorem XRuns.contractCall {ρ : Type} [Value ρ] (hrt : Value.RoundTrip ρ) (iface circuit : String)
+theorem XRuns.contractCall {ρ : Type} [Value ρ] [Value.Native ρ] (hrt : Value.RoundTrip ρ) (iface circuit : String)
     {ref args : List Expr} (O : Exec.Oracles ω LedgerState) (H : Hooks) (hO : O.ledger = ledgerOracle H)
     {s : Build} {st : Exec.State ω LedgerState} (hg : GuardIs p s st.runState true)
     {refFs argFs : List Fr} (href : Stable s.next st.env (fun e => Expr.evalList p e ref = some refFs))
@@ -103,6 +104,7 @@ theorem XRuns.contractCall {ρ : Type} [Value ρ] (hrt : Value.RoundTrip ρ) (if
   have hav : Expr.evalList p st.env (ref ++ args) = some (refFs ++ argFs) :=
     evalList_append_some href.holds hargs.holds
   unfold Damp.contractCall
+  simp only [Value.encode_native, pure_bind]
   -- the call's witness
   have h1 := (XRuns.askWitness (p := p) (O := O) (s := s) (st := st) hrtp (callWitnessName iface circuit)
     (by rw [hwp]; omega) hg hav).addResult (askWitness_shaped (callWitnessName iface circuit) (ρ × Field) (ref ++ args) s)

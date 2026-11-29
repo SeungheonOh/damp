@@ -1,0 +1,5286 @@
+{"name": "secp256r1",
+ "ledger":
+ [{"type":
+   {"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "kind": "cell"},
+   "name": "rp",
+   "index": 0},
+  {"type":
+   {"shape": {"type": "Base<Secp256r1>", "kind": "zkir"}, "kind": "cell"},
+   "name": "rb",
+   "index": 1},
+  {"type":
+   {"shape": {"type": "Scalar<Secp256r1>", "kind": "zkir"}, "kind": "cell"},
+   "name": "rs",
+   "index": 2},
+  {"type":
+   {"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "kind": "cell"},
+   "name": "pk",
+   "index": 3},
+  {"type": {"shape": {"kind": "bool"}, "kind": "cell"},
+   "name": "ok",
+   "index": 4}],
+ "format": "damp-contract/5",
+ "constructor": null,
+ "circuits":
+ [{"result": {"type": "Point<Secp256r1>", "kind": "zkir"},
+   "proof": true,
+   "outputs": [{"type": "Point<Secp256r1>", "expr": {"var": 2, "kind": "var"}}],
+   "name": "rAdd",
+   "inputs":
+   [{"var": 0, "type": "Point<Secp256r1>"},
+    {"var": 1, "type": "Point<Secp256r1>"}],
+   "body":
+   [{"var": 2,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr":
+     {"op": {"kind": "add"},
+      "kind": "zop",
+      "args": [{"var": 0, "kind": "var"}, {"var": 1, "kind": "var"}]}},
+    {"outs": [3, 4, 5, 6, 7],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 2, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "0", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals":
+        [{"var": 3, "kind": "var"},
+         {"var": 4, "kind": "var"},
+         {"var": 5, "kind": "var"},
+         {"var": 6, "kind": "var"},
+         {"var": 7, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"kind": "field"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "name": "a"},
+    {"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "name": "b"}]},
+  {"result": {"type": "Point<Secp256r1>", "kind": "zkir"},
+   "proof": true,
+   "outputs": [{"type": "Point<Secp256r1>", "expr": {"var": 2, "kind": "var"}}],
+   "name": "rMul",
+   "inputs":
+   [{"var": 0, "type": "Point<Secp256r1>"},
+    {"var": 1, "type": "Scalar<Secp256r1>"}],
+   "body":
+   [{"var": 2,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr":
+     {"op": {"kind": "ecMul"},
+      "kind": "zop",
+      "args": [{"var": 0, "kind": "var"}, {"var": 1, "kind": "var"}]}},
+    {"outs": [3, 4, 5, 6, 7],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 2, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "0", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals":
+        [{"var": 3, "kind": "var"},
+         {"var": 4, "kind": "var"},
+         {"var": 5, "kind": "var"},
+         {"var": 6, "kind": "var"},
+         {"var": 7, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"kind": "field"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "name": "a"},
+    {"shape": {"type": "Scalar<Secp256r1>", "kind": "zkir"}, "name": "s"}]},
+  {"result": {"type": "Point<Secp256r1>", "kind": "zkir"},
+   "proof": true,
+   "outputs": [{"type": "Point<Secp256r1>", "expr": {"var": 1, "kind": "var"}}],
+   "name": "rMulGen",
+   "inputs": [{"var": 0, "type": "Scalar<Secp256r1>"}],
+   "body":
+   [{"var": 1,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr":
+     {"op": {"kind": "ecMulGen"},
+      "kind": "zop",
+      "args": [{"var": 0, "kind": "var"}]}},
+    {"outs": [2, 3, 4, 5, 6],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 1, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "0", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals":
+        [{"var": 2, "kind": "var"},
+         {"var": 3, "kind": "var"},
+         {"var": 4, "kind": "var"},
+         {"var": 5, "kind": "var"},
+         {"var": 6, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"kind": "field"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Scalar<Secp256r1>", "kind": "zkir"}, "name": "s"}]},
+  {"result": {"type": "Base<Secp256r1>", "kind": "zkir"},
+   "proof": true,
+   "outputs": [{"type": "Base<Secp256r1>", "expr": {"var": 3, "kind": "var"}}],
+   "name": "rX",
+   "inputs": [{"var": 0, "type": "Point<Secp256r1>"}],
+   "body":
+   [{"outs": [1, 2],
+     "op": "intoCoords",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"var": 3,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr": {"var": 1, "kind": "var"}},
+    {"outs": [4, 5],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 3, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "1", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 4, "kind": "var"}, {"var": 5, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"}, {"length": 8, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "name": "a"}]},
+  {"result": {"type": "Base<Secp256r1>", "kind": "zkir"},
+   "proof": true,
+   "outputs": [{"type": "Base<Secp256r1>", "expr": {"var": 3, "kind": "var"}}],
+   "name": "rY",
+   "inputs": [{"var": 0, "type": "Point<Secp256r1>"}],
+   "body":
+   [{"outs": [1, 2],
+     "op": "intoCoords",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"var": 3,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr": {"var": 2, "kind": "var"}},
+    {"outs": [4, 5],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 3, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "1", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 4, "kind": "var"}, {"var": 5, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"}, {"length": 8, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "name": "a"}]},
+  {"result": {"type": "Base<Secp256r1>", "kind": "zkir"},
+   "proof": true,
+   "outputs": [{"type": "Base<Secp256r1>", "expr": {"var": 2, "kind": "var"}}],
+   "name": "baseAll",
+   "inputs":
+   [{"var": 0, "type": "Base<Secp256r1>"},
+    {"var": 1, "type": "Base<Secp256r1>"}],
+   "body":
+   [{"var": 2,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr":
+     {"op": {"kind": "inv"},
+      "kind": "zop",
+      "args":
+      [{"op": {"kind": "add"},
+        "kind": "zop",
+        "args":
+        [{"op": {"kind": "neg"},
+          "kind": "zop",
+          "args":
+          [{"op": {"kind": "add"},
+            "kind": "zop",
+            "args":
+            [{"op": {"kind": "mul"},
+              "kind": "zop",
+              "args": [{"var": 0, "kind": "var"}, {"var": 1, "kind": "var"}]},
+             {"op": {"kind": "neg"},
+              "kind": "zop",
+              "args": [{"var": 0, "kind": "var"}]}]}]},
+         {"var": 1, "kind": "var"}]}]}},
+    {"outs": [3, 4],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 2, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "1", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 3, "kind": "var"}, {"var": 4, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"}, {"length": 8, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Base<Secp256r1>", "kind": "zkir"}, "name": "x"},
+    {"shape": {"type": "Base<Secp256r1>", "kind": "zkir"}, "name": "y"}]},
+  {"result": {"type": "Scalar<Secp256r1>", "kind": "zkir"},
+   "proof": true,
+   "outputs":
+   [{"type": "Scalar<Secp256r1>", "expr": {"var": 2, "kind": "var"}}],
+   "name": "bytesToScalar",
+   "inputs": [0, 1],
+   "body":
+   [{"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"var": 2,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr":
+     {"op": {"type": "Scalar<Secp256r1>", "kind": "fromBytes"},
+      "kind": "zop",
+      "args":
+      [{"op": {"length": 32, "kind": "bytesFromNatives"},
+        "kind": "zop",
+        "args": [{"var": 1, "kind": "var"}, {"var": 0, "kind": "var"}]}]}},
+    {"outs": [3, 4],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 2, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "2", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 3, "kind": "var"}, {"var": 4, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"}, {"length": 8, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": [{"shape": {"length": 32, "kind": "bytes"}, "name": "x"}]},
+  {"result": {"type": "Scalar<Secp256r1>", "kind": "zkir"},
+   "proof": true,
+   "outputs":
+   [{"type": "Scalar<Secp256r1>", "expr": {"var": 0, "kind": "var"}}],
+   "name": "scalarDefault",
+   "inputs": [],
+   "body":
+   [{"var": 0,
+     "kind": "bindVal",
+     "hint": "r",
+     "expr":
+     {"op": {"type": "Scalar<Secp256r1>", "kind": "fromBytes"},
+      "kind": "zop",
+      "args":
+      [{"op": {"kind": "toBytes"},
+        "kind": "zop",
+        "args": [{"value": "0", "kind": "const"}]}]}},
+    {"outs": [1, 2],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "2", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 1, "kind": "var"}, {"var": 2, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"}, {"length": 8, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args": []},
+  {"result": {"kind": "bool"},
+   "proof": true,
+   "outputs": [{"var": 46, "kind": "var"}],
+   "name": "verifyArg",
+   "inputs":
+   [0,
+    1,
+    {"var": 2, "type": "Scalar<Secp256r1>"},
+    {"var": 3, "type": "Scalar<Secp256r1>"},
+    {"var": 4, "type": "Point<Secp256r1>"}],
+   "body":
+   [{"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"msg":
+     "Secp256r1Point identity is not a permitted secp256r1EcdsaVerify verification key",
+     "kind": "assert",
+     "cond":
+     {"kind": "select",
+      "c":
+      {"op": {"kind": "testEq"},
+       "kind": "zop",
+       "args":
+       [{"var": 4, "kind": "var"},
+        {"op": {"kind": "ecMulGen"},
+         "kind": "zop",
+         "args":
+         [{"op": {"type": "Scalar<Secp256r1>", "kind": "fromBytes"},
+           "kind": "zop",
+           "args":
+           [{"op": {"kind": "toBytes"},
+             "kind": "zop",
+             "args": [{"value": "0", "kind": "const"}]}]}]}]},
+      "b": {"value": "1", "kind": "const"},
+      "a": {"value": "0", "kind": "const"}}},
+    {"var": 6,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a": {"var": 1, "kind": "var"}}},
+    {"var": 7,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 8,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 1, "kind": "var"}}}}},
+    {"var": 9,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a": {"var": 1, "kind": "var"}}}}}},
+    {"var": 10,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a": {"var": 1, "kind": "var"}}}}}}},
+    {"var": 11,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a": {"var": 1, "kind": "var"}}}}}}}},
+    {"var": 12,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a": {"var": 1, "kind": "var"}}}}}}}}},
+    {"var": 13,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a": {"var": 1, "kind": "var"}}}}}}}}}},
+    {"var": 14,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a": {"var": 1, "kind": "var"}}}}}}}}}}},
+    {"var": 15,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a": {"var": 1, "kind": "var"}}}}}}}}}}}},
+    {"var": 16,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a": {"var": 1, "kind": "var"}}}}}}}}}}}}},
+    {"var": 17,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}},
+    {"var": 18,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}},
+    {"var": 19,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}},
+    {"var": 20,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}},
+    {"var": 21,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}},
+    {"var": 22,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}},
+    {"var": 23,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}},
+    {"var": 24,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}},
+    {"var": 25,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 26,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 27,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 28,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 29,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 30,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"var": 1,
+                               "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 31,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"var": 1,
+                                "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 32,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"var": 1,
+                                 "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 33,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"quot": true,
+                                 "kind": "divmod",
+                                 "bits": 8,
+                                 "a":
+                                 {"var": 1,
+                                  "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 34,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"quot": true,
+                                 "kind": "divmod",
+                                 "bits": 8,
+                                 "a":
+                                 {"quot": true,
+                                  "kind": "divmod",
+                                  "bits": 8,
+                                  "a":
+                                  {"var": 1,
+                                   "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 35,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"quot": true,
+                                 "kind": "divmod",
+                                 "bits": 8,
+                                 "a":
+                                 {"quot": true,
+                                  "kind": "divmod",
+                                  "bits": 8,
+                                  "a":
+                                  {"quot": true,
+                                   "kind": "divmod",
+                                   "bits": 8,
+                                   "a":
+                                   {"var": 1,
+                                    "kind":
+                                    "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 36,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"quot": true,
+                                 "kind": "divmod",
+                                 "bits": 8,
+                                 "a":
+                                 {"quot": true,
+                                  "kind": "divmod",
+                                  "bits": 8,
+                                  "a":
+                                  {"quot": true,
+                                   "kind": "divmod",
+                                   "bits": 8,
+                                   "a":
+                                   {"var": 1,
+                                    "kind":
+                                    "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 37,
+     "kind": "bindVal",
+     "hint": "z",
+     "expr":
+     {"op": {"type": "Scalar<Secp256r1>", "kind": "fromBytes"},
+      "kind": "zop",
+      "args":
+      [{"op": {"length": 32, "kind": "bytesFromNatives"},
+        "kind": "zop",
+        "args":
+        [{"op": {"kind": "reconstituteField", "bits": 8},
+          "kind": "zop",
+          "args":
+          [{"op": {"kind": "reconstituteField", "bits": 8},
+            "kind": "zop",
+            "args":
+            [{"op": {"kind": "reconstituteField", "bits": 8},
+              "kind": "zop",
+              "args":
+              [{"op": {"kind": "reconstituteField", "bits": 8},
+                "kind": "zop",
+                "args":
+                [{"op": {"kind": "reconstituteField", "bits": 8},
+                  "kind": "zop",
+                  "args":
+                  [{"op": {"kind": "reconstituteField", "bits": 8},
+                    "kind": "zop",
+                    "args":
+                    [{"op": {"kind": "reconstituteField", "bits": 8},
+                      "kind": "zop",
+                      "args":
+                      [{"op": {"kind": "reconstituteField", "bits": 8},
+                        "kind": "zop",
+                        "args":
+                        [{"op": {"kind": "reconstituteField", "bits": 8},
+                          "kind": "zop",
+                          "args":
+                          [{"op": {"kind": "reconstituteField", "bits": 8},
+                            "kind": "zop",
+                            "args":
+                            [{"op": {"kind": "reconstituteField", "bits": 8},
+                              "kind": "zop",
+                              "args":
+                              [{"op": {"kind": "reconstituteField", "bits": 8},
+                                "kind": "zop",
+                                "args":
+                                [{"op":
+                                  {"kind": "reconstituteField", "bits": 8},
+                                  "kind": "zop",
+                                  "args":
+                                  [{"op":
+                                    {"kind": "reconstituteField", "bits": 8},
+                                    "kind": "zop",
+                                    "args":
+                                    [{"op":
+                                      {"kind": "reconstituteField", "bits": 8},
+                                      "kind": "zop",
+                                      "args":
+                                      [{"op":
+                                        {"kind": "reconstituteField",
+                                         "bits": 8},
+                                        "kind": "zop",
+                                        "args":
+                                        [{"op":
+                                          {"kind": "reconstituteField",
+                                           "bits": 8},
+                                          "kind": "zop",
+                                          "args":
+                                          [{"op":
+                                            {"kind": "reconstituteField",
+                                             "bits": 8},
+                                            "kind": "zop",
+                                            "args":
+                                            [{"op":
+                                              {"kind": "reconstituteField",
+                                               "bits": 8},
+                                              "kind": "zop",
+                                              "args":
+                                              [{"op":
+                                                {"kind": "reconstituteField",
+                                                 "bits": 8},
+                                                "kind": "zop",
+                                                "args":
+                                                [{"op":
+                                                  {"kind": "reconstituteField",
+                                                   "bits": 8},
+                                                  "kind": "zop",
+                                                  "args":
+                                                  [{"op":
+                                                    {"kind":
+                                                     "reconstituteField",
+                                                     "bits": 8},
+                                                    "kind": "zop",
+                                                    "args":
+                                                    [{"op":
+                                                      {"kind":
+                                                       "reconstituteField",
+                                                       "bits": 8},
+                                                      "kind": "zop",
+                                                      "args":
+                                                      [{"op":
+                                                        {"kind":
+                                                         "reconstituteField",
+                                                         "bits": 8},
+                                                        "kind": "zop",
+                                                        "args":
+                                                        [{"op":
+                                                          {"kind":
+                                                           "reconstituteField",
+                                                           "bits": 8},
+                                                          "kind": "zop",
+                                                          "args":
+                                                          [{"op":
+                                                            {"kind":
+                                                             "reconstituteField",
+                                                             "bits": 8},
+                                                            "kind": "zop",
+                                                            "args":
+                                                            [{"op":
+                                                              {"kind":
+                                                               "reconstituteField",
+                                                               "bits": 8},
+                                                              "kind": "zop",
+                                                              "args":
+                                                              [{"op":
+                                                                {"kind":
+                                                                 "reconstituteField",
+                                                                 "bits": 8},
+                                                                "kind": "zop",
+                                                                "args":
+                                                                [{"op":
+                                                                  {"kind":
+                                                                   "reconstituteField",
+                                                                   "bits": 8},
+                                                                  "kind": "zop",
+                                                                  "args":
+                                                                  [{"op":
+                                                                    {"kind":
+                                                                     "reconstituteField",
+                                                                     "bits": 8},
+                                                                    "kind":
+                                                                    "zop",
+                                                                    "args":
+                                                                    [{"var": 7,
+                                                                      "kind":
+                                                                      "var"},
+                                                                     {"var": 8,
+                                                                      "kind":
+                                                                      "var"}]},
+                                                                   {"var": 9,
+                                                                    "kind":
+                                                                    "var"}]},
+                                                                 {"var": 10,
+                                                                  "kind":
+                                                                  "var"}]},
+                                                               {"var": 11,
+                                                                "kind":
+                                                                "var"}]},
+                                                             {"var": 12,
+                                                              "kind": "var"}]},
+                                                           {"var": 13,
+                                                            "kind": "var"}]},
+                                                         {"var": 14,
+                                                          "kind": "var"}]},
+                                                       {"var": 15,
+                                                        "kind": "var"}]},
+                                                     {"var": 16,
+                                                      "kind": "var"}]},
+                                                   {"var": 17, "kind": "var"}]},
+                                                 {"var": 18, "kind": "var"}]},
+                                               {"var": 19, "kind": "var"}]},
+                                             {"var": 20, "kind": "var"}]},
+                                           {"var": 21, "kind": "var"}]},
+                                         {"var": 22, "kind": "var"}]},
+                                       {"var": 23, "kind": "var"}]},
+                                     {"var": 24, "kind": "var"}]},
+                                   {"var": 25, "kind": "var"}]},
+                                 {"var": 26, "kind": "var"}]},
+                               {"var": 27, "kind": "var"}]},
+                             {"var": 28, "kind": "var"}]},
+                           {"var": 29, "kind": "var"}]},
+                         {"var": 30, "kind": "var"}]},
+                       {"var": 31, "kind": "var"}]},
+                     {"var": 32, "kind": "var"}]},
+                   {"var": 33, "kind": "var"}]},
+                 {"var": 34, "kind": "var"}]},
+               {"var": 35, "kind": "var"}]},
+             {"var": 36, "kind": "var"}]},
+           {"var": 0, "kind": "var"}]},
+         {"var": 6, "kind": "var"}]}]}},
+    {"var": 38,
+     "kind": "bindVal",
+     "hint": "w",
+     "expr":
+     {"op": {"kind": "inv"},
+      "kind": "zop",
+      "args": [{"var": 3, "kind": "var"}]}},
+    {"var": 39,
+     "kind": "bindVal",
+     "hint": "u1",
+     "expr":
+     {"op": {"kind": "mul"},
+      "kind": "zop",
+      "args": [{"var": 37, "kind": "var"}, {"var": 38, "kind": "var"}]}},
+    {"var": 40,
+     "kind": "bindVal",
+     "hint": "u2",
+     "expr":
+     {"op": {"kind": "mul"},
+      "kind": "zop",
+      "args": [{"var": 2, "kind": "var"}, {"var": 38, "kind": "var"}]}},
+    {"var": 41,
+     "kind": "bindVal",
+     "hint": "point",
+     "expr":
+     {"op": {"kind": "add"},
+      "kind": "zop",
+      "args":
+      [{"op": {"kind": "ecMulGen"},
+        "kind": "zop",
+        "args": [{"var": 39, "kind": "var"}]},
+       {"op": {"kind": "ecMul"},
+        "kind": "zop",
+        "args": [{"var": 4, "kind": "var"}, {"var": 40, "kind": "var"}]}]}},
+    {"outs": [42, 43],
+     "op": "intoCoords",
+     "kind": "unpack",
+     "input": {"var": 41, "kind": "var"}},
+    {"outs": [44, 45],
+     "op": "bytesIntoNatives",
+     "kind": "unpack",
+     "input":
+     {"op": {"kind": "toBytes"},
+      "kind": "zop",
+      "args": [{"var": 42, "kind": "var"}]}},
+    {"var": 46,
+     "kind": "bind",
+     "hint": "r",
+     "expr":
+     {"op": {"kind": "testEq"},
+      "kind": "zop",
+      "args":
+      [{"op": {"type": "Scalar<Secp256r1>", "kind": "fromBytes"},
+        "kind": "zop",
+        "args":
+        [{"op": {"length": 32, "kind": "bytesFromNatives"},
+          "kind": "zop",
+          "args": [{"var": 44, "kind": "var"}, {"var": 45, "kind": "var"}]}]},
+       {"var": 2, "kind": "var"}]}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "4", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals": [{"var": 46, "kind": "var"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"length": 32, "kind": "bytes"}, "name": "msgHash"},
+    {"shape":
+     {"name": "Secp256r1EcdsaSignature",
+      "kind": "struct",
+      "fields":
+      [{"type": "Scalar<Secp256r1>", "kind": "zkir"},
+       {"type": "Scalar<Secp256r1>", "kind": "zkir"}],
+      "fieldNames": ["r", "s"]},
+     "name": "sig"},
+    {"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "name": "key"}]},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "verifyLedger",
+   "inputs":
+   [0,
+    1,
+    {"var": 2, "type": "Scalar<Secp256r1>"},
+    {"var": 3, "type": "Scalar<Secp256r1>"}],
+   "body":
+   [{"range": {"n": 8, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 0, "kind": "var"}},
+    {"range": {"n": 248, "kind": "bits"},
+     "kind": "constrain",
+     "expr": {"var": 1, "kind": "var"}},
+    {"reads": [{"var": 4, "type": "Point<Secp256r1>", "enc": [5, 6, 7, 8, 9]}],
+     "ops":
+     [{"n": 0, "kind": "dup"},
+      {"pushPath": false,
+       "path":
+       [{"vals": [{"value": "3", "kind": "const"}],
+         "align": [{"length": 1, "kind": "bytes"}]}],
+       "kind": "idx",
+       "cached": false},
+      {"result":
+       [{"var": 5, "kind": "var"},
+        {"var": 6, "kind": "var"},
+        {"var": 7, "kind": "var"},
+        {"var": 8, "kind": "var"},
+        {"var": 9, "kind": "var"}],
+       "kind": "popeq",
+       "cached": false,
+       "align":
+       [{"length": 24, "kind": "bytes"},
+        {"length": 8, "kind": "bytes"},
+        {"length": 24, "kind": "bytes"},
+        {"length": 8, "kind": "bytes"},
+        {"kind": "field"}]}],
+     "kind": "ledgerTyped",
+     "guard": {"value": "1", "kind": "const"}},
+    {"msg":
+     "Secp256r1Point identity is not a permitted secp256r1EcdsaVerify verification key",
+     "kind": "assert",
+     "cond":
+     {"kind": "select",
+      "c":
+      {"op": {"kind": "testEq"},
+       "kind": "zop",
+       "args":
+       [{"var": 4, "kind": "var"},
+        {"op": {"kind": "ecMulGen"},
+         "kind": "zop",
+         "args":
+         [{"op": {"type": "Scalar<Secp256r1>", "kind": "fromBytes"},
+           "kind": "zop",
+           "args":
+           [{"op": {"kind": "toBytes"},
+             "kind": "zop",
+             "args": [{"value": "0", "kind": "const"}]}]}]}]},
+      "b": {"value": "1", "kind": "const"},
+      "a": {"value": "0", "kind": "const"}}},
+    {"var": 11,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a": {"var": 1, "kind": "var"}}},
+    {"var": 12,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a": {"var": 1, "kind": "var"}}}},
+    {"var": 13,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a": {"var": 1, "kind": "var"}}}}},
+    {"var": 14,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a": {"var": 1, "kind": "var"}}}}}},
+    {"var": 15,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a": {"var": 1, "kind": "var"}}}}}}},
+    {"var": 16,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a": {"var": 1, "kind": "var"}}}}}}}},
+    {"var": 17,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a": {"var": 1, "kind": "var"}}}}}}}}},
+    {"var": 18,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a": {"var": 1, "kind": "var"}}}}}}}}}},
+    {"var": 19,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a": {"var": 1, "kind": "var"}}}}}}}}}}},
+    {"var": 20,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a": {"var": 1, "kind": "var"}}}}}}}}}}}},
+    {"var": 21,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a": {"var": 1, "kind": "var"}}}}}}}}}}}}},
+    {"var": 22,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}},
+    {"var": 23,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}},
+    {"var": 24,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}},
+    {"var": 25,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}},
+    {"var": 26,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}},
+    {"var": 27,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}},
+    {"var": 28,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}},
+    {"var": 29,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}},
+    {"var": 30,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 31,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a": {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 32,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 33,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 34,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"var": 1, "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 35,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"var": 1,
+                               "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 36,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"var": 1,
+                                "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 37,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"var": 1,
+                                 "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 38,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"quot": true,
+                                 "kind": "divmod",
+                                 "bits": 8,
+                                 "a":
+                                 {"var": 1,
+                                  "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 39,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"quot": true,
+                                 "kind": "divmod",
+                                 "bits": 8,
+                                 "a":
+                                 {"quot": true,
+                                  "kind": "divmod",
+                                  "bits": 8,
+                                  "a":
+                                  {"var": 1,
+                                   "kind": "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 40,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": false,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"quot": true,
+                                 "kind": "divmod",
+                                 "bits": 8,
+                                 "a":
+                                 {"quot": true,
+                                  "kind": "divmod",
+                                  "bits": 8,
+                                  "a":
+                                  {"quot": true,
+                                   "kind": "divmod",
+                                   "bits": 8,
+                                   "a":
+                                   {"var": 1,
+                                    "kind":
+                                    "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 41,
+     "kind": "bind",
+     "hint": "v",
+     "expr":
+     {"quot": true,
+      "kind": "divmod",
+      "bits": 8,
+      "a":
+      {"quot": true,
+       "kind": "divmod",
+       "bits": 8,
+       "a":
+       {"quot": true,
+        "kind": "divmod",
+        "bits": 8,
+        "a":
+        {"quot": true,
+         "kind": "divmod",
+         "bits": 8,
+         "a":
+         {"quot": true,
+          "kind": "divmod",
+          "bits": 8,
+          "a":
+          {"quot": true,
+           "kind": "divmod",
+           "bits": 8,
+           "a":
+           {"quot": true,
+            "kind": "divmod",
+            "bits": 8,
+            "a":
+            {"quot": true,
+             "kind": "divmod",
+             "bits": 8,
+             "a":
+             {"quot": true,
+              "kind": "divmod",
+              "bits": 8,
+              "a":
+              {"quot": true,
+               "kind": "divmod",
+               "bits": 8,
+               "a":
+               {"quot": true,
+                "kind": "divmod",
+                "bits": 8,
+                "a":
+                {"quot": true,
+                 "kind": "divmod",
+                 "bits": 8,
+                 "a":
+                 {"quot": true,
+                  "kind": "divmod",
+                  "bits": 8,
+                  "a":
+                  {"quot": true,
+                   "kind": "divmod",
+                   "bits": 8,
+                   "a":
+                   {"quot": true,
+                    "kind": "divmod",
+                    "bits": 8,
+                    "a":
+                    {"quot": true,
+                     "kind": "divmod",
+                     "bits": 8,
+                     "a":
+                     {"quot": true,
+                      "kind": "divmod",
+                      "bits": 8,
+                      "a":
+                      {"quot": true,
+                       "kind": "divmod",
+                       "bits": 8,
+                       "a":
+                       {"quot": true,
+                        "kind": "divmod",
+                        "bits": 8,
+                        "a":
+                        {"quot": true,
+                         "kind": "divmod",
+                         "bits": 8,
+                         "a":
+                         {"quot": true,
+                          "kind": "divmod",
+                          "bits": 8,
+                          "a":
+                          {"quot": true,
+                           "kind": "divmod",
+                           "bits": 8,
+                           "a":
+                           {"quot": true,
+                            "kind": "divmod",
+                            "bits": 8,
+                            "a":
+                            {"quot": true,
+                             "kind": "divmod",
+                             "bits": 8,
+                             "a":
+                             {"quot": true,
+                              "kind": "divmod",
+                              "bits": 8,
+                              "a":
+                              {"quot": true,
+                               "kind": "divmod",
+                               "bits": 8,
+                               "a":
+                               {"quot": true,
+                                "kind": "divmod",
+                                "bits": 8,
+                                "a":
+                                {"quot": true,
+                                 "kind": "divmod",
+                                 "bits": 8,
+                                 "a":
+                                 {"quot": true,
+                                  "kind": "divmod",
+                                  "bits": 8,
+                                  "a":
+                                  {"quot": true,
+                                   "kind": "divmod",
+                                   "bits": 8,
+                                   "a":
+                                   {"var": 1,
+                                    "kind":
+                                    "var"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+    {"var": 42,
+     "kind": "bindVal",
+     "hint": "z",
+     "expr":
+     {"op": {"type": "Scalar<Secp256r1>", "kind": "fromBytes"},
+      "kind": "zop",
+      "args":
+      [{"op": {"length": 32, "kind": "bytesFromNatives"},
+        "kind": "zop",
+        "args":
+        [{"op": {"kind": "reconstituteField", "bits": 8},
+          "kind": "zop",
+          "args":
+          [{"op": {"kind": "reconstituteField", "bits": 8},
+            "kind": "zop",
+            "args":
+            [{"op": {"kind": "reconstituteField", "bits": 8},
+              "kind": "zop",
+              "args":
+              [{"op": {"kind": "reconstituteField", "bits": 8},
+                "kind": "zop",
+                "args":
+                [{"op": {"kind": "reconstituteField", "bits": 8},
+                  "kind": "zop",
+                  "args":
+                  [{"op": {"kind": "reconstituteField", "bits": 8},
+                    "kind": "zop",
+                    "args":
+                    [{"op": {"kind": "reconstituteField", "bits": 8},
+                      "kind": "zop",
+                      "args":
+                      [{"op": {"kind": "reconstituteField", "bits": 8},
+                        "kind": "zop",
+                        "args":
+                        [{"op": {"kind": "reconstituteField", "bits": 8},
+                          "kind": "zop",
+                          "args":
+                          [{"op": {"kind": "reconstituteField", "bits": 8},
+                            "kind": "zop",
+                            "args":
+                            [{"op": {"kind": "reconstituteField", "bits": 8},
+                              "kind": "zop",
+                              "args":
+                              [{"op": {"kind": "reconstituteField", "bits": 8},
+                                "kind": "zop",
+                                "args":
+                                [{"op":
+                                  {"kind": "reconstituteField", "bits": 8},
+                                  "kind": "zop",
+                                  "args":
+                                  [{"op":
+                                    {"kind": "reconstituteField", "bits": 8},
+                                    "kind": "zop",
+                                    "args":
+                                    [{"op":
+                                      {"kind": "reconstituteField", "bits": 8},
+                                      "kind": "zop",
+                                      "args":
+                                      [{"op":
+                                        {"kind": "reconstituteField",
+                                         "bits": 8},
+                                        "kind": "zop",
+                                        "args":
+                                        [{"op":
+                                          {"kind": "reconstituteField",
+                                           "bits": 8},
+                                          "kind": "zop",
+                                          "args":
+                                          [{"op":
+                                            {"kind": "reconstituteField",
+                                             "bits": 8},
+                                            "kind": "zop",
+                                            "args":
+                                            [{"op":
+                                              {"kind": "reconstituteField",
+                                               "bits": 8},
+                                              "kind": "zop",
+                                              "args":
+                                              [{"op":
+                                                {"kind": "reconstituteField",
+                                                 "bits": 8},
+                                                "kind": "zop",
+                                                "args":
+                                                [{"op":
+                                                  {"kind": "reconstituteField",
+                                                   "bits": 8},
+                                                  "kind": "zop",
+                                                  "args":
+                                                  [{"op":
+                                                    {"kind":
+                                                     "reconstituteField",
+                                                     "bits": 8},
+                                                    "kind": "zop",
+                                                    "args":
+                                                    [{"op":
+                                                      {"kind":
+                                                       "reconstituteField",
+                                                       "bits": 8},
+                                                      "kind": "zop",
+                                                      "args":
+                                                      [{"op":
+                                                        {"kind":
+                                                         "reconstituteField",
+                                                         "bits": 8},
+                                                        "kind": "zop",
+                                                        "args":
+                                                        [{"op":
+                                                          {"kind":
+                                                           "reconstituteField",
+                                                           "bits": 8},
+                                                          "kind": "zop",
+                                                          "args":
+                                                          [{"op":
+                                                            {"kind":
+                                                             "reconstituteField",
+                                                             "bits": 8},
+                                                            "kind": "zop",
+                                                            "args":
+                                                            [{"op":
+                                                              {"kind":
+                                                               "reconstituteField",
+                                                               "bits": 8},
+                                                              "kind": "zop",
+                                                              "args":
+                                                              [{"op":
+                                                                {"kind":
+                                                                 "reconstituteField",
+                                                                 "bits": 8},
+                                                                "kind": "zop",
+                                                                "args":
+                                                                [{"op":
+                                                                  {"kind":
+                                                                   "reconstituteField",
+                                                                   "bits": 8},
+                                                                  "kind": "zop",
+                                                                  "args":
+                                                                  [{"op":
+                                                                    {"kind":
+                                                                     "reconstituteField",
+                                                                     "bits": 8},
+                                                                    "kind":
+                                                                    "zop",
+                                                                    "args":
+                                                                    [{"var": 12,
+                                                                      "kind":
+                                                                      "var"},
+                                                                     {"var": 13,
+                                                                      "kind":
+                                                                      "var"}]},
+                                                                   {"var": 14,
+                                                                    "kind":
+                                                                    "var"}]},
+                                                                 {"var": 15,
+                                                                  "kind":
+                                                                  "var"}]},
+                                                               {"var": 16,
+                                                                "kind":
+                                                                "var"}]},
+                                                             {"var": 17,
+                                                              "kind": "var"}]},
+                                                           {"var": 18,
+                                                            "kind": "var"}]},
+                                                         {"var": 19,
+                                                          "kind": "var"}]},
+                                                       {"var": 20,
+                                                        "kind": "var"}]},
+                                                     {"var": 21,
+                                                      "kind": "var"}]},
+                                                   {"var": 22, "kind": "var"}]},
+                                                 {"var": 23, "kind": "var"}]},
+                                               {"var": 24, "kind": "var"}]},
+                                             {"var": 25, "kind": "var"}]},
+                                           {"var": 26, "kind": "var"}]},
+                                         {"var": 27, "kind": "var"}]},
+                                       {"var": 28, "kind": "var"}]},
+                                     {"var": 29, "kind": "var"}]},
+                                   {"var": 30, "kind": "var"}]},
+                                 {"var": 31, "kind": "var"}]},
+                               {"var": 32, "kind": "var"}]},
+                             {"var": 33, "kind": "var"}]},
+                           {"var": 34, "kind": "var"}]},
+                         {"var": 35, "kind": "var"}]},
+                       {"var": 36, "kind": "var"}]},
+                     {"var": 37, "kind": "var"}]},
+                   {"var": 38, "kind": "var"}]},
+                 {"var": 39, "kind": "var"}]},
+               {"var": 40, "kind": "var"}]},
+             {"var": 41, "kind": "var"}]},
+           {"var": 0, "kind": "var"}]},
+         {"var": 11, "kind": "var"}]}]}},
+    {"var": 43,
+     "kind": "bindVal",
+     "hint": "w",
+     "expr":
+     {"op": {"kind": "inv"},
+      "kind": "zop",
+      "args": [{"var": 3, "kind": "var"}]}},
+    {"var": 44,
+     "kind": "bindVal",
+     "hint": "u1",
+     "expr":
+     {"op": {"kind": "mul"},
+      "kind": "zop",
+      "args": [{"var": 42, "kind": "var"}, {"var": 43, "kind": "var"}]}},
+    {"var": 45,
+     "kind": "bindVal",
+     "hint": "u2",
+     "expr":
+     {"op": {"kind": "mul"},
+      "kind": "zop",
+      "args": [{"var": 2, "kind": "var"}, {"var": 43, "kind": "var"}]}},
+    {"var": 46,
+     "kind": "bindVal",
+     "hint": "point",
+     "expr":
+     {"op": {"kind": "add"},
+      "kind": "zop",
+      "args":
+      [{"op": {"kind": "ecMulGen"},
+        "kind": "zop",
+        "args": [{"var": 44, "kind": "var"}]},
+       {"op": {"kind": "ecMul"},
+        "kind": "zop",
+        "args": [{"var": 4, "kind": "var"}, {"var": 45, "kind": "var"}]}]}},
+    {"outs": [47, 48],
+     "op": "intoCoords",
+     "kind": "unpack",
+     "input": {"var": 46, "kind": "var"}},
+    {"outs": [49, 50],
+     "op": "bytesIntoNatives",
+     "kind": "unpack",
+     "input":
+     {"op": {"kind": "toBytes"},
+      "kind": "zop",
+      "args": [{"var": 47, "kind": "var"}]}},
+    {"msg": "bad ecdsa signature",
+     "kind": "assert",
+     "cond":
+     {"op": {"kind": "testEq"},
+      "kind": "zop",
+      "args":
+      [{"op": {"type": "Scalar<Secp256r1>", "kind": "fromBytes"},
+        "kind": "zop",
+        "args":
+        [{"op": {"length": 32, "kind": "bytesFromNatives"},
+          "kind": "zop",
+          "args": [{"var": 49, "kind": "var"}, {"var": 50, "kind": "var"}]}]},
+       {"var": 2, "kind": "var"}]}}],
+   "args":
+   [{"shape": {"length": 32, "kind": "bytes"}, "name": "msgHash"},
+    {"shape":
+     {"name": "Secp256r1EcdsaSignature",
+      "kind": "struct",
+      "fields":
+      [{"type": "Scalar<Secp256r1>", "kind": "zkir"},
+       {"type": "Scalar<Secp256r1>", "kind": "zkir"}],
+      "fieldNames": ["r", "s"]},
+     "name": "sig"}]},
+  {"result": {"kind": "tuple", "elems": []},
+   "proof": true,
+   "outputs": [],
+   "name": "setKey",
+   "inputs": [{"var": 0, "type": "Point<Secp256r1>"}],
+   "body":
+   [{"outs": [1, 2, 3, 4, 5],
+     "op": "encode",
+     "kind": "unpack",
+     "input": {"var": 0, "kind": "var"}},
+    {"reads": [],
+     "ops":
+     [{"value":
+       {"vals": [{"value": "3", "kind": "const"}],
+        "align": [{"length": 1, "kind": "bytes"}]},
+       "storage": false,
+       "kind": "push"},
+      {"value":
+       {"vals":
+        [{"var": 1, "kind": "var"},
+         {"var": 2, "kind": "var"},
+         {"var": 3, "kind": "var"},
+         {"var": 4, "kind": "var"},
+         {"var": 5, "kind": "var"}],
+        "align":
+        [{"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"length": 24, "kind": "bytes"},
+         {"length": 8, "kind": "bytes"},
+         {"kind": "field"}]},
+       "storage": true,
+       "kind": "push"},
+      {"n": 1, "kind": "ins", "cached": false}],
+     "kind": "ledger",
+     "guard": {"value": "1", "kind": "const"}}],
+   "args":
+   [{"shape": {"type": "Point<Secp256r1>", "kind": "zkir"}, "name": "key"}]}]}

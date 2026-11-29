@@ -336,6 +336,45 @@ exactly these differences undone has Damp's key. `burn`, `keepOnly` (a
 run-time recipient: no constant select) and every other circuit match byte
 for byte.
 
+### Outside the token library
+
+Three more differences are handled the same way, for circuits of the typed
+and cryptographic examples (`Examples/Secp256k1.lean`, `Examples/Ed25519.lean`,
+`Examples/ZkirFull.lean`). The numbers are those of `test/zkir-normalize.py`.
+
+4. **A typed key of a membership query.** A typed value (a point, a scalar of
+   a foreign curve) is turned into field elements by an `encode` where the
+   ledger takes it. For `Map.member` and `Set.member` compactc first declares
+   the query's result (`public_input`) and then encodes the key; Damp encodes
+   the key where it is handed to the query, before the query's instructions.
+   The instructions are the same, in another order, and the order is part of
+   the key. `test/zkir-normalize.py` moves such an `encode` in front of the
+   `public_input`s it follows. `secp256k1.keyKnown`. (For a Jubjub point the
+   two orders give the same key: `zkir_full.setMember` matches as it is.)
+5. **The top byte of a limb.** compactc reads byte `k` of a limb as the
+   quotient by `2 ^ 8k` and then that quotient's remainder by `2 ^ 8`, two
+   `div_mod_power_of_two`. For the top byte of a limb the quotient is already
+   below `2 ^ 8`, because the limb was range-checked on input
+   (`constrain_bits`), so the second instruction can only return it unchanged.
+   Damp's default level has the bound and uses the quotient itself (rule 2 of
+   `Damp/Optimize/Bounds.lean`, proved in `Circuit.bounds_sound`).
+   `test/zkir-normalize.py` drops a `div_mod_power_of_two` by `2 ^ bits` of a
+   value the preceding `constrain_bits` and `div_mod_power_of_two` bound below
+   `2 ^ bits`, when nothing reads its quotient. `zkir_full.reverse4` (byte 3
+   of a `Bytes<4>` checked to 32 bits: one instruction), `zkir_full.sliceAcross`
+   (byte 30 of a limb checked to 248 bits: one), `zkir_full.sliceTail` (byte
+   30 of the low limb, and the only byte of a top limb checked to 8 bits: two).
+6. **The negation of a constant.** `ed25519Verify` tests the low bit of a
+   byte by subtracting 128, 64, …, 2 where it can; compactc computes each
+   `-128`, … with a `neg` instruction, 7 per test and 14 in a circuit. Damp's
+   default level folds the negation of a constant (`mkNeg` of
+   `Damp/Optimize/Simplify.lean`) and writes the constant.
+   `test/zkir-normalize.py` replaces a `neg` of a constant by the negated
+   constant. `ed25519.verifyArg`, `ed25519.verifyLedger`.
+
+All six give `ok~`. With `--no-opt` Damp emits compactc's instructions for the
+circuits of 5 and 6, and their keys are compactc's.
+
 ## Skipped
 
 - `claimContractCall` (contract-to-contract calls) and the shielded/dust token

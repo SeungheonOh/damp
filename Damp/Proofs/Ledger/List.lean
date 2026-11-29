@@ -26,13 +26,14 @@ def listRepr : List AV → SV
   | x :: xs => .array [.cell x, listRepr xs, .cell (AV.ofU64 (xs.length + 1))]
 
 theorem alignOf_maybe (α : Type) [Value α] : alignOf (Maybe α) = .bytes 1 :: alignOf α := by
-  show (Shape.tysList [.prim .bool, Value.shape α]).map Ty.align = .bytes 1 :: ((Value.shape α).tys).map Ty.align
+  show (Shape.tysList [.prim .bool, Value.shape α]).flatMap Ty.aligns
+    = .bytes 1 :: ((Value.shape α).tys).flatMap Ty.aligns
   simp [Shape.tysList, Shape.tys, Ty.align]
 
 theorem aV_one_size : (⟨[.bytes 1], [1]⟩ : AV).size = 2 := by decide
 
 section
-variable {α : Type} [Value α] (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState)
+variable {α : Type} [Value α] [Value.Native α] (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState)
   (fields : List SV) (l : LedgerList α)
 
 /-- `pushFront x`: the list `xs` becomes `xv :: xs`, `xv` the stored `x`.
@@ -47,7 +48,7 @@ theorem LedgerList.pushFront_spec (x : α) (vs : List Fr) (xv : AV) (xs : List A
   have he : emitted (l.pushFront x) = some [.idx false true l.path, .dup 0, .idx false false [fieldKey 2],
       .addi (.const 1), .pushState true (.array [.cell (alignedOf x), .null, .null]), .swap 0,
       .push false (fieldKey 2), .swap 0, .ins true 1, .swap 0, .push false (fieldKey 1), .swap 0,
-      .ins true (l.path.length + 1)] := rfl
+      .ins true (l.path.length + 1)] := by ledger_rfl
   rw [he, hpath]
   rw [evalList_eq_mapM] at hx
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt l.index]⟩], .dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt 2]⟩],
@@ -83,7 +84,7 @@ theorem LedgerList.popFront_spec (y : AV) (ys : List AV)
     ∃ req, (emitted l.popFront).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField l.index (listRepr ys)) := by
   have he : emitted l.popFront = some [.idx false true l.path, .idx false false [fieldKey 1],
-      .ins true l.path.length] := rfl
+      .ins true l.path.length] := by ledger_rfl
   rw [he, hpath]
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt l.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 1]⟩],
       .ins true 1], ?_, ?_⟩
@@ -106,7 +107,7 @@ theorem LedgerList.popFront_nil
     ∃ req, (emitted l.popFront).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField l.index .null) := by
   have he : emitted l.popFront = some [.idx false true l.path, .idx false false [fieldKey 1],
-      .ins true l.path.length] := rfl
+      .ins true l.path.length] := by ledger_rfl
   rw [he, hpath]
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt l.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 1]⟩],
       .ins true 1], ?_, ?_⟩
@@ -128,7 +129,7 @@ theorem LedgerList.length_spec (xs : List AV)
     ∃ req, (emitted l.length).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofNat xs.length], σ) := by
   have he : l.length = ledgerRead Uint64 (fun es =>
-      [.dup 0, .idx false false l.path, .idx false false [fieldKey 2], .popeq true [.bytes 8] es]) := rfl
+      [.dup 0, .idx false false l.path, .idx false false [fieldKey 2], .popeq true [.bytes 8] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt l.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 2]⟩],
       .popeq true [.bytes 8] []], ?_, ?_⟩
@@ -160,7 +161,7 @@ theorem LedgerList.isEmpty_spec (xs : List AV)
       ledgerOracle H req σ = some ([Fr.ofBool (decide (xs = []))], σ) := by
   have he : l.isEmpty = ledgerRead Boolean (fun es =>
       [.dup 0, .idx false false l.path, .idx false false [fieldKey 1], .type, .push false (fieldKey 1), .eq,
-       .popeq true [.bytes 1] es]) := rfl
+       .popeq true [.bytes 1] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt l.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 1]⟩],
       .type, .push false ⟨[.bytes 1], [Fr.ofInt 1]⟩, .eq, .popeq true [.bytes 1] []], ?_, ?_⟩
@@ -195,7 +196,7 @@ theorem LedgerList.resetToDefault_spec
     (hi : l.index < fields.length) (hb : l.index < 256) (hwf : σ.WF) :
     ∃ req, (emitted l.resetToDefault).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField l.index (listRepr [])) := by
-  have he : emitted l.resetToDefault = some (resetOps l.path LedgerList.initial) := rfl
+  have he : emitted l.resetToDefault = some (resetOps l.path LedgerList.initial) := by ledger_rfl
   rw [he, hpath]
   refine ⟨[.push false ⟨[.bytes 1], [Fr.ofInt l.index]⟩,
     .pushState true (.array [.null, .null, .cell ⟨[.bytes 8], [0]⟩]), .ins false 1], ?_, ?_⟩
@@ -209,7 +210,7 @@ theorem LedgerList.resetToDefault_spec
     vm_simp [hb, hk, hz, hwf, hst, hi, SV.ofLit, SV.ofLitList, listRepr, LedgerState.setField]
 
 /-- The request `head` sends, with the operands of `none` (`zs`) evaluated. -/
-def headReq (i : Nat) (α : Type) [Value α] (zs : List Fr) : List (Op Fr) :=
+def headReq (i : Nat) (α : Type) [Value α] [Value.Native α] (zs : List Fr) : List (Op Fr) :=
   [.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt i]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 0]⟩],
    .dup 0, .type, .push false ⟨[.bytes 1], [Fr.ofInt 1]⟩, .eq, .branch 4, .push false ⟨[.bytes 1], [Fr.ofInt 1]⟩,
    .swap 0, .concat (2 + maxAlignedSize (alignOf α)), .jmp 2, .pop, .push false ⟨alignOf (Maybe α), zs⟩,
@@ -221,7 +222,7 @@ theorem LedgerList.head_req (zs : List Fr) (hpath : l.path = [fieldKey l.index])
   have he : l.head = ledgerRead (Maybe α) (fun es => [.dup 0, .idx false false l.path, .idx false false [fieldKey 0],
       .dup 0, .type, .push false (fieldKey 1), .eq, .branch 4, .push false (fieldKey 1), .swap 0,
       .concat (2 + maxAlignedSize (alignOf α)), .jmp 2, .pop, .push false (alignedOf (Maybe.none : Maybe α)),
-      .popeq true (alignOf (Maybe α)) es]) := rfl
+      .popeq true (alignOf (Maybe α)) es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   rw [evalList_eq_mapM] at hz
   obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn

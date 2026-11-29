@@ -73,6 +73,8 @@ the branch it is in runs.
 | Compact | Damp | Emitted |
 |---|---|---|
 | `b as Field`, `b : Bytes<n>`, n ≤ 31 | `b.toField` | nothing |
+| `b as Field`, `b : Bytes<n>`, 32 ≤ n ≤ 62 | `b.toField` | one `reconstitute_field` |
+| `b as Field`, `b : Bytes<n>`, any n | `b.asField` | checks that the limbs above the low two are 0, then as `toField` |
 | `x as Bytes<n>`, `x : Field` or `Uint`, n ≤ 31 | `x.toBytes n` | a check of `8n` bits |
 | `x as Bytes<n>`, n ≥ 32 | `x.toBytes n` | one division by 2^248 |
 | `b as Uint<..k>` | `b.toUint k` | a check, as `Field.toUint` |
@@ -86,9 +88,12 @@ the branch it is in runs.
 These are compactc's instructions, less a `copy` compactc makes of a value it
 checks; `Vector<n, Uint<8>> as Bytes<n>` uses a `mul` and an `add` per byte
 where compactc uses one `reconstitute_field` (which costs more rows: it range
-checks its operands again). `Bytes<n> as Field` for n ≥ 32 is not supported:
-compactc checks that the value does not overflow the field, and the IR has no
-expression for that check; the circuit is rejected with that message.
+checks its operands again). `Bytes<n> as Field` for n ≥ 32 is compactc's one
+`reconstitute_field` of the top limb and the low one, which fails when the
+value is not below the field's order (`b32_to_field` in `Examples/Casts.lean`,
+`bytesToField` in `Examples/ZkirFull.lean`). A value of more than two limbs
+(n ≥ 63) is converted with the action `b.asField`; `b.toField` on one is
+reported when the circuit is checked.
 `Examples/Casts.lean` compares each cast with compactc's output.
 
 A numeral is accepted wherever a `Uint` or `Field` is expected. One that does

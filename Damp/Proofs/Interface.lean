@@ -32,6 +32,7 @@ counterexample.
 import Damp.Lang.Contract
 import Damp.IR.Semantics
 import Damp.Proofs.Field
+import Damp.Proofs.Interface.Slots
 
 namespace Damp
 open IR
@@ -145,6 +146,75 @@ theorem Expr.eval_sel' {c a b : Expr} {u : Bool} {x y : Fr} (hc : c.eval p env =
     (ha : a.eval p env = some x) (hb : b.eval p env = some y) :
     (Expr.sel c a b).eval p env = some (if u then x else y) := by
   rw [Expr.eval_sel]; exact Expr.eval_select hc ha hb
+
+/-! ### Slots that hold field elements
+
+A typed slot is compared with `test_eq` and selected with `cond_select`
+through `Expr.zop`. On values that are field elements these compute what `eq`
+and `select` compute, so what is proved about field elements below holds
+whatever the wire types of a value's slots are. -/
+
+/-- An expression that evaluates to a field element evaluates, as a value, to that element. -/
+theorem Expr.evalVal_of_eval {e : Expr} {x : Fr} (h : e.eval p env = some x) :
+    e.evalVal p env = some (.native x) := by
+  unfold IR.Expr.eval at h
+  cases hv : e.evalVal p env with
+  | none => simp [hv] at h
+  | some v => cases v <;> simp_all
+
+/-- And conversely. -/
+theorem Expr.eval_of_evalVal {e : Expr} {x : Fr} (h : e.evalVal p env = some (.native x)) :
+    e.eval p env = some x := by
+  simp [IR.Expr.eval, h]
+
+/-- `test_eq` of two field elements. -/
+theorem Expr.eval_testEq {a b : Expr} {x y : Fr} (ha : a.eval p env = some x) (hb : b.eval p env = some y) :
+    (Expr.zop .testEq [a, b]).eval p env = some (Fr.ofBool (x = y)) := by
+  simp [IR.Expr.eval, Expr.evalVal, Expr.evalValList, Expr.evalVal_of_eval ha, Expr.evalVal_of_eval hb, ZOp.eval,
+    Zkir.testEqVal]
+
+/-- `cond_select` between two field elements. -/
+theorem Expr.eval_condSelect {c a b : Expr} {cv x y : Fr} (hc : c.eval p env = some cv)
+    (ha : a.eval p env = some x) (hb : b.eval p env = some y) :
+    (Expr.zop .condSelect [c, a, b]).eval p env = (asBool cv).map fun t => if t then x else y := by
+  simp only [IR.Expr.eval, Expr.evalVal, Expr.evalValList, Expr.evalVal_of_eval hc, Expr.evalVal_of_eval ha,
+    Expr.evalVal_of_eval hb, ZOp.eval, Option.bind_eq_bind, Option.bind_some, Option.pure_def,
+    Zkir.Value.asNative, Zkir.selectVal]
+  cases asBool cv <;> rfl
+
+/-- Equality of two slots that hold field elements, whatever the wire type says. -/
+theorem Expr.eval_eqTy (ty : Zkir.IrType) {a b : Expr} {x y : Fr} (ha : a.eval p env = some x)
+    (hb : b.eval p env = some y) : (Expr.eqTy ty a b).eval p env = some (Fr.ofBool (x = y)) := by
+  have hz := Expr.eval_testEq ha hb
+  cases ty with
+  | wire w => cases w <;> first | exact hz | simp [Expr.eqTy, ha, hb]
+  | bytes _ => exact hz
+
+/-- Selection between two slots that hold field elements, whatever the wire
+    type says, unless it says a byte string (which the interface refuses to
+    select between: `Expr.selTy`). -/
+theorem Expr.eval_selTy (ty : Zkir.IrType) (hty : ∀ n, ty ≠ .bytes n) {c a b : Expr} {u : Bool} {x y : Fr}
+    (hc : c.eval p env = some (Fr.ofBool u)) (ha : a.eval p env = some x) (hb : b.eval p env = some y) :
+    (Expr.selTy ty c a b).eval p env = some (if u then x else y) := by
+  have hz : (match c with
+      | .select s (.const 0) (.const 1) => Expr.zop .condSelect [s, b, a]
+      | c => Expr.zop .condSelect [c, a, b]).eval p env = some (if u then x else y) := by
+    split
+    · rename_i s
+      simp only [IR.Expr.eval_select, IR.Expr.eval_const] at hc
+      cases hs : s.eval p env with
+      | none => simp [hs] at hc
+      | some sv =>
+        cases hq : asBool sv with
+        | none => simp [hs, hq] at hc
+        | some t =>
+          simp only [hs, hq, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at hc
+          rw [Expr.eval_condSelect hs hb ha, hq]
+          cases t <;> cases u <;> first | rfl | exact absurd hc (by decide)
+    · rw [Expr.eval_condSelect hc ha hb, asBool_ofBool]; rfl
+  cases ty with
+  | wire w => cases w <;> first | exact hz | exact Expr.eval_sel' hc ha hb
+  | bytes n => exact absurd rfl (hty n)
 
 /-- `¬ (y < x)` as a Boolean is `x ≤ y`. -/
 theorem Bool.not_decide_lt (x y : Nat) : (!decide (y < x)) = decide (x ≤ y) := by
@@ -481,16 +551,16 @@ theorem select_uint_is {m x y : Nat} {c : Boolean} {a b : Uint m} {u : Bool} (hm
     (hc : Boolean.Is p env c u) (ha : Uint.Is p env a x) (hb : Uint.Is p env b y) :
     Uint.Is p env (select c a b) (if u then x else y) := by
   have := Expr.eval_sel' hc ha.2 hb.2
-  have e : (select c a b).expr.eval p env = (Expr.sel c.expr a.expr b.expr).eval p env :=
-    Uint.capped_eval hm _
+  have e : (select c a b).expr.eval p env = (Expr.sel c.expr a.expr b.expr).eval p env := by
+    rw [select_native]; exact Uint.capped_eval hm _
   cases u
   · exact ⟨hb.1, e.trans this⟩
   · exact ⟨ha.1, e.trans this⟩
 
 /-- Past Compact's limit, `select` on `Uint m` has no value (like every way of making one). -/
 theorem select_uint_too_large {m : Nat} (c : Boolean) (a b : Uint m) (hm : ¬ m ≤ Uint.maxBound) :
-    (select c a b).expr.eval p env = none :=
-  Uint.capped_eval_of_gt hm _
+    (select c a b).expr.eval p env = none := by
+  rw [select_native]; exact Uint.capped_eval_of_gt hm _
 
 /-! ## `Field` -/
 
@@ -964,6 +1034,10 @@ theorem valueRanges_uint (m : Nat) : Value.ranges (Uint m) = [some (uintRange m)
   show Shape.ranges (.prim (.uint m)) = _
   simp [Shape.ranges, Shape.tys, ranges_uint]
 
+/-- A `Uint m` is one field-element slot, checked against `uintRange m`. -/
+theorem valueSlots_uint (m : Nat) : Value.slots (Uint m) = [(.native, some (uintRange m))] := by
+  rw [Value.slots_native, valueRanges_uint]; rfl
+
 /-- Asking for a `Uint m` appends one witness statement reading a fresh variable checked
     against the `Uint m` range. -/
 theorem askWitness_uint_run {m : Nat} (hm : m ≤ Uint.maxBound) (name : String) (args : List Expr)
@@ -972,8 +1046,8 @@ theorem askWitness_uint_run {m : Nat} (hm : m ≤ Uint.maxBound) (name : String)
       (⟨.var s.«next»⟩, { s with
         «next» := s.«next» + 1
         stmts := s.stmts.push (.witness s.guard name args [(s.«next», some (uintRange m))] (.prim (.uint m))) }) := by
-  unfold askWitness
-  simp only [valueRanges_uint]
+  unfold askWitness allocSlots
+  simp only [valueSlots_uint]
   show (do let x ← checkUintBounds [.uint m]; pure (⟨Uint.capped m (.var s.«next»)⟩ : Uint m) : CircuitM _).run
     { s with «next» := s.«next» + 1, stmts := _ } = _
   rw [CircuitM.bind_run, checkUintBounds_uint_run hm, Uint.capped_of_le hm]; rfl
@@ -981,8 +1055,8 @@ theorem askWitness_uint_run {m : Nat} (hm : m ≤ Uint.maxBound) (name : String)
 /-- Asking for a `Uint m` past Compact's limit records an error, so the circuit is not emitted. -/
 theorem askWitness_uint_error {m : Nat} (hm : ¬ m ≤ Uint.maxBound) (name : String) (args : List Expr)
     (s : Build) : ((askWitness name (Uint m) args).run s).2.errors = s.errors.push (Uint.tooLarge m) := by
-  unfold askWitness
-  simp only [valueRanges_uint]
+  unfold askWitness allocSlots
+  simp only [valueSlots_uint]
   show ((do let x ← checkUintBounds [.uint m]; pure (⟨Uint.capped m (.var s.«next»)⟩ : Uint m) : CircuitM _).run
     { s with «next» := s.«next» + 1, stmts := _ }).2.errors = _
   rw [CircuitM.bind_run, checkUintBounds_uint_run_gt hm]; rfl
@@ -1088,7 +1162,7 @@ theorem mkCircuit_uint_first {m : Nat} {φ : Type} [CircuitFn φ] (name : String
     ∃ rest, (mkCircuit name names f).inputs =
       { name := names.headD "arg", var := 0, range := some (uintRange m) } :: rest := by
   unfold mkCircuit
-  simp only [CircuitFn.build, valueRanges_uint]
+  simp only [CircuitFn.build, valueSlots_uint]
   exact ⟨_, rfl⟩
 
 /-- The first input of a circuit whose first argument is a `Boolean` is variable 0 with the
@@ -1159,6 +1233,28 @@ theorem evalList_zipWith_eq : ∀ (es fs : List Expr) (xs ys : List Fr),
     have ih := evalList_zipWith_eq es fs xs' ys' hes hfs
     simp [Expr.evalList, he, hf, ih]
 
+/-- The same for slots of any wire types, as long as they hold field elements. -/
+theorem evalList_zipWith_eqTy : ∀ (es fs : List Expr) (tys : List Zkir.IrType) (xs ys : List Fr),
+    Expr.evalList p env es = some xs → Expr.evalList p env fs = some ys →
+    Expr.evalList p env
+        (List.zipWith (fun (x : Expr × Zkir.IrType) y => Expr.eqTy x.2 x.1 y) (withTys es tys) fs) =
+      some ((List.zipWith (fun x y => decide (x = y)) xs ys).map Fr.ofBool)
+  | [], _, _, xs, _, h, _ => by
+    simp only [Expr.evalList, Option.some.injEq] at h; subst h; rfl
+  | _ :: _, [], tys, _, ys, _, h => by
+    simp only [Expr.evalList, Option.some.injEq] at h; subst h
+    cases tys <;> simp [withTys, Expr.evalList]
+  | e :: es, f :: fs, tys, xs, ys, hx, hy => by
+    obtain ⟨x, xs', he, hes, rfl⟩ := evalList_cons.1 hx
+    obtain ⟨y, ys', hf, hfs, rfl⟩ := evalList_cons.1 hy
+    cases tys with
+    | nil =>
+      have ih := evalList_zipWith_eqTy es fs [] xs' ys' hes hfs
+      simp [withTys, Expr.evalList, Expr.eval_eqTy _ he hf, ih]
+    | cons t ts =>
+      have ih := evalList_zipWith_eqTy es fs ts xs' ys' hes hfs
+      simp [withTys, Expr.evalList, Expr.eval_eqTy _ he hf, ih]
+
 /-- Folding Boolean expressions with `select acc e 0` is their conjunction. -/
 theorem eval_foldl_and : ∀ (es : List Expr) (acc : Expr) (b : Bool) (bs : List Bool),
     acc.eval p env = some (Fr.ofBool b) → Expr.evalList p env es = some (bs.map Fr.ofBool) →
@@ -1196,10 +1292,10 @@ theorem valueEq_is {α : Type} [Value α] {a b : α} {xs ys : List Fr}
     (ha : Expr.evalList p env (Value.toExprs a) = some xs) (hb : Expr.evalList p env (Value.toExprs b) = some ys)
     (hl : xs.length = ys.length) :
     Boolean.Is p env (valueEq a b) (decide (xs = ys)) := by
-  have hz := evalList_zipWith_eq _ _ _ _ ha hb
+  have hz := evalList_zipWith_eqTy _ _ (Value.slotTys α) _ _ ha hb
   rw [← all_zipWith_eq xs ys hl]
-  unfold valueEq Boolean.Is
-  generalize List.zipWith Expr.eq (Value.toExprs a) (Value.toExprs b) = zs at hz
+  unfold valueEq Boolean.Is Value.typed
+  generalize List.zipWith _ (withTys (Value.toExprs a) (Value.slotTys α)) (Value.toExprs b) = zs at hz
   generalize List.zipWith (fun x y => decide (x = y)) xs ys = bs at hz
   cases zs with
   | nil =>

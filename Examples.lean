@@ -10,6 +10,12 @@ import Examples.Structures
 import Examples.StructuresNested
 import Examples.Tokens
 import Examples.Tuned
+import Examples.CryptoHashes
+import Examples.Jubjub
+import Examples.Secp256k1
+import Examples.Secp256r1
+import Examples.Ed25519
+import Examples.ZkirFull
 import Examples.Calls
 import Examples.CallsPlain
 import Examples.Diagnostics

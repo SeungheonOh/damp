@@ -35,9 +35,10 @@ theorem askWitness0_run {α : Type} [Value α] (hw0 : Value.width α = 0) (name 
     ((askWitness name α args).run s).2.next = s.next ∧
       ((askWitness name α args).run s).2.guard = s.guard ∧
       ((askWitness name α args).run s).2.stmts.toList = s.stmts.toList ++ [.witness s.guard name args [] (Value.shape α)] := by
+  have : Value.Native α := .of_width_zero hw0
   obtain ⟨-, h2, h3, h4⟩ := askWitness_run name α args s
   have hr : Value.ranges α = [] := by
-    have : (Value.ranges α).length = 0 := hw0
+    have : (Value.ranges α).length = 0 := Value.width_native.symm.trans hw0
     exact List.eq_nil_of_length_eq_zero this
   refine ⟨by rw [h2, hw0]; rfl, h3, ?_⟩
   rw [h4, hw0, hr]; rfl
@@ -158,7 +159,7 @@ theorem XRuns.askWitness0G_iso {α : Type} [Value α] {w : String → List Fr �
   | false =>
     exact (XRuns.askWitness0_off hw0 name hg).conseq (by simp) fun _ _ _ _ h => ⟨h.2, by simpa using h.1⟩
 
-theorem XRuns.askWitness_iso {α : Type} [Value α] {w : String → List Fr → ω → Option (List Fr × ω)}
+theorem XRuns.askWitness_iso {α : Type} [Value α] [Value.Native α] {w : String → List Fr → ω → Option (List Fr × ω)}
     (hO : O.witness = Exec.liftWitness w) (hrt : Value.RoundTrip α) (name : String) {args : List Expr}
     {argVals : List Fr} {s : Build} {st : Exec.State ω σ} (hw : 0 < Value.width α)
     (hg : GuardIs p s st.runState true) (hargs : Expr.evalList p st.env args = some argVals) :
@@ -195,7 +196,7 @@ theorem XRuns.ledgerOpG {ops : List (Impact.Op Expr)} {s : Build} {st : Exec.Sta
 
 /-- **A reading operation under a guard meaning `gb`**: on, as
     `XRuns.ledgerRead`; off, the result is zeros and the ledger is unchanged. -/
-theorem XRuns.ledgerReadG {α : Type} [Value α] (hrt : Value.RoundTrip α) {mk : List Expr → List (Impact.Op Expr)}
+theorem XRuns.ledgerReadG {α : Type} [Value α] [Value.Native α] (hrt : Value.RoundTrip α) {mk : List Expr → List (Impact.Op Expr)}
     (hmk : ReadOps mk) {s : Build} {st : Exec.State ω σ} {gb : Bool} {res : Option (List Fr × σ)}
     (hw : 0 < Value.width α) (hg : GuardIs p s st.runState gb)
     (hreq : ∀ e, Agree s.next st.env e → Ledger.ReadsNative α e →
@@ -363,7 +364,7 @@ theorem Quiet.castTo {m : Nat} (a : Uint m) (k : Nat) : Quiet (a.castTo k) := by
 
 /-- `val x` (`const y := x`), as an `XRuns`: the result means what `x` meant,
     nothing else changes. -/
-theorem XRuns.val {α : Type} [Value α] (hrt : Value.RoundTrip α) {x : α} {xs : List Fr} (hint : String)
+theorem XRuns.val {α : Type} [Value α] [Value.Native α] (hrt : Value.RoundTrip α) {x : α} {xs : List Fr} (hint : String)
     {s : Build} {st : Exec.State ω σ} (hlen : (Value.toExprs x).length = Value.width α)
     (hx : Stable s.next st.env (fun e => Value.Is p e x xs)) :
     XRuns p O (Damp.val x hint) s st True (fun r e w l => Value.Is p e r xs ∧ w = st.private_ ∧ l = st.ledger) :=
@@ -377,21 +378,21 @@ def Value.Shaped {α : Type} [Value α] (r : α) : Prop := ∃ es : List Expr, e
 
 theorem val_run_fst {α : Type} [Value α] (x : α) (hint : String) (s : Build) :
     ((Damp.val x hint).run s).1 = Value.ofExprs (argVars s.next (Value.toExprs x).length) := by
-  obtain ⟨r1, -, -, -⟩ := valLoop_run hint (Value.toExprs x) s
-  show ((valLoop hint (Value.toExprs x) >>= fun vs => Pure.pure (Value.ofExprs vs)).run s).1 = _
-  rw [CircuitM.bind_run]; rw [← r1]; rfl
+  obtain ⟨r1, -, -, -⟩ := valLoop_run hint (Value.typed x) s
+  show ((valLoop hint (Value.typed x) >>= fun vs => Pure.pure (Value.ofExprs vs)).run s).1 = _
+  rw [CircuitM.bind_run, ← Value.typed_length, ← r1]; rfl
 
 theorem val_shaped {α : Type} [Value α] (x : α) (hint : String) (s : Build)
     (hlen : (Value.toExprs x).length = Value.width α) : Value.Shaped ((Damp.val x hint).run s).1 :=
   ⟨_, by simp [argVars, hlen], val_run_fst x hint s⟩
 
-theorem ledgerRead_shaped (α : Type) [Value α] (mk : List Expr → List (Impact.Op Expr)) (s : Build) :
+theorem ledgerRead_shaped (α : Type) [Value α] [Value.Native α] (mk : List Expr → List (Impact.Op Expr)) (s : Build) :
     Value.Shaped ((ledgerRead α mk).run s).1 := by
   rw [ledgerRead_run]; exact ⟨_, by simp [readVarsAt], rfl⟩
 
 theorem askWitness_shaped (name : String) (α : Type) [Value α] (args : List Expr) (s : Build) :
     Value.Shaped ((askWitness name α args).run s).1 := by
-  rw [(askWitness_run name α args s).1]; exact ⟨_, by simp, rfl⟩
+  rw [(askWitness_run_slots name α args false s).1]; exact ⟨_, by simp, rfl⟩
 
 /-- A fact about the result a computation builds can be added to its description. -/
 theorem XRuns.addResult {α : Type} {m : CircuitM α} {s : Build} {st : Exec.State ω σ} {ok : Prop}

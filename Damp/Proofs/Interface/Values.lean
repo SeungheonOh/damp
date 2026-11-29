@@ -52,6 +52,34 @@ theorem evalList_zipWith_sel {c : Expr} {u : Bool} (hc : c.eval p env = some (Fr
   | [], _ :: _, _, _, hl, _, _ => by simp at hl
   | _ :: _, [], _, _, hl, _, _ => by simp at hl
 
+/-- The same for slots of any wire types but a byte string's, as long as they hold field elements. -/
+theorem evalList_zipWith_selTy {c : Expr} {u : Bool} (hc : c.eval p env = some (Fr.ofBool u)) :
+    ∀ (as bs : List Expr) (tys : List Zkir.IrType) (xs ys : List Fr),
+    (∀ t ∈ tys, ∀ n, t ≠ Zkir.IrType.bytes n) → as.length = bs.length →
+    Expr.evalList p env as = some xs → Expr.evalList p env bs = some ys →
+    Expr.evalList p env
+        (List.zipWith (fun (x : Expr × Zkir.IrType) y => Expr.selTy x.2 c x.1 y) (withTys as tys) bs) =
+      some (if u then xs else ys)
+  | [], [], _, xs, ys, _, _, ha, hb => by
+    simp [Expr.evalList] at ha hb; subst ha hb; cases u <;> rfl
+  | a :: as, b :: bs, tys, xs, ys, ht, hl, ha, hb => by
+    obtain ⟨x, xs', hx, hxs, rfl⟩ := evalList_cons.1 ha
+    obtain ⟨y, ys', hy, hys, rfl⟩ := evalList_cons.1 hb
+    cases tys with
+    | nil =>
+      have ih := evalList_zipWith_selTy hc as bs [] xs' ys' ht (by simpa using hl) hxs hys
+      simp only [withTys, List.zipWith_cons_cons, Expr.evalList,
+        Expr.eval_selTy Zkir.IrType.native (by intro n h; cases h) hc hx hy, ih]
+      cases u <;> rfl
+    | cons t ts =>
+      have ih := evalList_zipWith_selTy hc as bs ts xs' ys' (fun t' h' => ht t' (List.mem_cons_of_mem _ h'))
+        (by simpa using hl) hxs hys
+      simp only [withTys, List.zipWith_cons_cons, Expr.evalList,
+        Expr.eval_selTy _ (ht t (List.mem_cons_self ..)) hc hx hy, ih]
+      cases u <;> rfl
+  | [], _ :: _, _, _, _, _, hl, _, _ => by simp at hl
+  | _ :: _, [], _, _, _, _, hl, _, _ => by simp at hl
+
 /-! ## Reading a value back -/
 
 /-- A value of a type that round-trips, flattened and read back, means what it meant. -/
@@ -62,16 +90,17 @@ theorem Value.ofExprs_toExprs_is {α : Type} [Value α] (h : Value.RoundTrip α)
 
 /-! ## `select` on every type -/
 
-/-- **`select` on any `Value` type** picks by its condition, elementwise, given both sides have
-    the type's width. -/
-theorem select_is {α : Type} [Value α] (h : Value.RoundTrip α) {c : Boolean} {u : Bool} {a b : α}
+/-- **`select` on any `Value` type made of field elements** picks by its
+    condition, elementwise, given both sides have the type's width. -/
+theorem select_is {α : Type} [Value α] [Value.Native α] (h : Value.RoundTrip α) {c : Boolean} {u : Bool} {a b : α}
     {xs ys : List Fr} (hc : Boolean.Is p env c u)
     (hla : (Value.toExprs a).length = Value.width α) (hlb : (Value.toExprs b).length = Value.width α)
     (ha : Value.Is p env a xs) (hb : Value.Is p env b ys) :
     Value.Is p env (select c a b) (if u then xs else ys) := by
   unfold Value.Is select
-  rw [h _ (by simp [List.length_zipWith, hla, hlb]) p env]
-  exact evalList_zipWith_sel hc _ _ _ _ (hla.trans hlb.symm) ha hb
+  rw [h _ (by simp [List.length_zipWith, Value.typed_length, hla, hlb]) p env]
+  exact evalList_zipWith_selTy hc _ _ _ _ _
+    (fun t ht n hn => by rw [Value.slotTys_native t ht] at hn; cases hn) (hla.trans hlb.symm) ha hb
 
 /-! ## Tuples -/
 
@@ -137,10 +166,10 @@ theorem Maybe.some_isSome {α : Type} [Value α] (x : α) : Boolean.Is p env (Ma
 theorem Maybe.some_value {α : Type} [Value α] (x : α) : (Maybe.some x).value = x := rfl
 
 /-- The all-zero value of a type that round-trips means a list of zeros. -/
-theorem Value.zero_is {α : Type} [Value α] (h : Value.RoundTrip α) :
+theorem Value.zero_is {α : Type} [Value α] [Value.Native α] (h : Value.RoundTrip α) :
     Value.Is p env (Value.zero α) (List.replicate (Value.width α) 0) := by
-  unfold Value.Is Value.zero
-  rw [h _ (by simp; rfl) p env]
+  unfold Value.Is
+  rw [Value.zero_native, h _ (by simp) p env]
   show Expr.evalList p env (List.replicate (Value.width α) (.const 0)) = _
   generalize Value.width α = n
   induction n with
@@ -148,7 +177,7 @@ theorem Value.zero_is {α : Type} [Value α] (h : Value.RoundTrip α) :
   | succ n ih => simp [List.replicate_succ, Expr.evalList, ih]; rfl
 
 /-- `Maybe.none` is absent, and its value is all zeros (Compact's `default`). -/
-theorem Maybe.none_is {α : Type} [Value α] (h : Value.RoundTrip α) :
+theorem Maybe.none_is {α : Type} [Value α] [Value.Native α] (h : Value.RoundTrip α) :
     Value.Is p env (Maybe.none : Maybe α) (Fr.ofBool false :: List.replicate (Value.width α) 0) :=
   maybe_is Boolean.false_is (Value.zero_is h)
 

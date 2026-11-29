@@ -232,6 +232,7 @@ theorem spend_runs (to : Recipient) (value : Uint128) (env : Env) (ω₀ : ω) (
   have hwf₁ : L₁.WF := sendSEffects_wf H selfR cb hwf heff hm0 hm1 hm2 hx hy hz
   have hst₁ : L₁.state = .array fields := hst
   unfold spend
+  simp only [Cell.write_native]
   -- 1. `(← held.read)`
   have h1 := ((XRuns.ledgerRead (p := p) (O := oracles H (Damp.Exec.liftWitness w)) (s := { next := 6 })
     (st := Exec.State.start env ω₀ σ) (α := QualifiedShieldedCoinInfo) roundTrip_qcoin
@@ -243,11 +244,11 @@ theorem spend_runs (to : Recipient) (value : Uint128) (env : Env) (ω₀ : ω) (
     (Q' := fun r e w' l => w' = ω₀ ∧ l = σ ∧ Value.Is p e r (n ++ c ++ [v, i]) ∧ Value.Shaped r)
     (fun r e w' l ⟨⟨hw', ys, hy', hi⟩, hsh'⟩ => by
       simp only [Option.some.injEq, Prod.mk.injEq] at hy'; obtain ⟨rfl, rfl⟩ := hy'; exact ⟨hw', rfl, hi, hsh'⟩)
-  refine (XRuns.seq (ok₂ := k ≤ v.val ∧ (v.val - k ≠ 0 → (qualifyAV chv idx (hkey z)).isSome = true)) h1
+  refine XRuns.conseq (XRuns.seq (ok₂ := k ≤ v.val ∧ (v.val - k ≠ 0 → (qualifyAV chv idx (hkey z)).isSome = true)) h1
     (fun _ => Grows.bind (Grows.valM (grows_sendShielded _ _ _) _) fun _ => Grows.bind (Grows.ledgerOp _ _) fun _ =>
       Grows.when_ _ (Grows.bind (Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.pure' _) fun _ =>
         Grows.ledgerOp _ _))
-    fun q s₁ st₁ hn₁ hgd₁ ha₁ hQ₁ => ?_).conseq (by simp) fun _ _ _ _ h => h
+    fun q s₁ st₁ hn₁ hgd₁ ha₁ hQ₁ => ?_) (by simp) fun _ _ _ _ h => h
   obtain ⟨hP₁, hL₁, -, hshq⟩ := hQ₁.holds
   have hg₁ : GuardIs p s₁ st₁.runState true := guardIs_top (by rw [hgd₁])
   have hin : Stable s₁.next st₁.env (fun e => QCoinIs p e q n c v i) :=
@@ -275,7 +276,7 @@ theorem spend_runs (to : Recipient) (value : Uint128) (env : Env) (ω₀ : ω) (
   have h2 : XRuns p (oracles H (Damp.Exec.liftWitness w)) (valM (sendShielded q (disclose to) (disclose value)) "r") s₁ st₁ (k ≤ v.val)
       (fun r e w' l => Value.Is p e r resFs ∧ Value.Shaped r ∧ w' = (if v.val - k = 0 then ω₂ else ω₃) ∧ l = L₁) := by
     unfold valM
-    refine (XRuns.seq (ok₂ := True) hS (fun _ => Grows.val _ _) fun r0 s₂ st₂ hn₂ hgd₂ ha₂ hQ₂ => ?_).conseq
+    refine XRuns.conseq (XRuns.seq (ok₂ := True) hS (fun _ => Grows.val _ _) fun r0 s₂ st₂ hn₂ hgd₂ ha₂ hQ₂ => ?_)
       (by simp) fun _ _ _ _ h => h
     obtain ⟨hr0, hP₂, hL₂⟩ := hQ₂.holds
     have hlen : (Value.toExprs r0).length = Value.width ShieldedSendResult := by
@@ -285,11 +286,11 @@ theorem spend_runs (to : Recipient) (value : Uint128) (env : Env) (ω₀ : ω) (
     intro r e w' l ⟨⟨h1, h2, h3⟩, h4⟩
     refine ⟨h1, h4, h2.trans hP₂, h3.trans ?_⟩
     rw [hL₂, hL₁]
-  refine (XRuns.seq (ok₂ := v.val - k ≠ 0 → (qualifyAV chv idx (hkey z)).isSome = true) h2
+  refine XRuns.conseq (XRuns.seq (ok₂ := v.val - k ≠ 0 → (qualifyAV chv idx (hkey z)).isSome = true) h2
     (fun _ => Grows.bind (Grows.ledgerOp _ _) fun _ =>
       Grows.when_ _ (Grows.bind (Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.pure' _) fun _ =>
         Grows.ledgerOp _ _))
-    fun r s₂ st₂ hn₂ hgd₂ ha₂ hQ₂ => ?_).conseq Iff.rfl fun _ _ _ _ h => h
+    fun r s₂ st₂ hn₂ hgd₂ ha₂ hQ₂ => ?_) Iff.rfl fun _ _ _ _ h => h
   obtain ⟨-, hshr, hP₂, hL₂⟩ := hQ₂.holds
   have hg₂ : GuardIs p s₂ st₂.runState true := guardIs_top (by rw [hgd₂, hgd₁])
   have hcsl : (if cb then chFs else List.replicate 5 0).length = 5 := by
@@ -304,13 +305,15 @@ theorem spend_runs (to : Recipient) (value : Uint128) (env : Env) (ω₀ : ω) (
       (oracles H (Damp.Exec.liftWitness w)).ledger req st₂.ledger = some ([], L₂) := by
     intro e he
     rw [hL₂]
-    exact op_req' (Cell.write_spec H last p e L₁ fields r.sent outFs outv hst₁ (by show 1 < fields.length; omega) (by decide) hwf₁
-      (hparts e he).2.2 houtv)
-  refine (XRuns.seq (ok₂ := v.val - k ≠ 0 → (qualifyAV chv idx (hkey z)).isSome = true)
+    have hws := Cell.write_spec H last p e L₁ fields r.sent outFs outv hst₁ (by show 1 < fields.length; omega)
+      (by decide) hwf₁ (hparts e he).2.2 houtv
+    rw [Cell.write_native] at hws
+    exact op_req' hws
+  refine XRuns.conseq (XRuns.seq (ok₂ := v.val - k ≠ 0 → (qualifyAV chv idx (hkey z)).isSome = true)
     (XRuns.ledgerOp (p := p) (O := oracles H (Damp.Exec.liftWitness w)) (s := s₂) (st := st₂) (by simp) hg₂ hreq3)
     (fun _ => Grows.when_ _ (Grows.bind (Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.pure' _) fun _ =>
         Grows.ledgerOp _ _))
-    fun _ s₃ st₃ hn₃ hgd₃ ha₃ hQ₃ => ?_).conseq (by simp) fun _ _ _ _ h => h
+    fun _ s₃ st₃ hn₃ hgd₃ ha₃ hQ₃ => ?_) (by simp) fun _ _ _ _ h => h
   obtain ⟨hP₃, hL₃⟩ := hQ₃.holds
   simp only [Option.some.injEq, Prod.mk.injEq, true_and] at hL₃
   have hg₃ : GuardIs p s₃ st₃.runState true := guardIs_top (by rw [hgd₃, hgd₂, hgd₁])
@@ -334,20 +337,20 @@ theorem spend_runs (to : Recipient) (value : Uint128) (env : Env) (ω₀ : ω) (
     · exact hcmvZ
     · exact hz
   -- 4. `if% r.change.isSome then held.writeCoin r.change.value (← toSelf)`
-  refine (XRuns.when_ (gb := true) (cb := cb) hg₃ (hparts₃.imp fun e h => h.1)
+  refine XRuns.conseq (XRuns.when_ (gb := true) (cb := cb) hg₃ (hparts₃.imp fun e h => h.1)
     (Grows.bind (Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.pure' _) fun _ => Grows.ledgerOp _ _)
     (ok := cb = true → (qualifyAV (if cb then chv else ⟨[.bytes 32, .bytes 32, .bytes 16], [0, 0, 0]⟩) idx
       (if cb then hkey z else cmvZ)).isSome = true)
     (Q := fun _ _ w' l => w' = st₃.private_ ∧
       (if cb then ∃ q, qualifyAV chv idx (hkey z) = some q ∧ l = L₂.setField 6 (.cell q) else l = L₂))
-    fun s' st' ctx => ?_).conseq ?_ ?_
+    fun s' st' ctx => ?_) ?_ ?_
   · obtain ⟨hn', ha', hP', hL', hg'⟩ := ctx
     simp only [Bool.true_and] at hg'
     have hLs' : st'.ledger = L₂ := by rw [hL', hL₃]
-    refine (XRuns.seq (ok₂ := cb = true → (qualifyAV (if cb then chv else ⟨[.bytes 32, .bytes 32, .bytes 16],
+    refine XRuns.conseq (XRuns.seq (ok₂ := cb = true → (qualifyAV (if cb then chv else ⟨[.bytes 32, .bytes 32, .bytes 16],
         [0, 0, 0]⟩) idx (if cb then hkey z else cmvZ)).isSome = true)
       (toSelf_runs p H w hg' cfs wa selfFs (by rw [hLs']; exact hctx₂) hc0 hself (by rw [hLs']; exact hwf₂))
-      (fun _ => Grows.ledgerOp _ _) fun a s'' st'' hn'' hgd'' ha'' hQ'' => ?_).conseq (by simp)
+      (fun _ => Grows.ledgerOp _ _) fun a s'' st'' hn'' hgd'' ha'' hQ'' => ?_) (by simp)
       fun _ _ _ _ h => h
     obtain ⟨hP'', hL'', -, hla, hra⟩ := hQ''.holds
     have hLs'' : st''.ledger = L₂ := by rw [hL'', hLs']

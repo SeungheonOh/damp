@@ -48,7 +48,7 @@ theorem Cell.writeCoin_runs (c : Cell QualifiedShieldedCoinInfo) (hg : GuardIs p
       (hcoin e he) hcv (coinCommitment_is (hcoin e he) hsh hrl (hr e he) hcm) hcmv
 
 /-- **`Map.insertCoin k coin recipient`, run by the executor**, on a top-level map. -/
-theorem Map.insertCoin_runs {κ : Type} [Value κ] (mp : Map κ QualifiedShieldedCoinInfo) (m : List (AV × SV))
+theorem Map.insertCoin_runs {κ : Type} [Value κ] [Value.Native κ] (mp : Map κ QualifiedShieldedCoinInfo) (m : List (AV × SV))
     (k : κ) (ks : List Fr) (kv : AV) (hg : GuardIs p s st.runState gb)
     (hk : Stable s.next st.env (fun e => Value.Is p e k ks)) (hkv : AV.ofFields (alignOf κ) ks = some kv)
     (hcoin : Stable s.next st.env (fun e => Value.Is p e coin coinFs))
@@ -66,7 +66,7 @@ theorem Map.insertCoin_runs {κ : Type} [Value κ] (mp : Map κ QualifiedShielde
         (if gb then ∃ q, qualifyAV cv idx cmv = some q ∧
             l = st.ledger.setField mp.index (.map (assocSet kv (.cell q) m))
          else l = st.ledger)) :=
-  XRuns.mapOp rfl (by simp) hg fun e he =>
+  XRuns.mapOp (by simp only [Map.insertCoin, aligned_native, pure_bind]; rfl) (by simp) hg fun e he =>
     Map.insertCoin_spec H p e st.ledger fields cfs idx coin recipient coinFs cm cv cmv mp m k ks kv hpath hst hf hb
       hwf hctx hidx (hk e he) hkv (hcoin e he) hcv (coinCommitment_is (hcoin e he) hsh hrl (hr e he) hcm) hcmv
 

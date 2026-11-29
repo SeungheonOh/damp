@@ -1,0 +1,18 @@
+{"version": {"minor": 1, "major": 3},
+ "outputs": ["Scalar<Secp256k1>"],
+ "instructions":
+ [{"output": "%t.2", "op": "neg", "a": "%y.1"},
+  {"output": "%r.3", "op": "add", "b": "%t.2", "a": "%x.0"},
+  {"outputs": ["%t.4", "%t.5"], "op": "encode", "input": "%r.3"},
+  {"op": "impact",
+   "inputs": ["0x10", "0x01", "0x01", "0x01", "0x02"],
+   "guard": "0x01"},
+  {"op": "impact",
+   "inputs": ["0x11", "0x01", "0x02", "0x18", "0x08", "%t.4", "%t.5"],
+   "guard": "0x01"},
+  {"op": "impact", "inputs": ["0x91"], "guard": "0x01"},
+  {"vals": ["%r.3"], "op": "output"}],
+ "inputs":
+ [{"type": "Scalar<Secp256k1>", "name": "%x.0"},
+  {"type": "Scalar<Secp256k1>", "name": "%y.1"}],
+ "do_communications_commitment": true}

@@ -38,7 +38,8 @@ def phashLimbs (p : Zkir.Prims) (align : List Zkir.AlignAtom) (xs : List Fr) : O
   | [lo, hi] => some [hi, lo]
   | _ => none
 
-theorem disclose_persistentHash_is {p : Zkir.Prims} {e : Env} {α : Type} [Value α] {x : α} {xs hs : List Fr}
+theorem disclose_persistentHash_is {p : Zkir.Prims} {e : Env} {α : Type} [Value α] [Value.Native α] {x : α}
+    {xs hs : List Fr}
     (hx : Value.Is p e x xs) (hh : phashLimbs p ((Value.tys α).map Ty.align) xs = some hs) :
     Value.Is p e (disclose (persistentHash x)) hs := by
   unfold phashLimbs at hh
@@ -52,7 +53,7 @@ theorem disclose_persistentHash_is {p : Zkir.Prims} {e : Env} {α : Type} [Value
       simp only [Option.some.injEq] at hh
       subst hh
       simp [disclose, persistentHash, Value.toExprs, Value.ofExprs, byteLimbs, Expr.evalList, Expr.eval_disclose, Expr.eval_phash, Expr.eval_var, Expr.eval_const,
-        Expr.eval_divmod, hx, hd, heq]
+        Expr.eval_divmod, Value.nativeExprs_native, hx, hd, heq]
     · simp at hh
 
 theorem guardIs_top {ω σ : Type} {p : Zkir.Prims} {s : Build} {st : Exec.State ω σ} (h : s.guard = .const 1) :
@@ -77,7 +78,7 @@ theorem fieldsOf_small {k X : Nat} (hk : k ≤ 31) (hX : X < 2 ^ (8 * k)) :
   simp [fieldsOf, fieldsOfAtom, hn, hm]
   exact Fr.ext (Nat.mod_eq_of_lt hm).symm
 
-theorem read_req {α : Type} [Value α] {p : Zkir.Prims} {mk : List Expr → List (Impact.Op Expr)} {e : Env}
+theorem read_req {α : Type} [Value α] [Value.Native α] {p : Zkir.Prims} {mk : List Expr → List (Impact.Op Expr)} {e : Env}
     {R : List (Impact.Op Fr) → Prop}
     (h : ∃ req, (emitted (ledgerRead α mk)).bind (Exec.request p e) = some req ∧ R req) :
     ∃ req, Exec.request p e (mk (readVars α)) = some req ∧ R req := by
@@ -228,10 +229,10 @@ theorem spend_runs (amt : Fr) (hamt : amt.val ≤ 65535) (ω₀ ω₁ : ω) (ks 
         (by rw [← _root_.Damp.evalList_length hh.2]; simp [Bytes.limbVals]; rfl) hh.1 hh.2
   have h4 := XRuns.lift (O := oracles H (Damp.Exec.liftWitness wit)) (st := st₃)
     (Runs.require_top (p := p) (st := st₃.runState) "not owner" (by rw [hgd3, hgd2, hgd1]) hc4) (Quiet.require _ _)
-  refine (XRuns.bind (ok₂ := n + amt.val < 2 ^ 64 ∧ n + amt.val ≤ L) h4
+  refine XRuns.conseq (XRuns.bind (ok₂ := n + amt.val < 2 ^ 64 ∧ n + amt.val ≤ L) h4
     (Grows.bind (Grows.ledgerOp _ _) fun _ =>
     Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.require _ _)
-    fun st₄ ha₄ hQ₄ => ?_).conseq (by simp) (fun _ _ _ _ h => h)
+    fun st₄ ha₄ hQ₄ => ?_) (by simp) (fun _ _ _ _ h => h)
   have hg4 := Grows.require (h ==. o) "not owner" s₃
   generalize (Damp.require (h ==. o) "not owner").run s₃ = q₄ at hQ₄ hg4 ⊢
   obtain ⟨u, s₄⟩ := q₄
@@ -248,15 +249,13 @@ theorem spend_runs (amt : Fr) (hamt : amt.val ≤ 65535) (ω₀ ω₁ : ω) (ks 
       have := Counter.increment_spec H spent p e σ _ sa n (disclose (Value.ofExprs [.var 0] : Uint16)) amt rfl hst
         rfl hn (by decide) hwf (by rw [amount_eval, hA4 e he]; rfl) (by omega)
       rw [hl4, hl3]; exact op_req this)
-  refine (XRuns.bind (ok₂ := n + amt.val ≤ L) h5
+  refine XRuns.conseq (XRuns.bind (ok₂ := n + amt.val ≤ L) h5
     (Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.bind (Grows.ledgerRead _ _) fun _ => Grows.require _ _)
-    fun st₅ ha₅ hQ₅ => ?_).conseq
+    fun st₅ ha₅ hQ₅ => ?_)
     ⟨fun ⟨⟨l, hl⟩, h⟩ => ⟨by split at hl <;> simp_all, h⟩, fun ⟨hc, h⟩ => ⟨⟨σ', by simp [hc]⟩, h⟩⟩
     (fun _ _ _ _ h => h)
-  have hg5 := Grows.ledgerOp [] [.idx false true spent.path, .addi (disclose (Value.ofExprs [.var 0] : Uint16)).expr,
-      .ins true spent.path.length] s₄
-  generalize (Damp.ledgerOp [] [.idx false true spent.path, .addi (disclose (Value.ofExprs [.var 0] : Uint16)).expr,
-      .ins true spent.path.length]).run s₄ = q₅ at hQ₅ hg5 ⊢
+  have hg5 := (show Grows (spent.increment (disclose (Value.ofExprs [.var 0] : Uint16))) from Grows.ledgerOp _ _) s₄
+  generalize (spent.increment (disclose (Value.ofExprs [.var 0] : Uint16))).run s₄ = q₅ at hQ₅ hg5 ⊢
   obtain ⟨u, s₅⟩ := q₅
   obtain ⟨hn5, hgd5, -⟩ := hg5
   simp only at hQ₅ hn5 hgd5 ⊢

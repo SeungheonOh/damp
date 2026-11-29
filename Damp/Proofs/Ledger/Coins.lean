@@ -186,7 +186,7 @@ theorem Cell.writeCoin_spec (c : Cell QualifiedShieldedCoinInfo)
 /-- **`Map.insertCoin k coin recipient`** on a top-level map: the entry for
     `kv` becomes the cell of the qualified coin (replacing any entry for `kv`),
     or the request fails as for `Cell.writeCoin`. -/
-theorem Map.insertCoin_spec {κ : Type} [Value κ] (mp : Map κ QualifiedShieldedCoinInfo) (m : List (AV × SV))
+theorem Map.insertCoin_spec {κ : Type} [Value κ] [Value.Native κ] (mp : Map κ QualifiedShieldedCoinInfo) (m : List (AV × SV))
     (k : κ) (ks : List Fr) (kv : AV)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
@@ -201,7 +201,8 @@ theorem Map.insertCoin_spec {κ : Type} [Value κ] (mp : Map κ QualifiedShielde
         (qualifyAV cv idx cmv).map fun q => ([], σ.setField mp.index (.map (assocSet kv (.cell q) m))) := by
   have he : emitted (mp.insertCoin k coin recipient) = some ([.idx false true mp.path,
       .push false ⟨alignOf κ, Value.toExprs k⟩] ++ CoinStore.qualify (3 + 2 * mp.path.length) coin recipient ++
-      [.ins false 1, .ins true mp.path.length]) := rfl
+      [.ins false 1, .ins true mp.path.length]) := by
+    simp only [Map.insertCoin, aligned_native, pure_bind]; rfl
   rw [he, qualify_eq, hpath]
   rw [evalList_eq_mapM] at hcoin hcm hk
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt mp.index]⟩], .push false ⟨alignOf κ, ks⟩] ++

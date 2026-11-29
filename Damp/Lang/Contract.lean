@@ -95,7 +95,55 @@ def Uint.tooLarge (bound : Nat) : String :=
 def Uint.capped (bound : Nat) (e : Expr) : Expr :=
   if bound ≤ Uint.maxBound then e else .invalid (Uint.tooLarge bound)
 
-/-- Types whose values are a fixed list of typed field elements. -/
+/-! ### Slots
+
+Inside a circuit a value is a list of *slots*, one expression each. A slot is
+either a field element (`Bytes`, `Boolean`, `Uint`, enumerations and `Field`
+itself are made of these) or a typed ZKIR value: a curve point, a curve scalar
+or an element of a curve's base field, which stays one wire until it is
+`encode`d for the ledger or a hash. Which it is is read off the type. -/
+
+/-- Whether a wire holds a native field element. -/
+def _root_.Damp.Zkir.IrType.isNative : Zkir.IrType → Bool
+  | .wire .native => true
+  | _ => false
+
+/-- The slots of a value of this type, in order: the wire type of each and the
+    range check Compact applies when the value enters a circuit. A ZKIR type
+    is one unchecked slot; any other type is one field element per entry of
+    `Ty.ranges`. -/
+def _root_.Damp.IR.Ty.slots : Ty → List (Zkir.IrType × Option Range)
+  | .zkir t => [(t, none)]
+  | t => t.ranges.map fun r => (.native, r)
+
+/-- The slots of a value of this shape, in order. -/
+def _root_.Damp.IR.Shape.slots (s : Shape) : List (Zkir.IrType × Option Range) := s.tys.flatMap Ty.slots
+
+/-- Pair what is in each slot (its expression, its variable) with the slot's
+    wire type (a field element where the list of types runs out). -/
+def withTys {β : Type} : List β → List Zkir.IrType → List (β × Zkir.IrType)
+  | [], _ => []
+  | e :: es, [] => (e, .native) :: withTys es []
+  | e :: es, t :: ts => (e, t) :: withTys es ts
+
+/-- What a slot holds before anything is written to it, Compact's `default`:
+    zero, the identity of a curve (compactc builds the identity of a foreign
+    curve as its generator times the zero scalar), a zero scalar or base
+    element (compactc converts 32 zero bytes). For `JubjubScalar` compactc
+    writes the field element 0, which ZKIR does not accept as a scalar; here it
+    is converted, as `0 as JubjubScalar` is. -/
+def defaultExpr : Zkir.IrType → Expr
+  | .wire .native => .const 0
+  | .wire (.point .jubjub) => .zop .fromCoords [.const 0, .const 1]
+  | .wire (.point (.foreign c)) =>
+      .zop .ecMulGen [.zop (.fromBytes (.wire (.foreignField c .scalar))) [.zop .toBytes [.const 0]]]
+  | .wire .jubjubScalar => .zop .jubjubScalarFromNative [.const 0]
+  | .wire (.foreignField c k) => .zop (.fromBytes (.wire (.foreignField c k))) [.zop .toBytes [.const 0]]
+  | .wire .bool => .zop (.loadConstant (.wire .bool) [0]) []
+  | .wire .byte => .zop (.loadConstant (.wire .byte) [0]) []
+  | .bytes n => .zop (.loadConstant (.bytes n) (List.replicate (Zkir.IrType.bytes n).encodedWidth 0)) []
+
+/-- Types whose values are a fixed list of slots: field elements and typed ZKIR values. -/
 class Value (α : Type) where
   shape : Shape
   toExprs : α → List Expr
@@ -104,19 +152,37 @@ class Value (α : Type) where
   problem : α → Option String := fun _ => none
 
 namespace Value
-/-- The all-zero value, Compact's `default`. -/
-def zero (α : Type) [Value α] : α :=
-  Value.ofExprs (List.replicate ((Value.shape α).ranges.length) (.const 0))
-
 /-- The primitive values a value of type `α` is made of. -/
 def tys (α : Type) [Value α] : List Ty := (Value.shape α).tys
-/-- Range checks for a value of type `α`, one per field element. -/
+/-- Range checks for a value of type `α`, one per field element of its encoding. -/
 def ranges (α : Type) [Value α] : List (Option Range) := (Value.shape α).ranges
-/-- Number of field elements a value of type `α` occupies. -/
-def width (α : Type) [Value α] : Nat := (ranges α).length
+/-- The slots of a value of type `α`: wire type and entry check of each. -/
+def slots (α : Type) [Value α] : List (Zkir.IrType × Option Range) := (Value.shape α).slots
+/-- The wire type of each slot of a value of type `α`. -/
+def slotTys (α : Type) [Value α] : List Zkir.IrType := (slots α).map (·.1)
+/-- Number of slots a value of type `α` occupies. -/
+def width (α : Type) [Value α] : Nat := (slots α).length
 /-- Read one value off the front of a list of expressions. -/
 def take (α : Type) [Value α] (xs : List Expr) : α × List Expr :=
   (Value.ofExprs (xs.take (width α)), xs.drop (width α))
+/-- The default value, Compact's `default`: zero in every field-element slot. -/
+def zero (α : Type) [Value α] : α := Value.ofExprs ((slotTys α).map defaultExpr)
+/-- The slot expressions of a value, each with its wire type. -/
+def typed [Value α] (x : α) : List (Expr × Zkir.IrType) := withTys (Value.toExprs x) (slotTys α)
+
+/-- Types whose values are made of field elements only: no typed slot. For
+    these every operation builds what it built before typed values existed. -/
+class Native (α : Type) [Value α] : Prop where
+  native : ∀ s ∈ Value.slots α, s.1 = Zkir.IrType.native
+
+/-- The slot expressions of a value that is made of field elements only. A
+    value with a typed part has none: it is an `invalid` expression saying
+    that `what` needs the value `encode`d first (`fix` says how). -/
+def nativeExprs [Value α] (x : α) (what : String)
+    (fix : String := "write `(← encoded x)` for it") : List Expr :=
+  if (slotTys α).all Zkir.IrType.isNative then Value.toExprs x
+  else [.invalid s!"{what} of a value with a curve point, scalar or base-field element in it: \
+    such a value is hashed and stored as its encoding, so {fix}"]
 end Value
 
 instance : Value Field where
@@ -225,9 +291,30 @@ def eq (a b : Boolean) : Boolean := ⟨.eq a.expr b.expr⟩
 def toField (a : Boolean) : Field := ⟨a.expr⟩
 end Boolean
 
+/-- Equality of two slots of the given wire type: `test_eq`, which compares
+    typed values as it compares field elements. -/
+def _root_.Damp.IR.Expr.eqTy : Zkir.IrType → Expr → Expr → Expr
+  | .wire .native, a, b => .eq a b
+  | _, a, b => .zop .testEq [a, b]
+
+/-- `a` if `c` is 1, otherwise `b`, for slots of the given wire type:
+    `cond_select`, simplified like `Expr.sel`. ZKIR's key generation has no
+    `cond_select` between byte strings (`zkir-v3` 0.36.1: "Unsupported
+    cond_select"), so selecting one is a mistake reported when the circuit is
+    checked. -/
+def _root_.Damp.IR.Expr.selTy : Zkir.IrType → Expr → Expr → Expr → Expr
+  | .wire .native, c, a, b => Expr.sel c a b
+  | .bytes n, _, _, _ =>
+      .invalid s!"a byte string (ZKIR `Bytes<{n}>`) cannot be selected between: ZKIR has no `cond_select` \
+        for it. Select its limbs (`toBytes`) instead"
+  | _, c, a, b =>
+      match c with
+      | .select s (.const 0) (.const 1) => .zop .condSelect [s, b, a]
+      | c => .zop .condSelect [c, a, b]
+
 /-- Equality of two values, element by element. -/
 def valueEq [Value α] (a b : α) : Boolean :=
-  match List.zipWith Expr.eq (Value.toExprs a) (Value.toExprs b) with
+  match List.zipWith (fun (x : Expr × Zkir.IrType) y => Expr.eqTy x.2 x.1 y) (Value.typed a) (Value.toExprs b) with
   | [] => ⟨.const 1⟩
   | e :: es => ⟨es.foldl (fun acc e => .select acc e (.const 0)) e⟩
 
@@ -238,7 +325,8 @@ def disclose [Value α] (x : α) : α := Value.ofExprs ((Value.toExprs x).map .d
 
 /-- `a` where `c` holds, `b` elsewhere. Both are evaluated. -/
 def select [Value α] (c : Boolean) (a b : α) : α :=
-  Value.ofExprs (List.zipWith (Expr.sel c.expr) (Value.toExprs a) (Value.toExprs b))
+  Value.ofExprs (List.zipWith (fun (x : Expr × Zkir.IrType) y => Expr.selTy x.2 c.expr x.1 y)
+    (Value.typed a) (Value.toExprs b))
 
 /-! ### Uint -/
 
@@ -313,25 +401,32 @@ def degradeToTransient (b : Bytes 32) : Field := ⟨b.limbs.getD 1 (.const 0)⟩
     (Compact's `upgradeFromTransient`). -/
 def upgradeFromTransient (x : Field) : Bytes 32 := ⟨[.const 0, .divmod false 248 x.expr]⟩
 
+/-! Hashes take field elements. A value with a typed part (a curve point, a
+scalar, a base-field element) is hashed as its encoding: `encoded x` below
+`encode`s it, as compactc does before `persistent_hash`, and the result is
+hashed like any other value. compactc 0.36.1 passes typed operands to
+`transient_hash` unencoded, which ZKIR rejects; hashing the encoding is what
+its JavaScript runtime computes. -/
+
 /-- The persistent (SHA-256) hash of a value. -/
 def persistentHash [Value α] (x : α) : Bytes 32 :=
   let align := (Value.tys α).map Ty.align
-  let xs := Value.toExprs x
+  let xs := Value.nativeExprs x "persistentHash"
   ⟨[.phash true align xs, .phash false align xs]⟩
 
 /-- A persistent commitment to `x` with opening `r`. -/
 def persistentCommit [Value α] (x : α) (r : Bytes 32) : Bytes 32 :=
   let align := .bytes 32 :: (Value.tys α).map Ty.align
-  let xs := r.limbs ++ Value.toExprs x
+  let xs := r.limbs ++ Value.nativeExprs x "persistentCommit"
   -- A commitment hides what it commits to, so it is public by construction.
   ⟨[.disclose (.phash true align xs), .disclose (.phash false align xs)]⟩
 
 /-- The transient (Poseidon) hash of a value. -/
-def transientHash [Value α] (x : α) : Field := ⟨.hash (Value.toExprs x)⟩
+def transientHash [Value α] (x : α) : Field := ⟨.hash (Value.nativeExprs x "transientHash")⟩
 
 /-- A transient commitment to `x` with opening `r`. -/
 def transientCommit [Value α] (x : α) (r : Field) : Field :=
-  ⟨.disclose (.hash (r.expr :: Value.toExprs x))⟩
+  ⟨.disclose (.hash (r.expr :: Value.nativeExprs x "transientCommit"))⟩
 
 /-! ### Comparisons
 
@@ -371,12 +466,18 @@ def cmpNe [CmpEq α β] (a : α) (b : β) : Boolean := (CmpEq.eq a b).not
 
 /-! ## Statements -/
 
+/-- Name the value of a slot: a `bind` for a field element, a `bindVal` for a
+    typed value. -/
+def bindStmt : Zkir.IrType → Var → String → Expr → Stmt
+  | .wire .native, v, hint, e => .bind v hint e
+  | _, v, hint, e => .bindVal v hint e
+
 /-- Compute a value once, at this point. `hint` only labels the registers it
     gets in the emitted circuit; `const x := e` supplies the binder's name. -/
 def val [Value α] (x : α) (hint : String := "t") : CircuitM α := do
-  let vs ← (Value.toExprs x).mapM fun e => do
+  let vs ← (Value.typed x).mapM fun e => do
     let v ← freshVar
-    emit (.bind v hint e)
+    emit (bindStmt e.2 v hint e.1)
     pure (Expr.var v)
   return Value.ofExprs vs
 
@@ -489,13 +590,72 @@ def checkUintBounds (tys : List Ty) : CircuitM Unit :=
     | .uint m => unless m ≤ Uint.maxBound do buildError (Uint.tooLarge m)
     | _ => pure ()
 
-/-- Ask the private oracle for a value of type `α`. The result is range-checked. -/
-def askWitness (name : String) (α : Type) [Value α] (args : List Expr := []) : CircuitM α := do
+/-- A fresh variable for each slot. -/
+def allocSlots (ss : List (Zkir.IrType × Option Range)) :
+    CircuitM (List (Var × Zkir.IrType × Option Range)) :=
+  ss.mapM fun s => do pure ((← freshVar), s)
+
+/-- The statement asking the private oracle for `outs`: a `witness` when the
+    results and the arguments are all field elements, a `witnessTyped` when a
+    result is a typed value or (`typedArgs`) an argument is. -/
+def witnessStmt (g : Expr) (name : String) (args : List Expr)
+    (outs : List (Var × Zkir.IrType × Option Range)) (shape : Shape) (typedArgs : Bool) : Stmt :=
+  if !typedArgs && outs.all (·.2.1.isNative) then
+    .witness g name args (outs.map fun o => (o.1, o.2.2)) shape
+  else .witnessTyped g name args outs shape
+
+/-- Ask the private oracle for a value of type `α`. The result is range-checked.
+    `typedArgs` says that some argument is a typed value (the executor then
+    encodes the arguments; it cannot tell from the expressions). -/
+def askWitness (name : String) (α : Type) [Value α] (args : List Expr := []) (typedArgs : Bool := false) :
+    CircuitM α := do
   let g ← currentGuard
-  let outs ← (Value.ranges α).mapM fun r => do pure ((← freshVar), r)
-  emit (.witness g name args outs (Value.shape α))
+  let outs ← allocSlots (Value.slots α)
+  emit (witnessStmt g name args outs (Value.shape α) typedArgs)
   checkUintBounds (Value.tys α)
-  return Value.ofExprs (outs.map fun (v, _) => Expr.var v)
+  return Value.ofExprs (outs.map fun o => Expr.var o.1)
+
+/-- Unpack the value of `e` into `m` fresh variables: one instruction with that many outputs. -/
+def unpackFresh (op : UnpackOp) (e : Expr) (m : Nat) : CircuitM (List Var) := do
+  let vs ← (List.range m).mapM fun _ => freshVar
+  emit (.unpack op e vs)
+  return vs
+
+/-- The field elements one slot is stored and hashed as: a field element as
+    it is, a typed value `encode`d into fresh variables. -/
+def encodeSlot : Expr × Zkir.IrType → CircuitM (List Expr)
+  | (e, .wire .native) => pure [e]
+  | (e, ty) => do return (← unpackFresh .encode e ty.encodedWidth).map Expr.var
+
+/-- The field elements a value is stored and hashed as, each typed slot
+    `encode`d at this point (nothing is emitted for a value without one). -/
+def Value.encode [Value α] (x : α) : CircuitM (List Expr) := do
+  return (← (Value.typed x).mapM encodeSlot).flatten
+
+/-- A value in the form it is hashed and stored in: field elements only,
+    every typed part of an `α` replaced by its encoding. -/
+structure Encoded (α : Type) where
+  exprs : List Expr
+  deriving Inhabited
+
+/-- The type an alignment atom of an encoding is hashed as. -/
+def atomTy : Zkir.AlignAtom → Ty
+  | .bytes n => .bytes n
+  | .field | .compress => .field
+
+/-- The primitive types of the encoding of a value of this type. -/
+def _root_.Damp.IR.Ty.encodedTys : Ty → List Ty
+  | .zkir t => (zkirEncodedAlign t).map atomTy
+  | t => [t]
+
+instance [Value α] : Value (Encoded α) where
+  shape := .tuple ((Value.tys α).flatMap fun t => t.encodedTys.map Shape.prim)
+  toExprs e := e.exprs
+  ofExprs xs := ⟨xs⟩
+
+/-- `x` with every typed part `encode`d: what `persistentHash`, `keccak256`,
+    a ledger write and the other consumers of field elements take. -/
+def encoded [Value α] (x : α) : CircuitM (Encoded α) := return ⟨← Value.encode x⟩
 
 /-! ### Checked `Uint` operations -/
 
@@ -547,17 +707,17 @@ def limbBytes (x : Expr) : Nat → List Expr
 def limbWidth (n j : Nat) : Nat :=
   if j = 0 then n - 31 * (byteLimbs n - 1) else 31
 
-/-- The error for a conversion that would need ZKIR's `reconstitute_field` on
-    a value that can overflow the field: Damp's IR has no expression for it. -/
-def reconstituteUnsupported (what : String) : String :=
-  s!"{what} is not supported: compactc checks with `reconstitute_field` that the value does not \
-    overflow the field, and Damp's IR has no expression for that check"
-
 namespace Bytes
-/-- `b as Field`, for `n ≤ 31`: the value's single limb, no instruction. -/
+/-- `b as Field`. For `n ≤ 31` the value's single limb, no instruction. For a
+    value of two limbs, `reconstitute_field`: the top limb times `2 ^ 248`
+    plus the low one, failing when that is not below the field's order. A
+    longer value must also have its upper limbs zero, which is a check of its
+    own: `Bytes.asField` (`Damp/Lang/Crypto.lean`). -/
 def toField (b : Bytes n) : Field :=
   if n ≤ 31 then ⟨b.limbs.headD (.const 0)⟩
-  else ⟨.invalid (reconstituteUnsupported s!"`Bytes<{n}> as Field`")⟩
+  else if n ≤ 62 then
+    ⟨.zop (.reconstituteField 248) [b.limbs.headD (.const 0), b.limbs.getD 1 (.const 0)]⟩
+  else ⟨.invalid s!"`Bytes<{n}> as Field` checks that the bytes above the low 62 are zero: use `Bytes.asField`"⟩
 
 /-- `b as Vector<n, Uint<8>>`: byte `i` is element `i`. Each limb is taken apart
     by repeated division by 256 (`div_mod_power_of_two … 8`). -/
@@ -568,9 +728,10 @@ def toVector (b : Bytes n) : Vector Uint8 n :=
   Vector.ofFn fun i => ⟨bytes.getD i.val (.const 0)⟩
 
 /-- `v as Bytes<n>` for a vector of bytes: each limb is rebuilt from the top byte
-    down, `acc · 256 + byte`. compactc uses one `reconstitute_field` per byte; Damp
-    a `mul` and an `add`, the same value since every byte is below 256 and a limb
-    holds at most 31 of them. -/
+    down, `acc · 256 + byte`. compactc uses one `reconstitute_field` per byte; this
+    uses a `mul` and an `add`, the same value since every byte is below 256 and a limb
+    holds at most 31 of them. `Bytes.fromVector` (`Damp/Lang/Crypto.lean`) is the
+    cast with compactc's instructions. -/
 def ofVector (v : Vector Uint8 n) : Bytes n :=
   let limbs := byteLimbs n
   ⟨(List.range limbs).map fun j =>
@@ -637,7 +798,7 @@ structure Signature where
   args : List (String × Shape) := []
   inputs : List Input := []
   result : Shape := .tuple []
-  outputs : List Expr := []
+  outputs : List (Expr × Zkir.IrType) := []
 
 /-- Functions from typed arguments to a `CircuitM` result. -/
 class CircuitFn (φ : Type) where
@@ -646,14 +807,14 @@ class CircuitFn (φ : Type) where
 instance [Value ρ] : CircuitFn (CircuitM ρ) where
   build m _ := do
     let r ← m
-    return { result := Value.shape ρ, outputs := Value.toExprs r }
+    return { result := Value.shape ρ, outputs := Value.typed r }
 
 instance [Value α] [CircuitFn φ] : CircuitFn (α → φ) where
   build f names := do
     let name := names.headD "arg"
-    let ins ← (Value.ranges α).mapM fun range => do
+    let ins ← (Value.slots α).mapM fun s => do
       let v ← freshVar
-      pure ({ name, var := v, range } : Input)
+      pure ({ name, var := v, range := s.2, ty := s.1 } : Input)
     let a : α := Value.ofExprs (ins.map fun i => Expr.var i.var)
     let sig ← CircuitFn.build (f a) names.tail
     checkUintBounds (Value.tys α)
@@ -665,6 +826,6 @@ def mkCircuit [CircuitFn φ] (name : String) (argNames : List String) (f : φ) :
   -- Range checks on the inputs come first, in argument order.
   let checks := sig.inputs.filterMap fun i => i.range.map (Stmt.constrain (.var i.var))
   { name, args := sig.args, inputs := sig.inputs, body := checks.toArray ++ st.stmts,
-    result := sig.result, outputs := sig.outputs.map (·, .native), errors := st.errors.toList }
+    result := sig.result, outputs := sig.outputs, errors := st.errors.toList }
 
 end Damp

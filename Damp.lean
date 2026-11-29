@@ -75,6 +75,8 @@ import Damp.Executor.Witnesses
 import Damp.Lang.Contract
 import Damp.Lang.Ledger
 import Damp.Lang.Calls
+import Damp.Lang.Native
+import Damp.Lang.Crypto
 import Damp.Lang.Syntax
 import Damp.Lang.Tokens
 -- The ledger: a model of the on-chain VM
@@ -126,6 +128,7 @@ import Damp.Proofs.Executor
 import Damp.Proofs.ExecutorComplete
 import Damp.Proofs.LedgerAgreement
 import Damp.Proofs.Interface
+import Damp.Proofs.Interface.Slots
 import Damp.Proofs.Interface.Args
 import Damp.Proofs.Interface.Compare
 import Damp.Proofs.Interface.Logic
@@ -189,3 +192,4 @@ import Damp.Proofs.Optimize.LedgerQueryReuse
 import Damp.Proofs.Optimize.LedgerPipeline
 import Damp.Proofs.Ledger.Executor
 import Damp.Proofs.Interface.LedgerLogic
+import Damp.Proofs.Interface.Crypto

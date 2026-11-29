@@ -1,0 +1,51 @@
+pragma language_version >= 0.28.0;
+import CompactStandardLibrary;
+struct Tagged { tag: Field, p: JubjubPoint }
+struct Mixed { a: Field, b: Boolean, p: JubjubPoint, k: Secp256k1Scalar }
+export ledger c: Counter;
+export ledger tagged: Tagged;
+export ledger kp: Secp256k1Point;
+export ledger m: Map<Secp256k1Scalar, Curve25519Point>;
+export ledger s: Set<JubjubPoint>;
+witness wMixed(): Mixed;
+witness wPoint(): Secp256k1Point;
+witness wAbout(p: Secp256k1Point, x: Mixed): Field;
+export circuit everyType(a: JubjubPoint, b: JubjubScalar, d: Secp256k1Point, e: Secp256k1Scalar, f: Secp256k1Base,
+    g: Secp256r1Point, h: Secp256r1Scalar, i: Secp256r1Base, j: Curve25519Point, k: Curve25519Scalar,
+    l: Curve25519Base, n: Bytes<64>):
+    [JubjubPoint, JubjubScalar, Secp256k1Point, Secp256k1Scalar, Secp256k1Base, Secp256r1Point, Secp256r1Scalar,
+     Secp256r1Base, Curve25519Point, Curve25519Scalar, Curve25519Base, Bytes<64>] {
+  c.increment(1);
+  return [a, b, d, e, f, g, h, i, j, k, l, n];
+}
+export circuit everyWitness(): Mixed { c.increment(1); return disclose(wMixed()); }
+export circuit witnessArgs(p: Secp256k1Point, x: Mixed): Field { c.increment(1); return disclose(wAbout(p, x)); }
+export circuit eqMixed(x: Mixed, y: Mixed): Boolean { c.increment(1); return x == y; }
+export circuit selMixed(b: Boolean, x: Mixed, y: Mixed): Mixed { c.increment(1); return b ? x : y; }
+export circuit defMixed(): Mixed { c.increment(1); return default<Mixed>; }
+export circuit setTagged(x: Tagged): [] { tagged = disclose(x); }
+export circuit getTagged(): Tagged { return tagged; }
+export circuit condWitness(b: Boolean, p: Secp256k1Point): Secp256k1Point { c.increment(1); return b ? disclose(wPoint()) : p; }
+export circuit condRead(b: Boolean, p: Secp256k1Point): Secp256k1Point { return disclose(b) ? kp : p; }
+export circuit condWrite(b: Boolean, p: Secp256k1Point): [] { if (disclose(b)) { kp = disclose(p); } }
+export circuit mapInsert(k: Secp256k1Scalar, v: Curve25519Point): [] { m.insert(disclose(k), disclose(v)); }
+export circuit mapLookup(k: Secp256k1Scalar): Curve25519Point { return m.lookup(disclose(k)); }
+export circuit setInsert(p: JubjubPoint): [] { s.insert(disclose(p)); }
+export circuit setMember(p: JubjubPoint): Boolean { return s.member(disclose(p)); }
+export circuit sliceMid(x: Bytes<8>): Bytes<4> { c.increment(1); return slice<4>(x, 2); }
+export circuit sliceAcross(x: Bytes<64>): Bytes<32> { c.increment(1); return slice<32>(x, 16); }
+export circuit sliceTail(x: Bytes<32>): Bytes<20> { c.increment(1); return slice<20>(x, 12); }
+export circuit index3(x: Bytes<8>): Uint<8> { c.increment(1); return x[3]; }
+export circuit index35(x: Bytes<40>): Uint<8> { c.increment(1); return x[35]; }
+export circuit concat(x: Bytes<4>, y: Bytes<4>): Bytes<8> { c.increment(1); return Bytes[...x, ...y]; }
+export circuit concat40(x: Bytes<20>, y: Bytes<20>): Bytes<40> { c.increment(1); return Bytes[...x, ...y]; }
+export circuit build(x: Bytes<4>, u: Uint<8>): Bytes<3> { c.increment(1); return Bytes[x[0], u, 7]; }
+export circuit toVec(x: Bytes<4>): Vector<4, Uint<8>> { c.increment(1); return x as Vector<4, Uint<8>>; }
+export circuit fromVec(x: Vector<4, Uint<8>>): Bytes<4> { c.increment(1); return x as Bytes<4>; }
+export circuit reverse4(x: Bytes<4>): Bytes<4> { c.increment(1); return Bytes[x[3], x[2], x[1], x[0]]; }
+export circuit eqBytes(x: Bytes<33>, y: Bytes<33>): Boolean { c.increment(1); return x == y; }
+export circuit bytesToField(x: Bytes<32>): Field { c.increment(1); return x as Field; }
+export circuit bytes64ToField(x: Bytes<64>): Field { c.increment(1); return x as Field; }
+export circuit fieldToBytes(x: Field): Bytes<32> { c.increment(1); return x as Bytes<32>; }
+export circuit fieldToJubjubScalar(x: Field): JubjubScalar { c.increment(1); return x as JubjubScalar; }
+export circuit jubjubScalarToField(x: JubjubScalar): Field { c.increment(1); return x as Field; }

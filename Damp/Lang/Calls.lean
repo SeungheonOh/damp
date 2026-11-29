@@ -91,14 +91,20 @@ def entryPoint (circuit : String) : Bytes 32 := Bytes.ofBytes 32 (entryPointHash
     The results are public, as in Compact (they are bound by the commitment the
     callee's proof shares); the arguments and the address are operands of the
     kernel claim, so a private one must be `disclose`d by the caller, as
-    compactc requires. -/
+    compactc requires.
+
+    The commitment is over field elements, as the callee's is (its inputs and
+    outputs cross the circuit boundary encoded): `args` are the arguments'
+    field elements, a typed one `encode`d by the caller (`Value.encode`), and a
+    typed result is `encode`d here. compactc 0.36.1 hashes typed operands
+    unencoded, which ZKIR rejects. -/
 def contractCall (ρ : Type) [Value ρ] (iface circuit : String) (ref : List Expr) (args : List Expr) :
     CircuitM ρ := do
   let (r, rand) ← askWitness (callWitnessName iface circuit) (ρ × Field) (ref ++ args)
-  let results := (Value.toExprs r).map .disclose
+  let results := (← Value.encode r).map .disclose
   -- The communication commitment: the opening hides the rest, so it is public.
   let comm ← val (⟨.hash (.disclose rand.expr :: args ++ results)⟩ : Field) "comm"
   Kernel.claimContractCall ⟨⟨ref⟩⟩ (entryPoint circuit) comm
-  return Value.ofExprs results
+  return Value.ofExprs ((Value.toExprs r).map .disclose)
 
 end Damp

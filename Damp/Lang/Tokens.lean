@@ -294,8 +294,9 @@ def Cell.writeCoin (c : Cell QualifiedShieldedCoinInfo) (coin : ShieldedCoinInfo
 open CoinStore in
 /-- Store `coin` (an output of this transaction for `recipient`) at `k`, qualified. -/
 def Map.insertCoin [Value κ] (m : Map κ QualifiedShieldedCoinInfo) (k : κ) (coin : ShieldedCoinInfo)
-    (recipient : Either ZswapCoinPublicKey ContractAddress) : CircuitM Unit :=
-  run ([.idx false true m.path, .push false (CoinStore.aligned k)] ++
+    (recipient : Either ZswapCoinPublicKey ContractAddress) : CircuitM Unit := do
+  let key ← Damp.aligned k
+  run ([.idx false true m.path, .push false key] ++
     qualify (3 + 2 * m.path.length) coin recipient ++ [.ins false 1, .ins true m.path.length])
 
 open CoinStore in

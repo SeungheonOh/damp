@@ -50,20 +50,45 @@ private def slot (i : Nat) : Aligned Expr := fieldKey i
 /-- A `Uint<64>` operand, as compactc writes counters, lengths and indices. -/
 private def u64 (e : Expr) : Aligned Expr := { align := [.bytes 8], vals := [e] }
 
-def alignOf (α : Type) [Value α] : List Zkir.AlignAtom := (Value.tys α).map Ty.align
+/-- How a value of type `α` is aligned in ledger cells: one atom per field
+    element of a typed part's encoding, one per other primitive value. -/
+def alignOf (α : Type) [Value α] : List Zkir.AlignAtom := (Value.tys α).flatMap Ty.aligns
 
+/-- A value made of field elements only, with its alignment. -/
 def alignedOf [Value α] (x : α) : Aligned Expr :=
   { align := alignOf α, vals := Value.toExprs x }
+
+/-- A value with its alignment, as a ledger instruction takes it: each typed
+    part is `encode`d here, before the instructions (nothing is emitted for a
+    value made of field elements only, and the result is then `alignedOf x`). -/
+def aligned [Value α] (x : α) : CircuitM (Aligned Expr) :=
+  return { align := alignOf α, vals := ← Value.encode x }
 
 def ledgerOp (reads : List Var) (ops : List (Op Expr)) : CircuitM Unit := do
   emit (.ledger (← currentGuard) reads ops)
 
-/-- Run `ops`, whose `popeq` reads a value of type `α`. -/
+/-- What a ledger read binds for one slot: the slot's variable, its wire type,
+    and the variables of its encoding, which the `popeq` compares (a field
+    element is its own encoding). -/
+def readSlot : Var × Zkir.IrType → CircuitM (Var × Zkir.IrType × List Var)
+  | (v, .wire .native) => pure (v, .native, [v])
+  | (v, ty) => do
+      let ws ← (List.range ty.encodedWidth).mapM fun _ => freshVar
+      pure (v, ty, ws)
+
+/-- The statement running `ops` with these reads: a `ledger` statement when
+    every value read is a field element, a `ledgerTyped` one otherwise. -/
+def ledgerStmt (g : Expr) (reads : List (Var × Zkir.IrType × List Var)) (ops : List (Op Expr)) : Stmt :=
+  if reads.all (·.2.1.isNative) then .ledger g (reads.map (·.1)) ops else .ledgerTyped g reads ops
+
+/-- Run `ops`, whose `popeq` reads a value of type `α`. A typed part is read
+    as a typed public input and `encode`d; the `popeq` is given the encoding. -/
 def ledgerRead (α : Type) [Value α] (mkOps : List Expr → List (Op Expr)) : CircuitM α := do
   let vs ← (List.range (Value.width α)).mapM fun _ => freshVar
-  let es := vs.map Expr.var
-  ledgerOp vs (mkOps es)
-  return Value.ofExprs es
+  let reads ← (withTys vs (Value.slotTys α)).mapM readSlot
+  let es := (reads.flatMap (·.2.2)).map Expr.var
+  emit (ledgerStmt (← currentGuard) reads (mkOps es))
+  return Value.ofExprs (vs.map Expr.var)
 
 /-- `ins cached n`, left out when `n = 0` (compactc's `suppress-zero`). -/
 def insCached (n : Nat) : List (Op Expr) := if n = 0 then [] else [.ins true n]
@@ -94,10 +119,11 @@ def read [Value α] (c : Cell α) : CircuitM α :=
     .idx false false [fieldKey c.index],
     .popeq false (alignOf α) es]
 
-def write [Value α] (c : Cell α) (x : α) : CircuitM Unit :=
+def write [Value α] (c : Cell α) (x : α) : CircuitM Unit := do
+  let a ← aligned x
   ledgerOp [] [
     .push false (fieldKey c.index),
-    .push true (alignedOf x),
+    .push true a,
     .ins false 1]
 
 /-- Write the type's default (all-zero) value: the same instructions as `write`. -/
@@ -166,7 +192,10 @@ class MapValue (ν : Type) where
 
 instance [Value ν] : MapValue ν where
   kind := .cell (Value.shape ν)
-  initial := .cell (alignedOf (Value.zero ν))
+  -- A state literal holds field elements: the default of a typed value has to
+  -- be computed and encoded, so it is inserted with `insert k (Value.zero ν)`.
+  initial := .cell { align := alignOf ν,
+                     vals := Value.nativeExprs (Value.zero ν) "insertDefault" "write `insert k (Value.zero _)`" }
   lookup _ path k := ledgerRead ν fun es => [
     .dup 0,
     .idx false false path,
@@ -202,31 +231,36 @@ instance [Value κ] [MapValue ν] : MapValue (Map κ ν) where
 namespace Map
 variable [Value κ]
 
-def member (m : Map κ ν) (k : κ) : CircuitM Boolean :=
+def member (m : Map κ ν) (k : κ) : CircuitM Boolean := do
+  let a ← aligned k
   ledgerRead Boolean fun es => [
     .dup 0,
     .idx false false m.path,
-    .push false (alignedOf k),
+    .push false a,
     .member,
     .popeq true [.bytes 1] es]
 
 /-- The value at `k`. For a plain value the transaction fails if `k` is
     absent; for a nested ADT this only names it. -/
-def lookup [MapValue ν] (m : Map κ ν) (k : κ) : CircuitM ν :=
-  MapValue.lookup m.index m.path (alignedOf k)
+def lookup [MapValue ν] (m : Map κ ν) (k : κ) : CircuitM ν := do
+  MapValue.lookup m.index m.path (← aligned k)
 
-def insert [Value ν] (m : Map κ ν) (k : κ) (v : ν) : CircuitM Unit :=
+def insert [Value ν] (m : Map κ ν) (k : κ) (v : ν) : CircuitM Unit := do
+  -- compactc encodes the value before the key.
+  let b ← aligned v
+  let a ← aligned k
   ledgerOp [] [
     .idx false true m.path,
-    .push false (alignedOf k),
-    .push true (alignedOf v),
+    .push false a,
+    .push true b,
     .ins false 1,
     .ins true m.path.length]
 
-def remove (m : Map κ ν) (k : κ) : CircuitM Unit :=
+def remove (m : Map κ ν) (k : κ) : CircuitM Unit := do
+  let a ← aligned k
   ledgerOp [] [
     .idx false true m.path,
-    .push false (alignedOf k),
+    .push false a,
     .rem false,
     .ins true m.path.length]
 
@@ -249,10 +283,11 @@ def isEmpty (m : Map κ ν) : CircuitM Boolean :=
 /-- Store the value type's default at `k`: zero for a plain value, the
     initial state for an ADT. For a plain value these are the instructions of
     `insert k 0`. -/
-def insertDefault [MapValue ν] (m : Map κ ν) (k : κ) : CircuitM Unit :=
+def insertDefault [MapValue ν] (m : Map κ ν) (k : κ) : CircuitM Unit := do
+  let a ← aligned k
   ledgerOp [] [
     .idx false true m.path,
-    .push false (alignedOf k),
+    .push false a,
     .pushState true (MapValue.initial ν),
     .ins false 1,
     .ins true m.path.length]
@@ -281,26 +316,29 @@ instance [Value α] : MapValue (Set α) where
 namespace Set
 variable [Value α]
 
-def member (s : Set α) (x : α) : CircuitM Boolean :=
+def member (s : Set α) (x : α) : CircuitM Boolean := do
+  let a ← aligned x
   ledgerRead Boolean fun es => [
     .dup 0,
     .idx false false s.path,
-    .push false (alignedOf x),
+    .push false a,
     .member,
     .popeq true [.bytes 1] es]
 
-def insert (s : Set α) (x : α) : CircuitM Unit :=
+def insert (s : Set α) (x : α) : CircuitM Unit := do
+  let a ← aligned x
   ledgerOp [] [
     .idx false true s.path,
-    .push false (alignedOf x),
+    .push false a,
     .pushNull true,
     .ins false 1,
     .ins true s.path.length]
 
-def remove (s : Set α) (x : α) : CircuitM Unit :=
+def remove (s : Set α) (x : α) : CircuitM Unit := do
+  let a ← aligned x
   ledgerOp [] [
     .idx false true s.path,
-    .push false (alignedOf x),
+    .push false a,
     .rem false,
     .ins true s.path.length]
 
@@ -420,13 +458,14 @@ instance [Value α] : MapValue (LedgerList α) where
 namespace LedgerList
 variable [Value α]
 
-def pushFront (l : LedgerList α) (x : α) : CircuitM Unit :=
+def pushFront (l : LedgerList α) (x : α) : CircuitM Unit := do
+  let a ← aligned x
   ledgerOp [] [
     .idx false true l.path,
     .dup 0,
     .idx false false [slot 2],
     .addi (.const 1),
-    .pushState true (.array [.cell (alignedOf x), .null, .null]),
+    .pushState true (.array [.cell a, .null, .null]),
     .swap 0,
     .push false (slot 2),
     .swap 0,
@@ -443,8 +482,10 @@ def popFront (l : LedgerList α) : CircuitM Unit :=
     .idx false false [slot 1],
     .ins true l.path.length]
 
-/-- The first element, if there is one. -/
-def head (l : LedgerList α) : CircuitM (Maybe α) :=
+/-- The first element, if there is one. (For a typed element compactc 0.36.1
+    stops with an internal error; here the absent value is the encoded default.) -/
+def head (l : LedgerList α) : CircuitM (Maybe α) := do
+  let none ← aligned (Maybe.none : Maybe α)
   ledgerRead (Maybe α) fun es => [
     .dup 0,
     .idx false false l.path,
@@ -459,7 +500,7 @@ def head (l : LedgerList α) : CircuitM (Maybe α) :=
     .concat (2 + maxAlignedSize (alignOf α)),
     .jmp 2,
     .pop,
-    .push false (alignedOf (Maybe.none : Maybe α)),
+    .push false none,
     .popeq true (alignOf (Maybe α)) es]
 
 def length (l : LedgerList α) : CircuitM Uint64 :=
@@ -491,11 +532,20 @@ persistent hash under the domain separator `mdn:lh`. Reading the root or a
 path is not a circuit operation in Compact (they are TypeScript-only); a
 circuit that needs a path takes it from a witness. -/
 
-/-- The hash a value is stored under in a Merkle tree. -/
-def leafHash [Value α] (x : α) : Bytes 32 :=
-  let align := .bytes 6 :: alignOf α
-  let xs := (Bytes.pad 6 "mdn:lh").limbs ++ Value.toExprs x
+/-- The hash a value with field elements `xs` under alignment `align` is
+    stored under in a Merkle tree. -/
+def leafHashOf (align : List Zkir.AlignAtom) (xs : List Expr) : Bytes 32 :=
+  let align := .bytes 6 :: align
+  let xs := (Bytes.pad 6 "mdn:lh").limbs ++ xs
   ⟨[.phash true align xs, .phash false align xs]⟩
+
+/-- The hash a value made of field elements only is stored under in a Merkle tree. -/
+def leafHash [Value α] (x : α) : Bytes 32 := leafHashOf (alignOf α) (Value.toExprs x)
+
+/-- The hash a value is stored under in a Merkle tree, each typed part
+    `encode`d first (for a value made of field elements only, `leafHash x`). -/
+def leafHashM [Value α] (x : α) : CircuitM (Bytes 32) :=
+  return leafHashOf (alignOf α) (← Value.encode x)
 
 /-- Compact's `MerkleTreePathEntry`: one step of a path from a leaf to the
     root, the sibling's digest and whether the path goes left at this step. -/
@@ -545,7 +595,7 @@ def foldPath (start : Field) (p : Vector MerkleTreePathEntry n) : CircuitM Field
 /-- The root of the tree a path leads to, the leaf hashed as `insert` hashes it:
     Compact's `merkleTreePathRoot<n, α>`. -/
 def merkleTreePathRoot [Value α] (p : MerkleTreePath n α) : CircuitM MerkleTreeDigest :=
-  return ⟨← foldPath (← val (degradeToTransient (leafHash p.leaf)) "digest") p.path⟩
+  return ⟨← foldPath (← val (degradeToTransient (← leafHashM p.leaf)) "digest") p.path⟩
 
 /-- The same for a path whose leaf is already a hash (stored with `insertHash`):
     Compact's `merkleTreePathRootNoLeafHash<n>`. -/
@@ -654,14 +704,14 @@ variable [Value α]
 def insertHash (t : MerkleTree depth α) (h : Bytes 32) : CircuitM Unit :=
   ledgerOp [] (insertAt t.path h [.ins true (t.path.length + 1)])
 
-def insert (t : MerkleTree depth α) (x : α) : CircuitM Unit :=
-  t.insertHash (leafHash x)
+def insert (t : MerkleTree depth α) (x : α) : CircuitM Unit := do
+  t.insertHash (← leafHashM x)
 
 def insertHashIndex (t : MerkleTree depth α) (h : Bytes 32) (i : Uint64) : CircuitM Unit :=
   ledgerOp [] (insertIndexAt t.path h i [.ins true t.path.length])
 
-def insertIndex (t : MerkleTree depth α) (x : α) (i : Uint64) : CircuitM Unit :=
-  t.insertHashIndex (leafHash x) i
+def insertIndex (t : MerkleTree depth α) (x : α) (i : Uint64) : CircuitM Unit := do
+  t.insertHashIndex (← leafHashM x) i
 
 /-- Store the hash of the default value at `i`, which emulates removing a leaf. -/
 def insertIndexDefault (t : MerkleTree depth α) (i : Uint64) : CircuitM Unit :=
@@ -693,14 +743,14 @@ variable [Value α]
 def insertHash (t : HistoricMerkleTree depth α) (h : Bytes 32) : CircuitM Unit :=
   ledgerOp [] (insertAt t.path h ([.ins true 1] ++ recordRoot ++ [.ins true (t.path.length + 1)]))
 
-def insert (t : HistoricMerkleTree depth α) (x : α) : CircuitM Unit :=
-  t.insertHash (leafHash x)
+def insert (t : HistoricMerkleTree depth α) (x : α) : CircuitM Unit := do
+  t.insertHash (← leafHashM x)
 
 def insertHashIndex (t : HistoricMerkleTree depth α) (h : Bytes 32) (i : Uint64) : CircuitM Unit :=
   ledgerOp [] (insertIndexAt t.path h i (recordRoot ++ [.ins true (t.path.length + 1)]))
 
-def insertIndex (t : HistoricMerkleTree depth α) (x : α) (i : Uint64) : CircuitM Unit :=
-  t.insertHashIndex (leafHash x) i
+def insertIndex (t : HistoricMerkleTree depth α) (x : α) (i : Uint64) : CircuitM Unit := do
+  t.insertHashIndex (← leafHashM x) i
 
 def insertIndexDefault (t : HistoricMerkleTree depth α) (i : Uint64) : CircuitM Unit :=
   t.insertIndex (Value.zero α) i

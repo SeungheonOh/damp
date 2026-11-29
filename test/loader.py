@@ -91,8 +91,10 @@ def atom(a):
 
 def alignment(al):
     if len(al) == 1: return atom(al[0])
-    if len(al) >= 32: raise ValueError('alignment of 32 or more atoms not covered')
-    return bytes([0xc0 | len(al)]) + b''.join(atom(a) for a in al)
+    n = len(al)
+    if n >= 32 * 128: raise ValueError('alignment of 4096 or more atoms not covered')
+    head = bytes([0xc0 | n]) if n < 32 else bytes([0xe0 | (n & 0x1f), n >> 5])
+    return head + b''.join(atom(a) for a in al)
 
 
 # op: (tag, fields in the order the binary format lists them)

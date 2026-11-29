@@ -1,0 +1,24 @@
+pragma language_version >= 0.28.0;
+import CompactStandardLibrary;
+export ledger rp: Secp256r1Point;
+export ledger rb: Secp256r1Base;
+export ledger rs: Secp256r1Scalar;
+export ledger pk: Secp256r1Point;
+export ledger ok: Boolean;
+export circuit rAdd(a: Secp256r1Point, b: Secp256r1Point): Secp256r1Point { const r = ecAdd(a, b); rp = disclose(r); return r; }
+export circuit rMul(a: Secp256r1Point, s: Secp256r1Scalar): Secp256r1Point { const r = ecMul(a, s); rp = disclose(r); return r; }
+export circuit rMulGen(s: Secp256r1Scalar): Secp256r1Point { const r = ecMulGenerator(s); rp = disclose(r); return r; }
+export circuit rX(a: Secp256r1Point): Secp256r1Base { const r = secp256r1PointX(a); rb = disclose(r); return r; }
+export circuit rY(a: Secp256r1Point): Secp256r1Base { const r = secp256r1PointY(a); rb = disclose(r); return r; }
+export circuit baseAll(x: Secp256r1Base, y: Secp256r1Base): Secp256r1Base { const r = inv(neg(x * y - x) + y); rb = disclose(r); return r; }
+export circuit bytesToScalar(x: Bytes<32>): Secp256r1Scalar { const r = x as Secp256r1Scalar; rs = disclose(r); return r; }
+export circuit scalarDefault(): Secp256r1Scalar { const r = default<Secp256r1Scalar>; rs = disclose(r); return r; }
+export circuit verifyArg(msgHash: Bytes<32>, sig: Secp256r1EcdsaSignature, key: Secp256r1Point): Boolean {
+  const r = secp256r1EcdsaVerify(msgHash, sig, key);
+  ok = disclose(r);
+  return r;
+}
+export circuit verifyLedger(msgHash: Bytes<32>, sig: Secp256r1EcdsaSignature): [] {
+  assert(secp256r1EcdsaVerify(msgHash, sig, pk), "bad ecdsa signature");
+}
+export circuit setKey(key: Secp256r1Point): [] { pk = disclose(key); }

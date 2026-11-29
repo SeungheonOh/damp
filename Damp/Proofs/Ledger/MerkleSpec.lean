@@ -81,10 +81,10 @@ theorem ofFields_pow (d : Nat) (hd : d < 64) :
   simp [this, hv, h1]
 
 theorem digest_toExprs (r : MerkleTreeDigest) : Value.toExprs r = [r.field.expr] := rfl
-theorem digest_align : (Value.shape MerkleTreeDigest).tys.map Ty.align = [.field] := rfl
+theorem digest_align : (Value.shape MerkleTreeDigest).tys.flatMap Ty.aligns = [.field] := rfl
 
 section
-variable {α : Type} [Value α] {d : Nat} (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState)
+variable {α : Type} [Value α] [Value.Native α] {d : Nat} (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState)
   (fields : List SV)
 
 /-! ## `MerkleTree` -/
@@ -101,7 +101,7 @@ theorem MerkleTree.insertHash_spec (t : MerkleTree d α) (h : Bytes 32) (hs : Li
     ∃ req, (emitted (t.insertHash h)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField t.index
         (.array [.bmt d (assocSet ff x leaves), .cell (AV.ofU64 (ff + 1))])) := by
-  have he : emitted (t.insertHash h) = some (MerkleTreeOps.insertAt t.path h [.ins true (t.path.length + 1)]) := rfl
+  have he : emitted (t.insertHash h) = some (MerkleTreeOps.insertAt t.path h [.ins true (t.path.length + 1)]) := by ledger_rfl
   rw [he, hpath]
   rw [evalList_eq_mapM] at hh
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false true [⟨[.bytes 1], [Fr.ofInt 0]⟩],
@@ -131,7 +131,7 @@ theorem MerkleTree.insertHash_full (t : MerkleTree d α) (h : Bytes 32) (hs : Li
     (hd : d < 64) (hfull : 2 ^ d ≤ ff) (hff : ff < 2 ^ 64)
     (hh : Expr.evalList p env (Value.toExprs h) = some hs) (hx : AV.ofFields [.bytes 32] hs = some ⟨[.bytes 32], [x]⟩) :
     ∃ req, (emitted (t.insertHash h)).bind (Exec.request p env) = some req ∧ ledgerOracle H req σ = none := by
-  have he : emitted (t.insertHash h) = some (MerkleTreeOps.insertAt t.path h [.ins true (t.path.length + 1)]) := rfl
+  have he : emitted (t.insertHash h) = some (MerkleTreeOps.insertAt t.path h [.ins true (t.path.length + 1)]) := by ledger_rfl
   rw [he, hpath]
   rw [evalList_eq_mapM] at hh
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false true [⟨[.bytes 1], [Fr.ofInt 0]⟩],
@@ -158,7 +158,7 @@ theorem MerkleTree.isFull_spec (t : MerkleTree d α) (tree : SV) (a : List Zkir.
     ∃ req, (emitted t.isFull).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (decide (2 ^ d ≤ ff))], σ) := by
   have he : t.isFull = ledgerRead Boolean (fun es => [.dup 0, .idx false false t.path, .idx false false [fieldKey 1],
-      .push false ⟨[.bytes 8], [.const (2 ^ d)]⟩, .lt, .neg, .popeq true [.bytes 1] es]) := rfl
+      .push false ⟨[.bytes 8], [.const (2 ^ d)]⟩, .lt, .neg, .popeq true [.bytes 1] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 1]⟩],
       .push false ⟨[.bytes 8], [Fr.ofInt ((2 : Int) ^ d)]⟩, .lt, .neg, .popeq true [.bytes 1] []], ?_, ?_⟩
@@ -196,7 +196,7 @@ theorem MerkleTree.checkRoot_spec (t : MerkleTree d α) (r : MerkleTreeDigest) (
     ∃ req, (emitted (t.checkRoot r)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (decide (⟨[.field], [rv.val]⟩ = ρ))], σ) := by
   have he : t.checkRoot r = ledgerRead Boolean (fun es => [.dup 0, .idx false false t.path,
-      .idx false false [fieldKey 0], .root, .push false (alignedOf r), .eq, .popeq true [.bytes 1] es]) := rfl
+      .idx false false [fieldKey 0], .root, .push false (alignedOf r), .eq, .popeq true [.bytes 1] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 0]⟩],
       .root, .push false ⟨[.field], [rv]⟩, .eq, .popeq true [.bytes 1] []], ?_, ?_⟩
@@ -252,7 +252,7 @@ theorem HistoricMerkleTree.insertHash_spec (t : HistoricMerkleTree d α) (h : By
       ledgerOracle H req σ = some ([], σ.setField t.index
         (.array [.bmt d (assocSet ff x leaves), .cell (AV.ofU64 (ff + 1)), .map (assocSet ρ' .null past)])) := by
   have he : emitted (t.insertHash h) = some (MerkleTreeOps.insertAt t.path h
-      ([.ins true 1] ++ MerkleTreeOps.recordRoot ++ [.ins true (t.path.length + 1)])) := rfl
+      ([.ins true 1] ++ MerkleTreeOps.recordRoot ++ [.ins true (t.path.length + 1)])) := by ledger_rfl
   rw [he, hpath]
   rw [evalList_eq_mapM] at hh
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false true [⟨[.bytes 1], [Fr.ofInt 0]⟩],
@@ -287,7 +287,7 @@ theorem HistoricMerkleTree.checkRoot_spec (t : HistoricMerkleTree d α) (r : Mer
     ∃ req, (emitted (t.checkRoot r)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofBool (assocGet ⟨[.field], [rv.val]⟩ past).isSome], σ) := by
   have he : t.checkRoot r = ledgerRead Boolean (fun es => [.dup 0, .idx false false t.path,
-      .idx false false [fieldKey 2], .push false (alignedOf r), .member, .popeq true [.bytes 1] es]) := rfl
+      .idx false false [fieldKey 2], .push false (alignedOf r), .member, .popeq true [.bytes 1] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .idx false false [⟨[.bytes 1], [Fr.ofInt 2]⟩],
       .push false ⟨[.field], [rv]⟩, .member, .popeq true [.bytes 1] []], ?_, ?_⟩
@@ -315,7 +315,7 @@ theorem HistoricMerkleTree.resetHistory_spec (t : HistoricMerkleTree d α) (leav
     ∃ req, (emitted t.resetHistory).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField t.index (.array [.bmt d leaves, ffv, .map [(ρ, .null)]])) := by
   have he : emitted t.resetHistory = some [.idx false true t.path, .push false (fieldKey 2), .pushState true .emptyMap,
-      .dup 2, .idx false false [fieldKey 0], .root, .pushNull true, .ins true (t.path.length + 2)] := rfl
+      .dup 2, .idx false false [fieldKey 0], .root, .pushNull true, .ins true (t.path.length + 2)] := by ledger_rfl
   rw [he, hpath]
   refine ⟨[.idx false true [⟨[.bytes 1], [Fr.ofInt t.index]⟩], .push false ⟨[.bytes 1], [Fr.ofInt 2]⟩,
       .pushState true .emptyMap, .dup 2, .idx false false [⟨[.bytes 1], [Fr.ofInt 0]⟩], .root, .pushNull true,

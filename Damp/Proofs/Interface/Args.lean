@@ -1,21 +1,28 @@
 /-
 Circuit arguments at every position and of every shape.
 
-`mkCircuit name names f` allocates one input variable per field element of
-each argument, in argument order, numbered from 0, and applies `f` to the
+`mkCircuit name names f` allocates one input variable per slot of each
+argument, in argument order, numbered from 0, and applies `f` to the
 values `Value.ofExprs` reads off those variables. `CircuitFnSpec` states this
 once for every circuit function: it is proved for `CircuitM ρ` and for
 `α → φ` from the statement for `φ`, following the instance chain of
 `CircuitFn`, so it holds for any number of arguments of any `Value` type
-(structures, tuples, vectors, `Maybe`, `Bytes`, …).
+(structures, tuples, vectors, `Maybe`, `Bytes`, curve points and scalars, …).
 
-The main theorem, `mkCircuit_run`, says what running the built circuit means:
-it rejects when the number of inputs is wrong or some input fails the range
-check of its position (`rangesHold`), and otherwise it is the run of the
+`mkCircuit_runTyped` says what running the built circuit means for every
+circuit function: the inputs are split among the slots, a typed slot decoding
+its share (`decodeSlots`); the run rejects when that fails or a checked slot
+fails its range check (`slotsHold`), and otherwise it is the run of the
 statements `f` builds when applied to the decoded arguments
 (`CircuitFnSpec.apply f (argVars N)`), with input variable `v` holding the
-`v`-th input. `Value.RoundTrip` then says the argument `f` receives means the
-inputs at its position.
+value of slot `v`, and the outputs encoded as their types say.
+
+For a circuit function whose arguments and result are made of field elements
+only (`CircuitFnSpec.Native`), `mkCircuit_run` is the same statement in the
+plain form: it rejects when the number of inputs is wrong or some input fails
+the range check of its position (`rangesHold`), and otherwise input variable
+`v` holds the `v`-th input. `Value.RoundTrip` then says the argument `f`
+receives means the inputs at its position.
 -/
 import Damp.Proofs.Interface
 
@@ -24,20 +31,21 @@ open IR
 
 /-! ## Allocating inputs -/
 
-/-- Allocating one input per range numbers them from the next free variable. -/
-theorem allocInputs_run (name : String) : ∀ (rs : List (Option Range)) (s : Build),
-    (rs.mapM fun range => do
+/-- Allocating one input per slot numbers them from the next free variable. -/
+theorem allocInputs_run (name : String) : ∀ (ss : List (Zkir.IrType × Option Range)) (s : Build),
+    (ss.mapM fun x => do
         let v ← freshVar
-        pure ({ name, var := v, range } : Input) : CircuitM (List Input)).run s =
-      (((List.range' s.next rs.length).zip rs).map fun (v, r) => { name, var := v, range := r },
-       { s with next := s.next + rs.length })
+        pure ({ name, var := v, range := x.2, ty := x.1 } : Input) : CircuitM (List Input)).run s =
+      (((List.range' s.next ss.length).zip ss).map fun x => { name, var := x.1, range := x.2.2, ty := x.2.1 },
+       { s with next := s.next + ss.length })
   | [], s => rfl
-  | r :: rs, s => by
+  | r :: ss, s => by
     rw [List.mapM_cons, CircuitM.bind_run]
-    have h1 : ((do let v ← freshVar; pure ({ name, var := v, range := r } : Input)) : CircuitM Input).run s
-        = ({ name, var := s.next, range := r }, { s with next := s.next + 1 }) := rfl
+    have h1 : ((do let v ← freshVar; pure ({ name, var := v, range := r.2, ty := r.1 } : Input)) :
+        CircuitM Input).run s
+        = ({ name, var := s.next, range := r.2, ty := r.1 }, { s with next := s.next + 1 }) := rfl
     rw [h1]; dsimp only
-    rw [CircuitM.bind_run, allocInputs_run name rs]
+    rw [CircuitM.bind_run, allocInputs_run name ss]
     simp [CircuitM.pure_run, List.range'_succ, Nat.add_assoc, Nat.add_comm 1]
 
 /-- One step of `checkUintBounds`. -/
@@ -67,18 +75,17 @@ theorem checkUintBounds_run : ∀ (tys : List Ty) (s : Build),
 /-- The variables `k, k+1, …, k+n-1` as expressions. -/
 def argVars (k n : Nat) : List Expr := (List.range' k n).map Expr.var
 
-/-- What building a circuit function from state `s` produces, when its inputs have the
-    ranges `rs` and its body, applied to the input variables, is `body`: the inputs are the
-    next `rs.length` variables with those ranges, each a field element; the statements, the
+/-- What building a circuit function from state `s` produces, when its inputs are the
+    slots `ss` and its body, applied to the input variables, is `body`: the inputs are the
+    next `ss.length` variables with those wire types and ranges; the statements, the
     counter and the guard are those of `body` run with the variables allocated; the outputs
-    are its result's. -/
-structure BuildsAs (rs : List (Option Range)) {ρ : Type} [Value ρ] (body : CircuitM ρ)
+    are its result's, with their wire types. -/
+structure BuildsAs (ss : List (Zkir.IrType × Option Range)) {ρ : Type} [Value ρ] (body : CircuitM ρ)
     (s : Build) (q : Signature × Build) : Prop where
-  inputs : q.1.inputs.map (fun i => (i.var, i.range)) = (List.range' s.next rs.length).zip rs
-  outputs : q.1.outputs = Value.toExprs (body.run { s with next := s.next + rs.length }).1
+  inputs : q.1.inputs.map (fun i => (i.var, i.ty, i.range)) = (List.range' s.next ss.length).zip ss
+  outputs : q.1.outputs = Value.typed (body.run { s with next := s.next + ss.length }).1
   result : q.1.result = Value.shape ρ
-  state : q.2 = { (body.run { s with next := s.next + rs.length }).2 with errors := q.2.errors }
-  native : ∀ i ∈ q.1.inputs, i.ty = .native
+  state : q.2 = { (body.run { s with next := s.next + ss.length }).2 with errors := q.2.errors }
 
 /-- `CircuitFn.build`, specified uniformly in the arguments: `apply f xs` feeds the flat list
     of argument expressions `xs` to `f`, one `Value.ofExprs` per argument. -/
@@ -86,12 +93,14 @@ class CircuitFnSpec (φ : Type) [CircuitFn φ] where
   /-- The result type of the circuit. -/
   Res : Type
   [resValue : Value Res]
-  /-- The range checks of all inputs, in order. -/
+  /-- The range checks of all inputs, in order, one per field element of the arguments' encoding. -/
   ranges : List (Option Range)
+  /-- The slots of all inputs, in order: one input variable each. -/
+  slots : List (Zkir.IrType × Option Range)
   /-- Apply the function to arguments read off a flat list of expressions. -/
   apply : φ → List Expr → CircuitM Res
   build_run : ∀ (f : φ) (names : List String) (s : Build),
-    BuildsAs ranges (apply f (argVars s.next ranges.length)) s ((CircuitFn.build f names).run s)
+    BuildsAs slots (apply f (argVars s.next slots.length)) s ((CircuitFn.build f names).run s)
 
 set_option warn.classDefReducibility false in
 attribute [instance] CircuitFnSpec.resValue
@@ -99,10 +108,11 @@ attribute [instance] CircuitFnSpec.resValue
 instance CircuitFnSpec.result {ρ : Type} [Value ρ] : CircuitFnSpec (CircuitM ρ) where
   Res := ρ
   ranges := []
+  slots := []
   apply m _ := m
   build_run m names s := by
-    have hs : ({ s with next := s.next + ([] : List (Option Range)).length } : Build) = s := rfl
-    refine ⟨rfl, ?_, rfl, ?_, fun i hi => absurd hi List.not_mem_nil⟩ <;> rw [hs] <;> rfl
+    have hs : ({ s with next := s.next + ([] : List (Zkir.IrType × Option Range)).length } : Build) = s := rfl
+    refine ⟨rfl, ?_, rfl, ?_⟩ <;> rw [hs] <;> rfl
 
 theorem argVars_take {k a b : Nat} : (argVars k (a + b)).take a = argVars k a := by
   rw [argVars, ← List.map_take, ← List.range'_append_1, List.take_left' (by simp)]; rfl
@@ -116,51 +126,68 @@ theorem map_zip_fst {β γ : Type} (g : Nat → γ) : ∀ (l : List Nat) (rs : L
   | _ :: _, [], h => by simp at h
   | a :: l, r :: rs, h => by simp [map_zip_fst g l rs (by simpa using h)]
 
-theorem insVars (name : String) (k : Nat) (rs : List (Option Range)) :
-    ((((List.range' k rs.length).zip rs).map fun (x : Nat × Option Range) => ({ name, var := x.1, range := x.2 } : Input)).map
-      fun i => Expr.var i.var) = argVars k rs.length := by
+theorem insVars (name : String) (k : Nat) (ss : List (Zkir.IrType × Option Range)) :
+    ((((List.range' k ss.length).zip ss).map fun (x : Nat × Zkir.IrType × Option Range) =>
+        ({ name, var := x.1, range := x.2.2, ty := x.2.1 } : Input)).map
+      fun i => Expr.var i.var) = argVars k ss.length := by
   rw [List.map_map]; exact map_zip_fst Expr.var _ _ (by simp)
 
-theorem insPairs (name : String) (k : Nat) (rs : List (Option Range)) :
-    ((((List.range' k rs.length).zip rs).map fun (x : Nat × Option Range) => ({ name, var := x.1, range := x.2 } : Input)).map
-      fun i => (i.var, i.range)) = (List.range' k rs.length).zip rs := by
+theorem insPairs (name : String) (k : Nat) (ss : List (Zkir.IrType × Option Range)) :
+    ((((List.range' k ss.length).zip ss).map fun (x : Nat × Zkir.IrType × Option Range) =>
+        ({ name, var := x.1, range := x.2.2, ty := x.2.1 } : Input)).map
+      fun i => (i.var, i.ty, i.range)) = (List.range' k ss.length).zip ss := by
   rw [List.map_map]; exact List.map_id'' (fun _ => rfl) _
 
 theorem CircuitFnSpec.arrow_build_run {α φ : Type} [Value α] [CircuitFn φ] [CircuitFnSpec φ] (f : α → φ) (names : List String) (s : Build) :
-    BuildsAs (Value.ranges α ++ CircuitFnSpec.ranges φ) (CircuitFnSpec.apply (f (Value.ofExprs ((argVars s.next (Value.ranges α ++ CircuitFnSpec.ranges φ).length).take (Value.width α)))) ((argVars s.next (Value.ranges α ++ CircuitFnSpec.ranges φ).length).drop (Value.width α)))
+    BuildsAs (Value.slots α ++ CircuitFnSpec.slots φ) (CircuitFnSpec.apply (f (Value.ofExprs ((argVars s.next (Value.slots α ++ CircuitFnSpec.slots φ).length).take (Value.width α)))) ((argVars s.next (Value.slots α ++ CircuitFnSpec.slots φ).length).drop (Value.width α)))
       s ((CircuitFn.build f names).run s) := by
   simp only [CircuitFn.build]
   rw [CircuitM.bind_run, allocInputs_run]
   dsimp only
   rw [CircuitM.bind_run, CircuitM.bind_run, CircuitM.pure_run, insVars]
-  have hw : Value.width α = (Value.ranges α).length := rfl
+  have hw : Value.width α = (Value.slots α).length := rfl
   rw [hw]
-  generalize hs1 : ({ s with next := s.next + (Value.ranges α).length } : Build) = s1
-  have ih := CircuitFnSpec.build_run (f (Value.ofExprs (argVars s.next (Value.ranges α).length))) names.tail s1
-  have hn : s1.next = s.next + (Value.ranges α).length := by rw [← hs1]
+  generalize hs1 : ({ s with next := s.next + (Value.slots α).length } : Build) = s1
+  have ih := CircuitFnSpec.build_run (f (Value.ofExprs (argVars s.next (Value.slots α).length))) names.tail s1
+  have hn : s1.next = s.next + (Value.slots α).length := by rw [← hs1]
   rw [hn] at ih
-  generalize (CircuitFn.build (f (Value.ofExprs (argVars s.next (Value.ranges α).length))) names.tail).run s1 = q at ih
-  obtain ⟨hi, ho, hr, hst, hty⟩ := ih
+  generalize (CircuitFn.build (f (Value.ofExprs (argVars s.next (Value.slots α).length))) names.tail).run s1 = q at ih
+  obtain ⟨hi, ho, hr, hst⟩ := ih
   rw [hn] at hi ho hst
-  have hs1' : ({ s1 with next := s.next + (Value.ranges α).length + (CircuitFnSpec.ranges φ).length } : Build) = { s with next := s.next + (Value.ranges α ++ CircuitFnSpec.ranges φ).length } := by
+  have hs1' : ({ s1 with next := s.next + (Value.slots α).length + (CircuitFnSpec.slots φ).length } : Build) = { s with next := s.next + (Value.slots α ++ CircuitFnSpec.slots φ).length } := by
     rw [← hs1, List.length_append, Nat.add_assoc]
   rw [hs1'] at ho hst
   rw [List.length_append, argVars_take, argVars_drop]
-  refine ⟨?_, ho, hr, ?_, ?_⟩
+  refine ⟨?_, ho, hr, ?_⟩
   · simp only [List.map_append, insPairs, hi, List.length_append]
     rw [← List.range'_append_1, List.zip_append (by simp)]
   · rw [checkUintBounds_run, hst]
-  · intro i hi
-    rcases List.mem_append.1 hi with hi | hi
-    · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hi; rfl
-    · exact hty i hi
 
 instance CircuitFnSpec.arrow {α φ : Type} [Value α] [CircuitFn φ] [CircuitFnSpec φ] :
     CircuitFnSpec (α → φ) where
   Res := CircuitFnSpec.Res φ
   ranges := Value.ranges α ++ CircuitFnSpec.ranges φ
+  slots := Value.slots α ++ CircuitFnSpec.slots φ
   apply f xs := CircuitFnSpec.apply (f (Value.ofExprs (xs.take (Value.width α)))) (xs.drop (Value.width α))
   build_run f names s := CircuitFnSpec.arrow_build_run f names s
+
+/-- A circuit function whose arguments and result are made of field elements only. -/
+class CircuitFnSpec.Native (φ : Type) [CircuitFn φ] [CircuitFnSpec φ] : Prop where
+  slots : CircuitFnSpec.slots φ = (CircuitFnSpec.ranges φ).map fun r => (.native, r)
+  res : Value.Native (CircuitFnSpec.Res φ)
+
+instance {ρ : Type} [Value ρ] [Value.Native ρ] : CircuitFnSpec.Native (CircuitM ρ) := ⟨rfl, ‹_›⟩
+
+instance {α φ : Type} [Value α] [Value.Native α] [CircuitFn φ] [CircuitFnSpec φ] [CircuitFnSpec.Native φ] :
+    CircuitFnSpec.Native (α → φ) :=
+  ⟨by
+    show Value.slots α ++ CircuitFnSpec.slots φ = (Value.ranges α ++ CircuitFnSpec.ranges φ).map _
+    rw [Value.slots_native, CircuitFnSpec.Native.slots, List.map_append],
+   CircuitFnSpec.Native.res (φ := φ)⟩
+
+theorem CircuitFnSpec.slots_length (φ : Type) [CircuitFn φ] [CircuitFnSpec φ] [CircuitFnSpec.Native φ] :
+    (CircuitFnSpec.slots φ).length = (CircuitFnSpec.ranges φ).length := by
+  rw [CircuitFnSpec.Native.slots]; simp
 
 
 /-! ## Running the circuit -/
@@ -170,6 +197,143 @@ variable {p : Zkir.Prims}
 /-- Whether each input passes the range check of its position (an unchecked position passes). -/
 def rangesHold (rs : List (Option Range)) (xs : List Fr) : Bool :=
   (rs.zip xs).all fun (r, x) => r.all (·.holds x)
+
+/-- The values of the input variables: the inputs split among the slots in
+    order, a field-element slot taking one input and a typed slot decoding as
+    many as its type's encoding has. `none` when the inputs do not divide so
+    or a typed slot's share does not decode. -/
+def decodeSlots (p : Zkir.Prims) : List (Zkir.IrType × Option Range) → List Fr → Option (List Zkir.Value)
+  | [], [] => some []
+  | s :: ss, xs =>
+      match s.1 with
+      | .wire .native =>
+          match xs with
+          | x :: rest => (decodeSlots p ss rest).map (.native x :: ·)
+          | [] => none
+      | t =>
+          if !t.valid then none
+          else if xs.length < t.encodedWidth then none
+          else do
+            let v ← Zkir.decodeVal p t (xs.take t.encodedWidth)
+            let vs ← decodeSlots p ss (xs.drop t.encodedWidth)
+            pure (v :: vs)
+  | _, _ => none
+
+/-- One value per slot. -/
+theorem decodeSlots_length : ∀ (ss : List (Zkir.IrType × Option Range)) (xs : List Fr) {vs : List Zkir.Value},
+    decodeSlots p ss xs = some vs → vs.length = ss.length
+  | [], [], vs, h => by simp only [decodeSlots, Option.some.injEq] at h; subst h; rfl
+  | [], _ :: _, _, h => by simp [decodeSlots] at h
+  | s :: ss, xs, vs, h => by
+    simp only [decodeSlots] at h
+    split at h
+    · split at h
+      · simp only [Option.map_eq_some_iff] at h
+        obtain ⟨ws, hws, rfl⟩ := h
+        simp [decodeSlots_length ss _ hws]
+      · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+          obtain ⟨v, -, ws, hws, rfl⟩ := h
+          simp [decodeSlots_length ss _ hws]
+
+/-- Slots that are all field elements take one input each. -/
+theorem decodeSlots_native : ∀ (rs : List (Option Range)) (xs : List Fr),
+    decodeSlots p (rs.map fun r => (.native, r)) xs = if xs.length = rs.length then some (xs.map .native) else none
+  | [], [] => rfl
+  | [], _ :: _ => by simp [decodeSlots]
+  | _ :: _, [] => by simp [decodeSlots]
+  | _ :: rs, x :: xs => by
+    simp only [List.map_cons, decodeSlots, decodeSlots_native rs xs, List.length_cons, Nat.add_right_cancel_iff]
+    split <;> rfl
+
+theorem IrType.eq_native_of_isNative {t : Zkir.IrType} (h : t.isNative = true) : t = .native := by
+  cases t with
+  | wire w => cases w <;> first | rfl | simp [Zkir.IrType.isNative] at h
+  | bytes _ => simp [Zkir.IrType.isNative] at h
+
+/-- Binding a typed input: its share of the inputs is decoded. -/
+theorem bindInputs_cons_typed {i : Input} (h : i.ty.isNative = false) (ins : List Input) (env : Env)
+    (xs : List Fr) :
+    bindInputs p env (i :: ins) xs =
+      if !i.ty.valid then none
+      else if xs.length < i.ty.encodedWidth then none
+      else (Zkir.decodeVal p i.ty (xs.take i.ty.encodedWidth)).bind fun v =>
+        bindInputs p (env.setVal i.var v) ins (xs.drop i.ty.encodedWidth) := by
+  simp only [bindInputs]
+  cases hty : i.ty with
+  | wire w => cases w <;> first | (simp [hty, Zkir.IrType.isNative] at h; done) | rfl
+  | bytes n => rfl
+
+/-- The value of a typed slot: its share of the inputs, decoded. -/
+theorem decodeSlots_cons_typed {s : Zkir.IrType × Option Range} (h : s.1.isNative = false)
+    (ss : List (Zkir.IrType × Option Range)) (xs : List Fr) :
+    decodeSlots p (s :: ss) xs =
+      if !s.1.valid then none
+      else if xs.length < s.1.encodedWidth then none
+      else (Zkir.decodeVal p s.1 (xs.take s.1.encodedWidth)).bind fun v =>
+        (decodeSlots p ss (xs.drop s.1.encodedWidth)).bind fun vs => some (v :: vs) := by
+  simp only [decodeSlots]
+  cases hty : s.1 with
+  | wire w => cases w <;> first | (simp [hty, Zkir.IrType.isNative] at h; done) | rfl
+  | bytes n => rfl
+
+/-- Binding inputs to consecutive variables: variable `k + j` gets the value of slot `j`. -/
+theorem bindInputs_slots : ∀ (ins : List Input) (k : Nat) (env : Env) (xs : List Fr),
+    ins.map (·.var) = List.range' k ins.length →
+    bindInputs p env ins xs = (decodeSlots p (ins.map fun i => (i.ty, i.range)) xs).map fun vs =>
+      fun v => if k ≤ v ∧ v < k + ins.length then vs.getD (v - k) (.native 0) else env v
+  | [], k, env, [], _ => by
+    simp only [bindInputs, List.map_nil, decodeSlots, Option.map_some, Option.some.injEq]
+    funext v; split <;> first | (rename_i h; simp at h; omega) | rfl
+  | [], k, env, _ :: _, _ => by simp [bindInputs, decodeSlots]
+  | i :: ins, k, env, xs, h => by
+    simp only [List.map_cons, List.length_cons, List.range'_succ, List.cons.injEq] at h
+    have henv : ∀ (val : Zkir.Value) (vs : List Zkir.Value),
+        (fun v => if k + 1 ≤ v ∧ v < k + 1 + ins.length then vs.getD (v - (k + 1)) (.native 0)
+          else (env.setVal i.var val) v)
+        = fun v => if k ≤ v ∧ v < k + (ins.length + 1) then (val :: vs).getD (v - k) (.native 0) else env v := by
+      intro val vs; funext v
+      simp only [Env.setVal, h.1]
+      by_cases hv : v = k
+      · subst hv; simp; intro h; omega
+      · by_cases h1 : k + 1 ≤ v ∧ v < k + 1 + ins.length
+        · have h2 : k ≤ v ∧ v < k + (ins.length + 1) := by omega
+          simp only [h1, h2, and_self, ↓reduceIte]
+          obtain ⟨j, rfl⟩ : ∃ j, v = k + 1 + j := ⟨v - (k + 1), by omega⟩
+          simp [show k + 1 + j - k = j + 1 by omega, show k + 1 + j - (k + 1) = j by omega]
+        · have h2 : ¬ (k ≤ v ∧ v < k + (ins.length + 1)) := by omega
+          simp [h1, h2, hv]
+    have ih := fun env' xs' => bindInputs_slots ins (k + 1) env' xs' h.2
+    simp only [List.map_cons, List.length_cons]
+    cases hn : i.ty.isNative with
+    | true =>
+      have hty := IrType.eq_native_of_isNative hn
+      cases xs with
+      | nil => simp [bindInputs, decodeSlots, hty]
+      | cons x rest =>
+        simp only [bindInputs, decodeSlots, hty]
+        rw [show env.set i.var x = env.setVal i.var (.native x) from rfl, ih]
+        cases decodeSlots p (ins.map fun i => (i.ty, i.range)) rest with
+        | none => rfl
+        | some vs => simp only [Option.map_some, henv]
+    | false =>
+      rw [bindInputs_cons_typed hn, decodeSlots_cons_typed (s := (i.ty, i.range)) hn]
+      by_cases hv : (!i.ty.valid) = true
+      · simp [hv]
+      · by_cases hl : xs.length < i.ty.encodedWidth
+        · simp [hv, hl]
+        · simp only [hv, hl, ↓reduceIte, Bool.false_eq_true]
+          cases Zkir.decodeVal p i.ty (xs.take i.ty.encodedWidth) with
+          | none => rfl
+          | some val =>
+            simp only [Option.bind_some, ih]
+            cases decodeSlots p (ins.map fun i => (i.ty, i.range)) (xs.drop i.ty.encodedWidth) with
+            | none => rfl
+            | some vs => simp only [Option.map_some, Option.bind_some, henv]
 
 /-- Binding field-element inputs to consecutive variables. -/
 theorem bindInputs_consecutive : ∀ (ins : List Input) (k : Nat) (env : Env) (xs : List Fr),
@@ -196,6 +360,49 @@ theorem bindInputs_consecutive : ∀ (ins : List Input) (k : Nat) (env : Env) (x
         · have h2 : ¬ (k ≤ v ∧ v < k + (ins.length + 1)) := by omega
           simp [h1, h2, hv]
     · rfl
+
+/-- Whether a slot's value passes the slot's range check: an unchecked slot
+    passes, a checked one must hold a field element in range. -/
+def slotHolds (r : Option Range) (v : Zkir.Value) : Bool :=
+  match r, v with
+  | none, _ => true
+  | some r, .native x => r.holds x
+  | some _, _ => false
+
+/-- Whether each slot's value passes the slot's range check. -/
+def slotsHold (ss : List (Zkir.IrType × Option Range)) (vs : List Zkir.Value) : Bool :=
+  (ss.zip vs).all fun x => slotHolds x.1.2 x.2
+
+/-- On field elements, the slots' checks are the range checks. -/
+theorem slotsHold_native : ∀ (rs : List (Option Range)) (xs : List Fr),
+    slotsHold (rs.map fun r => (.native, r)) (xs.map .native) = rangesHold rs xs
+  | [], _ => rfl
+  | _ :: _, [] => rfl
+  | r :: rs, x :: xs => by
+    have ih := slotsHold_native rs xs
+    simp only [slotsHold, rangesHold, List.map_cons, List.zip_cons_cons, List.all_cons] at ih ⊢
+    rw [ih]; cases r <;> rfl
+
+/-- Executing the input checks: they pass, changing nothing, exactly when every
+    checked input holds a field element in range. -/
+theorem execAll_inputChecks_typed : ∀ (ins : List Input) (st : RunState),
+    execAll p (inputChecks ins) st =
+      if ins.all (fun i => slotHolds i.range (st.env i.var)) then some st else none
+  | [], st => rfl
+  | i :: ins, st => by
+    have ih := execAll_inputChecks_typed ins st
+    cases hr : i.range with
+    | none =>
+      have : inputChecks (i :: ins) = inputChecks ins := by simp [inputChecks, hr]
+      rw [this, ih]; simp [hr, slotHolds]
+    | some r =>
+      have : inputChecks (i :: ins) = Stmt.constrain (.var i.var) r :: inputChecks ins := by
+        simp [inputChecks, hr]
+      rw [this]
+      simp only [execAll, Stmt.exec, IR.Expr.eval_var, List.all_cons, hr]
+      cases hv : st.env i.var with
+      | native x => by_cases hx : r.holds x = true <;> simp [hx, ih, slotHolds]
+      | _ => simp [slotHolds]
 
 /-- Executing the input checks, the inputs holding the field elements `vals`: they pass,
     changing nothing, exactly when every checked input is in range. -/
@@ -233,6 +440,22 @@ theorem all_zip_range' (env : Var → Fr) : ∀ (k : Nat) (rs : List (Option Ran
       have := he (j + 1) (by simp; omega); simpa [Nat.add_assoc, Nat.add_comm 1] using this]
     rfl
 
+theorem all_zip_range'_slots (env : Env) : ∀ (k : Nat) (ss : List (Zkir.IrType × Option Range))
+    (vs : List Zkir.Value),
+    vs.length = ss.length → (∀ j (hj : j < vs.length), env (k + j) = vs[j]) →
+    (((List.range' k ss.length).zip ss).all fun (x : Nat × Zkir.IrType × Option Range) =>
+        slotHolds x.2.2 (env x.1))
+      = slotsHold ss vs
+  | _, [], [], _, _ => rfl
+  | _, [], _ :: _, h, _ => by simp at h
+  | _, _ :: _, [], h, _ => by simp at h
+  | k, s :: ss, v :: vs, hl, he => by
+    simp only [List.length_cons, List.range'_succ, List.zip_cons_cons, List.all_cons, slotsHold] at *
+    have h0 : env k = v := by simpa using he 0 (by simp)
+    rw [h0, all_zip_range'_slots env (k + 1) ss vs (by omega) fun j hj => by
+      have := he (j + 1) (by simp; omega); simpa [Nat.add_assoc, Nat.add_comm 1] using this]
+    rfl
+
 /-- The rest of a run once the inputs are bound: execute the statements, read the outputs,
     and require both transcripts to be used up (the tail of `Circuit.run`). -/
 def runBody (p : Zkir.Prims) (stmts : List Stmt) (outs : List Expr) (env : Env) (priv pub : List Fr) :
@@ -241,55 +464,102 @@ def runBody (p : Zkir.Prims) (stmts : List Stmt) (outs : List Expr) (env : Env) 
   let outputs ← Expr.evalList p s.env outs
   if s.priv.isEmpty && s.pub.isEmpty then pure { outputs, groups := s.groups } else none
 
-theorem mkCircuit_run {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : String) (names : List String) (f : φ)
-    (xs priv pub : List Fr) :
+/-- `runBody` with outputs of any wire types, each encoded as its type says. -/
+def runBodyTyped (p : Zkir.Prims) (stmts : List Stmt) (outs : List (Expr × Zkir.IrType)) (env : Env)
+    (priv pub : List Fr) : Option Zkir.Outcome := do
+  let s ← execAll p stmts { env, priv, pub }
+  let outputs ← evalOutputs p s.env outs
+  if s.priv.isEmpty && s.pub.isEmpty then pure { outputs, groups := s.groups } else none
+
+theorem runBodyTyped_native (stmts : List Stmt) (outs : List Expr) (env : Env) (priv pub : List Fr) :
+    runBodyTyped p stmts (outs.map (·, .native)) env priv pub = runBody p stmts outs env priv pub := by
+  simp only [runBodyTyped, runBody, evalOutputs_native]
+
+/-- **Running a circuit.** The inputs are decoded into the slots of the
+    arguments; if that succeeds and every checked slot is in range, the run is
+    that of the body applied to the argument variables, variable `v` holding
+    the value of slot `v`, with the result's slots as outputs. -/
+theorem mkCircuit_runTyped {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] (name : String) (names : List String)
+    (f : φ) (xs priv pub : List Fr) :
+    (mkCircuit name names f).run p xs priv pub =
+      (decodeSlots p (CircuitFnSpec.slots φ) xs).bind fun vs =>
+        if slotsHold (CircuitFnSpec.slots φ) vs = true then
+          let r := (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.slots φ).length)).run
+            { next := (CircuitFnSpec.slots φ).length }
+          runBodyTyped p r.2.stmts.toList (Value.typed r.1) (fun v => vs.getD v (.native 0)) priv pub
+        else none := by
+  have hb := CircuitFnSpec.build_run f names {}
+  unfold mkCircuit
+  generalize (CircuitFn.build f names).run {} = q at hb
+  obtain ⟨sig, st⟩ := q
+  obtain ⟨hi, ho, -, hst⟩ := hb
+  have h0 : ({ ({} : Build) with next := ({} : Build).next + (CircuitFnSpec.slots φ).length } : Build)
+      = { next := (CircuitFnSpec.slots φ).length } := by simp
+  rw [h0] at ho hst
+  simp only at hi ho hst ⊢
+  generalize (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.slots φ).length)).run
+    { next := (CircuitFnSpec.slots φ).length } = r at ho hst
+  generalize hrs : CircuitFnSpec.slots φ = ss at hi ho hst
+  have hlen : sig.inputs.length = ss.length := by
+    have := congrArg List.length hi; simpa using this
+  have hvars : sig.inputs.map (·.var) = List.range' 0 sig.inputs.length := by
+    have := congrArg (List.map Prod.fst) hi
+    rw [List.map_map, List.map_fst_zip (by simp)] at this
+    rw [hlen]; exact this
+  have htys : sig.inputs.map (fun i => (i.ty, i.range)) = ss := by
+    have := congrArg (List.map Prod.snd) hi
+    rw [List.map_map, List.map_snd_zip (by simp)] at this
+    exact this
+  simp only [Circuit.run]
+  rw [bindInputs_slots _ 0 _ xs hvars, htys]
+  cases hd : decodeSlots p ss xs with
+  | none => rfl
+  | some vs =>
+    have hvl := decodeSlots_length ss xs hd
+    have henv : (fun v => if 0 ≤ v ∧ v < 0 + sig.inputs.length then vs.getD (v - 0) (.native 0)
+          else (fun _ => Zkir.Value.native 0) v) = fun v => vs.getD v (.native 0) := by
+      funext v; split
+      · simp
+      · rename_i h; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (show vs.length ≤ v by omega)]
+    simp only [Option.map_some, Option.bind_some, henv, Array.toList_append]
+    change (execAll p (inputChecks sig.inputs ++ st.stmts.toList)
+      { env := fun v => vs.getD v (.native 0), priv, pub }).bind _ = _
+    rw [execAll_append, execAll_inputChecks_typed]
+    have hall : (sig.inputs.all fun i => slotHolds i.range (vs.getD i.var (.native 0))) = slotsHold ss vs := by
+      have := congrArg (List.all · fun (x : Nat × Zkir.IrType × Option Range) =>
+        slotHolds x.2.2 (vs.getD x.1 (.native 0))) hi
+      simp only [List.all_map] at this
+      rw [← all_zip_range'_slots (fun v => vs.getD v (.native 0)) 0 ss vs hvl (fun j hj => by simp [hj])]
+      exact this
+    simp only [hall]
+    by_cases hh : slotsHold ss vs = true
+    · have hstm : st.stmts = r.2.stmts := (congrArg Build.stmts hst :)
+      simp only [hh, ↓reduceIte, runBodyTyped, hstm, ho]
+      rfl
+    · simp [hh]
+
+/-- The outputs of a result made of field elements are its field elements. -/
+theorem evalOutputs_typed_native {ρ : Type} [Value ρ] [Value.Native ρ] (env : Env) (r : ρ) :
+    evalOutputs p env (Value.typed r) = Expr.evalList p env (Value.toExprs r) := by
+  rw [Value.typed_native, evalOutputs_native]
+
+theorem mkCircuit_run {φ : Type} [CircuitFn φ] [CircuitFnSpec φ] [CircuitFnSpec.Native φ] (name : String)
+    (names : List String) (f : φ) (xs priv pub : List Fr) :
     (mkCircuit name names f).run p xs priv pub =
       if xs.length = (CircuitFnSpec.ranges φ).length ∧ rangesHold (CircuitFnSpec.ranges φ) xs = true then
         let r := (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length)).run
           { next := (CircuitFnSpec.ranges φ).length }
         runBody p r.2.stmts.toList (Value.toExprs r.1) (fun v => .native (xs.getD v 0)) priv pub
       else none := by
-  have hb := CircuitFnSpec.build_run f names {}
-  unfold mkCircuit
-  generalize (CircuitFn.build f names).run {} = q at hb
-  obtain ⟨sig, st⟩ := q
-  obtain ⟨hi, ho, -, hst, hty⟩ := hb
-  have h0 : ({ ({} : Build) with next := ({} : Build).next + (CircuitFnSpec.ranges φ).length } : Build)
-      = { next := (CircuitFnSpec.ranges φ).length } := by simp
-  rw [h0] at ho hst
-  simp only at hi ho hst ⊢
-  generalize (CircuitFnSpec.apply f (argVars 0 (CircuitFnSpec.ranges φ).length)).run
-    { next := (CircuitFnSpec.ranges φ).length } = r at ho hst
-  generalize hrs : CircuitFnSpec.ranges φ = rs at hi ho hst
-  have hlen : sig.inputs.length = rs.length := by
-    have := congrArg List.length hi; simpa using this
-  have hvars : sig.inputs.map (·.var) = List.range' 0 sig.inputs.length := by
-    have := congrArg (List.map Prod.fst) hi
-    rw [List.map_map, List.map_fst_zip (by simp)] at this
-    rw [hlen]; exact this
-  simp only [Circuit.run]
-  rw [bindInputs_consecutive _ 0 _ xs hvars hty, hlen]
-  by_cases hx : xs.length = rs.length
-  · have henv : (fun v => if 0 ≤ v ∧ v < 0 + rs.length then Zkir.Value.native (xs.getD (v - 0) 0)
-          else (fun _ => .native 0) v) = fun v => .native (xs.getD v 0) := by
-      funext v; split
-      · simp
-      · rename_i h; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (show xs.length ≤ v by omega)]
-    simp only [hx, ↓reduceIte, henv, Array.toList_append]
-    change (execAll p (inputChecks sig.inputs ++ st.stmts.toList)
-      { env := fun v => .native (xs.getD v 0), priv, pub }).bind _ = _
-    rw [execAll_append, execAll_inputChecks_eq _ _ (fun v => xs.getD v 0) fun _ _ => rfl]
-    have hall : (sig.inputs.all fun i => i.range.all (·.holds (xs.getD i.var 0))) = rangesHold rs xs := by
-      have := congrArg (List.all · fun (vr : Nat × Option Range) => vr.2.all (·.holds (xs.getD vr.1 0))) hi
-      simp only [List.all_map] at this
-      rw [← all_zip_range' (fun v => xs.getD v 0) 0 rs xs hx (fun j hj => by simp [hj])]
-      exact this
-    rw [hall]
-    by_cases hh : rangesHold rs xs = true
-    · have hstm : st.stmts = r.2.stmts := (congrArg Build.stmts hst :)
-      simp only [hh, ↓reduceIte, true_and, runBody, hstm, ho, evalOutputs_native]
-      rfl
-    · simp [hh]
+  have : Value.Native (CircuitFnSpec.Res φ) := CircuitFnSpec.Native.res
+  rw [mkCircuit_runTyped, CircuitFnSpec.slots_length, CircuitFnSpec.Native.slots, decodeSlots_native]
+  by_cases hx : xs.length = (CircuitFnSpec.ranges φ).length
+  · have henv : (fun v => (xs.map Zkir.Value.native).getD v (.native 0)) = fun v => .native (xs.getD v 0) := by
+      funext v
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
+      cases xs[v]? <;> rfl
+    simp only [hx, ↓reduceIte, Option.bind_some, slotsHold_native, true_and, henv, Value.typed_native,
+      runBodyTyped_native]
   · simp [hx]
 
 end Run
@@ -313,13 +583,13 @@ theorem Shape.ranges_vector (n : Nat) (e : Shape) :
 theorem Shape.ranges_prim (t : Ty) : (Shape.prim t).ranges = t.ranges := by
   simp [Shape.ranges, Shape.tys]
 theorem Value.width_prod {α β} [Value α] [Value β] : Value.width (α × β) = Value.width α + Value.width β := by
-  simp [Value.width, Value.ranges, Value.shape, Shape.ranges_tuple]
+  simp [Value.width, Value.slots_prod]
 theorem Value.width_maybe {α} [Value α] : Value.width (Maybe α) = 1 + Value.width α := by
-  simp [Value.width, Value.ranges, Value.shape, Shape.ranges_struct, Shape.ranges_prim, Ty.ranges]; omega
+  simp [Value.width, Value.slots_maybe]; omega
 theorem Value.width_vector {α} [Value α] {n} : Value.width (Vector α n) = n * Value.width α := by
-  simp [Value.width, Value.ranges, Value.shape, Shape.ranges_vector]
+  simp [Value.width, Value.slots_vector]
 theorem Value.width_bytes {n} : Value.width (Bytes n) = byteLimbs n := by
-  simp [Value.width, Value.ranges, Value.shape, Shape.ranges_prim, Ty.ranges]
+  rw [Value.width_native]; simp [Value.ranges, Value.shape, Shape.ranges_prim, Ty.ranges]
 /-- Two lists of expressions mean the same, everywhere. -/
 def ExprsEquiv (es fs : List Expr) : Prop := ∀ p env, Expr.evalList p env es = Expr.evalList p env fs
 
@@ -359,7 +629,7 @@ def Value.RoundTrip (α : Type) [Value α] : Prop :=
 theorem Value.width_field : Value.width Field = 1 := rfl
 theorem Value.width_boolean : Value.width Boolean = 1 := rfl
 theorem Value.width_uint {m : Nat} : Value.width (Uint m) = 1 := by
-  simp [Value.width, Value.ranges, Value.shape, Shape.ranges_prim, ranges_uint]
+  rw [Value.width_native]; simp [Value.ranges, Value.shape, Shape.ranges_prim, ranges_uint]
 theorem Value.width_unit : Value.width Unit = 0 := rfl
 
 theorem single_of_length {β : Type} {es : List β} (h : es.length = 1) : ∃ e, es = [e] := by
@@ -395,8 +665,7 @@ theorem roundTrip_prod {α β : Type} [Value α] [Value β] (ha : Value.RoundTri
 
 theorem roundTrip_mprod {α β : Type} [Value α] [Value β] (ha : Value.RoundTrip α) (hb : Value.RoundTrip β) :
     Value.RoundTrip (MProd α β) := fun es h => by
-  have hw : Value.width (MProd α β) = Value.width α + Value.width β := by
-    simp [Value.width, Value.ranges, Value.shape, Shape.ranges_tuple]
+  have hw : Value.width (MProd α β) = Value.width α + Value.width β := Value.width_prod (α := α) (β := β)
   rw [hw] at h
   show ExprsEquiv (Value.toExprs (Value.ofExprs (es.take (Value.width α)) : α) ++
     Value.toExprs (Value.ofExprs (es.drop (Value.width α)) : β)) es
@@ -451,14 +720,28 @@ variable {p : Zkir.Prims}
 
 @[simp] theorem CircuitFnSpec.ranges_result {ρ : Type} [Value ρ] : CircuitFnSpec.ranges (CircuitM ρ) = [] := rfl
 
+@[simp] theorem CircuitFnSpec.slots_arrow {α φ : Type} [Value α] [CircuitFn φ] [CircuitFnSpec φ] :
+    CircuitFnSpec.slots (α → φ) = Value.slots α ++ CircuitFnSpec.slots φ := rfl
+
+@[simp] theorem CircuitFnSpec.slots_result {ρ : Type} [Value ρ] : CircuitFnSpec.slots (CircuitM ρ) = [] := rfl
+
 /-- Feeding the input variables to `α → φ`: the first argument is read off the first `width α`. -/
-theorem CircuitFnSpec.apply_argVars {α φ : Type} [Value α] [CircuitFn φ] [CircuitFnSpec φ]
+theorem CircuitFnSpec.apply_argVars_slots {α φ : Type} [Value α] [CircuitFn φ] [CircuitFnSpec φ]
+    (f : α → φ) (k : Nat) :
+    CircuitFnSpec.apply f (argVars k (CircuitFnSpec.slots (α → φ)).length) =
+      CircuitFnSpec.apply (f (Value.ofExprs (argVars k (Value.width α))))
+        (argVars (k + Value.width α) (CircuitFnSpec.slots φ).length) := by
+  rw [CircuitFnSpec.apply_arrow, CircuitFnSpec.slots_arrow, List.length_append]
+  rw [show (Value.slots α).length = Value.width α from rfl, argVars_take, argVars_drop]
+
+/-- The same in terms of the range checks, for a first argument made of field elements. -/
+theorem CircuitFnSpec.apply_argVars {α φ : Type} [Value α] [Value.Native α] [CircuitFn φ] [CircuitFnSpec φ]
     (f : α → φ) (k : Nat) :
     CircuitFnSpec.apply f (argVars k (CircuitFnSpec.ranges (α → φ)).length) =
       CircuitFnSpec.apply (f (Value.ofExprs (argVars k (Value.width α))))
         (argVars (k + Value.width α) (CircuitFnSpec.ranges φ).length) := by
   rw [CircuitFnSpec.apply_arrow, CircuitFnSpec.ranges_arrow, List.length_append]
-  rw [show (Value.ranges α).length = Value.width α from rfl, argVars_take, argVars_drop]
+  rw [← Value.width_native, argVars_take, argVars_drop]
 
 /-- Field elements, as values, are read back as they are. -/
 theorem asNatives_map_native : ∀ xs : List Fr, asNatives (xs.map .native) = some xs

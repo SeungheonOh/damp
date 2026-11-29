@@ -31,7 +31,7 @@ set_option linter.unusedSimpArgs false
 
 /-! ## Shared steps -/
 
-theorem read_req' {α : Type} [Value α] {p : Zkir.Prims} {mk : List Expr → List (Impact.Op Expr)} {e : Env}
+theorem read_req' {α : Type} [Value α] [Value.Native α] {p : Zkir.Prims} {mk : List Expr → List (Impact.Op Expr)} {e : Env}
     {R : List (Impact.Op Fr) → Prop}
     (h : ∃ req, (emitted (ledgerRead α mk)).bind (Exec.request p e) = some req ∧ R req) :
     ∃ req, Exec.request p e (mk (readVars α)) = some req ∧ R req := by

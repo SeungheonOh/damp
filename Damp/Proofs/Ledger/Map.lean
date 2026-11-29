@@ -87,9 +87,10 @@ end Assoc
 /-! ## The operations -/
 
 section
-variable {κ : Type} [Value κ] (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState)
+variable {κ : Type} [Value κ] [Value.Native κ] (H : Hooks) (p : Zkir.Prims) (env : Env) (σ : LedgerState)
   (fields : List SV) (m : List (AV × SV)) (k : κ) (ks : List Fr) (kv : AV)
 
+omit [Value.Native κ] in
 /-- What the VM does with `idx pushPath [{1: i}]; push k; <push value>; ins
     false 1; ins true 1` on a top-level map: the map with the entry set. -/
 theorem insertOps_spec (i : Nat) (val : SV) (vop : Op Fr) (hrv : Op.toR vop = some (.push true val))
@@ -119,7 +120,7 @@ variable {ν : Type}
 
 /-- `Map.insert k v`: the map at field `m.index` gets the entry `kv ↦ cell vv`
     (replacing any entry for `kv`). Nothing is read; it never fails on a map. -/
-theorem Map.insert_spec [Value ν] (mp : Map κ ν) (v : ν) (vs : List Fr) (vv : AV)
+theorem Map.insert_spec [Value ν] [Value.Native ν] (mp : Map κ ν) (v : ν) (vs : List Fr) (vv : AV)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
@@ -127,7 +128,7 @@ theorem Map.insert_spec [Value ν] (mp : Map κ ν) (v : ν) (vs : List Fr) (vv 
     ∃ req, (emitted (mp.insert k v)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField mp.index (.map (assocSet kv (.cell vv) m))) := by
   have he : emitted (mp.insert k v) = some [.idx false true mp.path, .push false ⟨alignOf κ, Value.toExprs k⟩,
-      .push true ⟨alignOf ν, Value.toExprs v⟩, .ins false 1, .ins true mp.path.length] := rfl
+      .push true ⟨alignOf ν, Value.toExprs v⟩, .ins false 1, .ins true mp.path.length] := by ledger_rfl
   rw [he, hpath]
   rw [evalList_eq_mapM] at hk hv
   refine ⟨_, ?_, insertOps_spec H σ fields m ks kv mp.index (.cell vv) (.push true ⟨alignOf ν, vs⟩)
@@ -142,13 +143,14 @@ theorem Set.insert_spec (st : Set κ)
     ∃ req, (emitted (st.insert k)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField st.index (.map (assocSet kv .null m))) := by
   have he : emitted (st.insert k) = some [.idx false true st.path, .push false ⟨alignOf κ, Value.toExprs k⟩,
-      .pushNull true, .ins false 1, .ins true st.path.length] := rfl
+      .pushNull true, .ins false 1, .ins true st.path.length] := by ledger_rfl
   rw [he, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, insertOps_spec H σ fields m ks kv st.index .null (.pushNull true)
     (by simp [Op.toR]) hst hf hb hwf hkv⟩
   simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
 
+omit [Value.Native κ] in
 /-- What the VM does with `idx pushPath [{1: i}]; push k; rem false; ins true 1`. -/
 theorem removeOps_spec (i : Nat)
     (hst : σ.state = .array fields) (hf : fields[i]? = some (.map m)) (hb : i < 256) (hwf : σ.WF)
@@ -174,7 +176,7 @@ theorem Map.remove_spec (mp : Map κ ν)
     ∃ req, (emitted (mp.remove k)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField mp.index (.map (assocErase kv m))) := by
   have he : emitted (mp.remove k) = some [.idx false true mp.path, .push false ⟨alignOf κ, Value.toExprs k⟩,
-      .rem false, .ins true mp.path.length] := rfl
+      .rem false, .ins true mp.path.length] := by ledger_rfl
   rw [he, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, removeOps_spec H σ fields m ks kv mp.index hst hf hb hwf hkv⟩
@@ -188,12 +190,13 @@ theorem Set.remove_spec (st : Set κ)
     ∃ req, (emitted (st.remove k)).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([], σ.setField st.index (.map (assocErase kv m))) := by
   have he : emitted (st.remove k) = some [.idx false true st.path, .push false ⟨alignOf κ, Value.toExprs k⟩,
-      .rem false, .ins true st.path.length] := rfl
+      .rem false, .ins true st.path.length] := by ledger_rfl
   rw [he, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, removeOps_spec H σ fields m ks kv st.index hst hf hb hwf hkv⟩
   simp [Exec.request, Op.mapM, Aligned.mapM, hk, Exec.blank, fieldKey]
 
+omit [Value.Native κ] in
 /-- What the VM does with `dup 0; idx [{1: i}]; push k; member; popeq`. -/
 theorem memberOps_spec (i : Nat)
     (hst : σ.state = .array fields) (hf : fields[i]? = some (.map m)) (hb : i < 256) (hwf : σ.WF)
@@ -222,7 +225,7 @@ theorem Map.member_spec (mp : Map κ ν)
       ledgerOracle H req σ = some ([Fr.ofBool (assocGet kv m).isSome], σ) := by
   have he : mp.member k = ledgerRead Boolean (fun es =>
       [.dup 0, .idx false false mp.path, .push false ⟨alignOf κ, Value.toExprs k⟩, .member,
-       .popeq true [.bytes 1] es]) := rfl
+       .popeq true [.bytes 1] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, memberOps_spec H σ fields m ks kv mp.index hst hf hb hwf hkv⟩
@@ -239,7 +242,7 @@ theorem Set.member_spec (st : Set κ)
       ledgerOracle H req σ = some ([Fr.ofBool (assocGet kv m).isSome], σ) := by
   have he : st.member k = ledgerRead Boolean (fun es =>
       [.dup 0, .idx false false st.path, .push false ⟨alignOf κ, Value.toExprs k⟩, .member,
-       .popeq true [.bytes 1] es]) := rfl
+       .popeq true [.bytes 1] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨_, ?_, memberOps_spec H σ fields m ks kv st.index hst hf hb hwf hkv⟩
@@ -264,7 +267,7 @@ theorem sizeOps_spec (i : Nat)
   have hu := fieldsOf_u64 m.length hm
   cases σ; simp_all [readBack_cons, readBack_nil]
 
-omit [Value κ] in
+omit [Value κ] [Value.Native κ] in
 /-- `Map.size`: the number of entries; the ledger is unchanged. -/
 theorem Map.size_spec (mp : Map κ ν)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
@@ -273,13 +276,13 @@ theorem Map.size_spec (mp : Map κ ν)
     ∃ req, (emitted mp.size).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofNat m.length], σ) := by
   have he : mp.size = ledgerRead Uint64 (fun es =>
-      [.dup 0, .idx false false mp.path, .size, .popeq true [.bytes 8] es]) := rfl
+      [.dup 0, .idx false false mp.path, .size, .popeq true [.bytes 8] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨_, ?_, sizeOps_spec H σ fields m mp.index hst hf hb hwf hm⟩
   obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
   simp [Exec.request, Op.mapM, Aligned.mapM, Exec.blank, fieldKey, hrvs]
 
-omit [Value κ] in
+omit [Value κ] [Value.Native κ] in
 /-- `Set.size`: the number of elements; the ledger is unchanged. -/
 theorem Set.size_spec (st : Set κ)
     (hpath : st.path = [fieldKey st.index]) (hst : σ.state = .array fields)
@@ -288,7 +291,7 @@ theorem Set.size_spec (st : Set κ)
     ∃ req, (emitted st.size).bind (Exec.request p env) = some req ∧
       ledgerOracle H req σ = some ([Fr.ofNat m.length], σ) := by
   have he : st.size = ledgerRead Uint64 (fun es =>
-      [.dup 0, .idx false false st.path, .size, .popeq true [.bytes 8] es]) := rfl
+      [.dup 0, .idx false false st.path, .size, .popeq true [.bytes 8] es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   refine ⟨_, ?_, sizeOps_spec H σ fields m st.index hst hf hb hwf hm⟩
   obtain ⟨rvs, hrvs⟩ := mapM_eval_readVars p hrn
@@ -296,7 +299,7 @@ theorem Set.size_spec (st : Set κ)
 
 /-- `Map.lookup k` of a plain value: the field elements of the value stored
     for `kv`, read under `ν`'s alignment; the ledger is unchanged. -/
-theorem Map.lookup_spec [Value ν] (mp : Map κ ν) (w : AV) (ys : List Fr)
+theorem Map.lookup_spec [Value ν] [Value.Native ν] (mp : Map κ ν) (w : AV) (ys : List Fr)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
@@ -305,7 +308,7 @@ theorem Map.lookup_spec [Value ν] (mp : Map κ ν) (w : AV) (ys : List Fr)
       ledgerOracle H req σ = some (ys, σ) := by
   have he : mp.lookup k = ledgerRead ν (fun es =>
       [.dup 0, .idx false false mp.path, .idx false false [⟨alignOf κ, Value.toExprs k⟩],
-       .popeq false (alignOf ν) es]) := rfl
+       .popeq false (alignOf ν) es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt mp.index]⟩], .idx false false [⟨alignOf κ, ks⟩],
@@ -325,7 +328,7 @@ theorem Map.lookup_spec [Value ν] (mp : Map κ ν) (w : AV) (ys : List Fr)
 
 /-- `Map.lookup k` of a plain value fails when the map has no entry for `kv`
     (the VM indexes to null, and `popeq` needs a cell). -/
-theorem Map.lookup_absent [Value ν] (mp : Map κ ν)
+theorem Map.lookup_absent [Value ν] [Value.Native ν] (mp : Map κ ν)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)
@@ -333,7 +336,7 @@ theorem Map.lookup_absent [Value ν] (mp : Map κ ν)
     ∃ req, (emitted (mp.lookup k)).bind (Exec.request p env) = some req ∧ ledgerOracle H req σ = none := by
   have he : mp.lookup k = ledgerRead ν (fun es =>
       [.dup 0, .idx false false mp.path, .idx false false [⟨alignOf κ, Value.toExprs k⟩],
-       .popeq false (alignOf ν) es]) := rfl
+       .popeq false (alignOf ν) es]) := by ledger_rfl
   rw [he, emitted_ledgerRead, hpath]
   rw [evalList_eq_mapM] at hk
   refine ⟨[.dup 0, .idx false false [⟨[.bytes 1], [Fr.ofInt mp.index]⟩], .idx false false [⟨alignOf κ, ks⟩],
@@ -353,7 +356,7 @@ theorem Map.lookup_absent [Value ν] (mp : Map κ ν)
 
 /-- Insert, then look up the same key: the value inserted comes back (for a
     single-limb value type), and other keys are unaffected (`assocGet_assocSet_ne`). -/
-theorem Map.insert_lookup [Value ν] (mp : Map κ ν) (v : ν) (vs : List Fr) (vv : AV)
+theorem Map.insert_lookup [Value ν] [Value.Native ν] (mp : Map κ ν) (v : ν) (vs : List Fr) (vv : AV)
     (hpath : mp.path = [fieldKey mp.index]) (hst : σ.state = .array fields)
     (hf : fields[mp.index]? = some (.map m)) (hb : mp.index < 256) (hwf : σ.WF)
     (hk : Expr.evalList p env (Value.toExprs k) = some ks) (hkv : AV.ofFields (alignOf κ) ks = some kv)

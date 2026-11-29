@@ -1,0 +1,27 @@
+pragma language_version >= 0.28.0;
+import CompactStandardLibrary;
+export ledger cp: Curve25519Point;
+export ledger cb: Curve25519Base;
+export ledger cs: Curve25519Scalar;
+export ledger b32: Bytes<32>;
+export ledger pk: Curve25519Point;
+export ledger ok: Boolean;
+export circuit cAdd(a: Curve25519Point, b: Curve25519Point): Curve25519Point { const r = ecAdd(a, b); cp = disclose(r); return r; }
+export circuit cMul(a: Curve25519Point, s: Curve25519Scalar): Curve25519Point { const r = ecMul(a, s); cp = disclose(r); return r; }
+export circuit cMulGen(s: Curve25519Scalar): Curve25519Point { const r = ecMulGenerator(s); cp = disclose(r); return r; }
+export circuit cX(a: Curve25519Point): Curve25519Base { const r = curve25519PointX(a); cb = disclose(r); return r; }
+export circuit cY(a: Curve25519Point): Curve25519Base { const r = curve25519PointY(a); cb = disclose(r); return r; }
+export circuit scalarAll(x: Curve25519Scalar, y: Curve25519Scalar): Curve25519Scalar { const r = inv(neg(x * y - x) + y); cs = disclose(r); return r; }
+export circuit bytesToBase(x: Bytes<32>): Curve25519Base { const r = x as Curve25519Base; cb = disclose(r); return r; }
+export circuit bytes64ToScalar(x: Bytes<64>): Curve25519Scalar { const r = x as Curve25519Scalar; cs = disclose(r); return r; }
+export circuit scalarToBytes(x: Curve25519Scalar): Bytes<32> { const r = x as Bytes<32>; b32 = disclose(r); return r; }
+export circuit pointDefault(): Curve25519Point { const r = default<Curve25519Point>; cp = disclose(r); return r; }
+export circuit verifyArg(msg: Bytes<5>, sig: Ed25519Signature, key: Curve25519Point): Boolean {
+  const r = ed25519Verify<5>(msg, sig, key);
+  ok = disclose(r);
+  return r;
+}
+export circuit verifyLedger(msg: Bytes<32>, sig: Ed25519Signature): [] {
+  assert(ed25519Verify<32>(msg, sig, pk), "bad ed25519 signature");
+}
+export circuit setKey(key: Curve25519Point): [] { pk = disclose(key); }

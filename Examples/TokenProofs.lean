@@ -141,6 +141,7 @@ theorem deposit_runs (coin : ShieldedCoinInfo) (xs : List Fr) (env : Env) (ω₀
   have hwf₁ : σ₁.WF := claimed_wf H (by decide) hx hwf heff hm
   have hst₁ : σ₁.state = .array fields := hst
   unfold deposit
+  rw [Cell.write_native]
   refine (XRuns.seq (ok₂ := True) h1 (fun _ => Grows.ledgerOp _ _) fun u s₁ st₁ hn₁ hgd₁ ha₁ hQ₁ => ?_).conseq
     (by simp [Exec.State.start]) fun _ _ _ _ h => h
   have hQ := hQ₁.holds
@@ -151,8 +152,10 @@ theorem deposit_runs (coin : ShieldedCoinInfo) (xs : List Fr) (env : Env) (ω₀
       (oracles H (Damp.Exec.liftWitness w)).ledger req st₁.ledger = some ([], σ₁.setField 1 (.cell v)) := by
     intro e he
     rw [hl₁]
-    exact op_req' (Cell.write_spec H last p e σ₁ fields (disclose coin) xs v hst₁ hfl (by decide) hwf₁
-      ((hd.later ha₁ hn₁) e he) hv)
+    have hws := Cell.write_spec H last p e σ₁ fields (disclose coin) xs v hst₁ hfl (by decide) hwf₁
+      ((hd.later ha₁ hn₁) e he) hv
+    rw [Cell.write_native] at hws
+    exact op_req' hws
   refine (XRuns.ledgerOp (p := p) (O := oracles H (Damp.Exec.liftWitness w)) (s := s₁) (st := st₁) (by simp) (guardIs_top (by rw [hgd₁]))
     hreq).conseq (by simp) fun _ _ w' l h => ⟨rfl, ?_, ?_⟩
   · rw [h.1]; exact hw₁

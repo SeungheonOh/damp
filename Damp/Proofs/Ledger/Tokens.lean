@@ -72,7 +72,7 @@ set_option linter.unusedSimpArgs false
 /-! ## The keys the token library builds -/
 
 theorem zero_bytes32_limbs : (Value.zero (Bytes 32)).limbs = [.const 0, .const 0] := by
-  simp [Value.zero, Value.ofExprs, Value.shape, Shape.ranges, Shape.tys, Ty.ranges, byteLimbs]
+  simp [Value.zero_native, Value.ofExprs, Value.width_bytes, byteLimbs]
 
 /-- `left c` (an unshielded token type, Compact's `left<Bytes<32>, Bytes<32>>(c)`)
     as the VM stores it: `(1, c, 0)`, a well-formed `TokenType`. -/
