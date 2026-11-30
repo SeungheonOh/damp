@@ -30,3 +30,13 @@ root = "BenchMain"
 [[lean_exe]]
 name = "damp-vm-test"
 root = "Test.Vm"
+
+[[require]]
+name = "Blaster"
+path = "vendor/Lean-blaster"
+
+[[lean_lib]]
+name = "DampBlaster"
+
+[[lean_lib]]
+name = "BlasterExamples"

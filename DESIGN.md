@@ -640,7 +640,9 @@ Not done, and what it would take to call this production-ready:
 `Contract.build` ships, for a circuit `c`, the ZKIR `Emit.circuit (buildPassWith level ledgerOpt c)`
 (at the default level without `--ledger-opt`, `buildPass .default c = c.optimize`), and the executor interprets the same
 circuit, read from `contract.json`. All statements are in Lean, with no
-`sorry` and only Lean's three standard axioms.
+`sorry` and only Lean's three standard axioms. (The optional SMT checks of `DampBlaster`,
+[docs/blaster.md](docs/blaster.md), are outside these statements: they rest on Z3 and on the
+axiom `Blaster.Tactic.blasterProven`, and nothing in `Damp/` imports them.)
 
 **Off-circuit model, in-circuit check.** The theorems are about `Zkir.IrSource.run`, the model
 of Midnight's off-circuit checker. The synthesized circuit enforces less for `assert` (only
