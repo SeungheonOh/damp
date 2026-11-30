@@ -66,7 +66,9 @@ private def badBit : Circuit :=
 #guard hasConstrain badBit.hashBounds
 #guard badBit.hashBounds.run Crypto.prims [5, 0, 2] [] [] == none
 
--- GuardZero-guarded variable inside a hashed `.select` arm learns the slot upper bound.
+-- A witness result under the guard of a hashed `.select` arm learns no bound: off-circuit it
+-- is 0 when the guard is 0, but the circuit leaves it free, and only the selected value is
+-- range-checked by the hash. So `lt 64 v v` stays.
 private def guardSelPhash : Circuit :=
   mk 1
     [ .constrain (.var 0) .bool
@@ -77,7 +79,7 @@ private def guardSelPhash : Circuit :=
     , .bind 11 "cmp" (.lt 64 (.var 1) (.var 1)) ]
     [.var 11]
 
-#guard (guardSelPhash.hashBounds.body.toList.any fun | .bind 11 _ (.const 0) => true | _ => false)
+#guard (guardSelPhash.hashBounds.body.toList.any fun | .bind 11 _ (.lt ..) => true | _ => false)
 #guard guardSelPhash.hashBounds.run Crypto.prims [1] [7, 0] [] == guardSelPhash.run Crypto.prims [1] [7, 0] []
 
 end Examples.OptHashBounds

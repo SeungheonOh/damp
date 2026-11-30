@@ -164,6 +164,13 @@ def cases : List Case :=
      .bindVal 12 "n" (.zop .not [V 11])] [V 10, V 11, V 12]
   let tWit := circ "t_witness" 1
     [.witnessTyped (V 0) "w" [V 0] [(10, .native, some (.bits 8))] (.vector 1 fld)] [V 10]
+  -- a typed result that is not native, with a range: only a native value can pass a range check
+  -- (`assignTyped`), so the result is refused whatever it is (audit 3, N3: the executor's check of
+  -- it was held by no test)
+  let tWitB := circ "t_witness_bytes" 1
+    [.witnessTyped (V 0) "w" [V 0] [(10, .bytes 1, some (.bits 8))] (.vector 1 fld)] []
+  let tWitBn := circ "t_witness_bytes_norange" 1
+    [.witnessTyped (V 0) "w" [V 0] [(10, .bytes 1, none)] (.vector 1 fld)] []
   [ -- Expr.eval
     { what := "var bound", fn := ex "var" 1 (V 0), args := [7], expect := .ok },
     { what := "var never bound reads 0", fn := ex "var_unbound" 0 (V 99), expect := .ok },
@@ -391,7 +398,14 @@ def cases : List Case :=
     { what := "witnessTyped asked, in range", fn := tWit, args := [1], answers := [some [200]], expect := .ok },
     { what := "witnessTyped asked, out of range", fn := tWit, args := [1], answers := [some [256]], expect := .failAt 0 },
     { what := "witnessTyped not asked", fn := tWit, args := [0], expect := .ok },
-    { what := "witnessTyped refuses", fn := tWit, args := [1], answers := [none], expect := .failAt 0 } ]
+    { what := "witnessTyped refuses", fn := tWit, args := [1], answers := [none], expect := .failAt 0 },
+    { what := "witnessTyped, a bytes result with a range: refused", fn := tWitB, args := [1], answers := [some [5]],
+      expect := .failAt 0 },
+    { what := "witnessTyped, a bytes result without a range", fn := tWitBn, args := [1], answers := [some [5]],
+      expect := .ok },
+    { what := "witnessTyped not asked, a bytes result with a range: refused", fn := tWitB, args := [0],
+      expect := .failAt 0 },
+    { what := "witnessTyped not asked, a bytes result without a range", fn := tWitBn, args := [0], expect := .ok } ]
 
 /-- Circuits of `cases`, each name once. -/
 def synCircuits : List Circuit :=

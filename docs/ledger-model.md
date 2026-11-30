@@ -544,6 +544,12 @@ state `w` and the ledger state `l` afterwards. Rules:
   re-proved.
 * `XRuns.bind`, `XRuns.bind'`, `XRuns.seq` (the first result and builder state
   named), `XRuns.pure`, `XRuns.conseq`.
+The rules below describe surface code over native values: `XRuns.ledgerRead`,
+`XRuns.askWitness`, `mkCircuit_exec` and `mkCircuit_exec_of_XRuns` need
+`Value.Native` (and `CircuitFnSpec.Native` for the circuit) and an environment
+in which every variable holds a native value; circuits with a typed variable
+have no run rules ([parity.md](parity.md)).
+
 * `XRuns.ledgerOp`, `XRuns.ledgerRead`: a ledger operation under a guard that
   holds, given the oracle's answer `res` to its request in every environment
   agreeing below the counter (the specifications above have this form; `read_req`

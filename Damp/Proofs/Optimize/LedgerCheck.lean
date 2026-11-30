@@ -609,10 +609,9 @@ theorem defaultPasses_keepsLedger : ∀ f ∈ defaultPasses, Pass.KeepsLedger f 
 theorem fullPasses_keepsLedger : ∀ f ∈ fullPasses, Pass.KeepsLedger f := by
   intro f hf
   simp only [fullPasses, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
   · exact Circuit.simplify_checkLedger
   · exact Circuit.foldDivmod_checkLedger
-  · exact Circuit.assertEq_checkLedger
   · exact Circuit.asserts_checkLedger
   · exact Circuit.mergeChecks_checkLedger
   · exact Circuit.simplify_checkLedger
@@ -623,7 +622,6 @@ theorem fullPasses_keepsLedger : ∀ f ∈ fullPasses, Pass.KeepsLedger f := by
   · exact Circuit.forwardAllOpt_checkLedger
   · exact Circuit.boolNorm_checkLedger
   · exact Circuit.assertSplit_checkLedger
-  · exact Circuit.assertEq_checkLedger
   · exact Circuit.simplify_checkLedger
   · exact Circuit.commuteOpt_checkLedger
   · exact Circuit.assertZero_checkLedger

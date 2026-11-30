@@ -406,6 +406,17 @@ theorem GuardZero.valid_after_step {ω σ : Type} (p : Prims) (O : Exec.Oracles 
         · cases hadd
       · exact hkept x hkp hgx
 
+/-- Dropping facts keeps the rest valid. -/
+theorem GuardZero.Valid.filter {p : Prims} {env : Env} {GZ : GuardZero} (h : GuardZero.Valid p env GZ)
+    (q : Var × Expr × Bool → Bool) : GuardZero.Valid p env (GZ.filter q) :=
+  fun x hx => h x (List.mem_filter.1 hx).1
+
+theorem GuardZero.Valid.afterSelects {p : Prims} {env : Env} {GZ : GuardZero} (st : Stmt)
+    (h : GuardZero.Valid p env (GuardZero.after GZ st)) :
+    GuardZero.Valid p env (GuardZero.afterSelects GZ st) := by
+  unfold GuardZero.afterSelects
+  split <;> first | exact h.filter _ | exact h
+
 theorem checkGuardZeroVar_eval {D : Defs} {GZ : GuardZero} {p : Prims} {env : Env}
     (hD : D.Valid p env) (hGZ : GuardZero.Valid p env GZ)
     {c : Expr} {pos : Bool} {v : Var} (hg : checkGuardZeroVar D GZ c pos v = true)

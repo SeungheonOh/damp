@@ -642,6 +642,16 @@ Not done, and what it would take to call this production-ready:
 circuit, read from `contract.json`. All statements are in Lean, with no
 `sorry` and only Lean's three standard axioms.
 
+**Off-circuit model, in-circuit check.** The theorems are about `Zkir.IrSource.run`, the model
+of Midnight's off-circuit checker. The synthesized circuit enforces less for `assert` (only
+non-zero), guarded reads (the guard is ignored), `impact` without inputs and some `less_than`
+widths (`docs/zkir-semantics.md` §9). The emitter writes `assert` only on values that are bits in
+the circuit (otherwise `constrain_eq c 1`), no pass may use "a guarded-off read is 0" to drop a
+mask, and `IrSource.checkInCircuit` refuses, at every level, a circuit whose meaning would depend
+on one of the gaps; `Damp/Proofs/InCircuit.lean` proves the in-circuit-to-model step for `assert`
+and guarded reads under side conditions the check is meant to give (that it gives them is not
+proved).
+
 **The compiler** (`Damp/Proofs/Compiler.lean` chains these):
 
 | Theorem | Statement |
@@ -843,7 +853,7 @@ public inputs are not kept.
 | `Circuit.ledgerReuse_soundLedger`, `Circuit.ledgerDeadStore_soundLedger`, `Circuit.ledgerHoist_soundLedger` (`Circuit.ledgerHoist_checkLedger`: the statements stay well formed; a context read commutes with a ledger statement that does not read or bind its variables), `Circuit.ledgerMerge_soundLedger` (with `Damp.Ledger.ledgerOracle_merge`: one request running two statements' instructions behaves as the two, under the `mergeInto` check; `Circuit.ledgerMerge_checkLedger`: the merged statements stay well formed), `ledgerPasses_soundLedger`, `Circuit.optimizeFull_ledger_soundLedger` | `--ledger-opt`: against the modelled ledger, from a well-formed state, the executor on the rewritten circuit completes exactly when on the original, with the same outputs, private transcript, private state and ledger state (`Pass.SoundLedger`) |
 | `Circuit.foldHashes_soundFor`, `Circuit.optimizeMax_soundFor`, `Exec.optimizeMax_correct` | folding hashes with `p` is sound for runs with `p`; so `--O3` changes nothing observable, in `Circuit.run` or in the executor, for runs with `Damp.Crypto.prims` |
 | `Exec.optimize_asks_same` | and, for a call that completes, at the default level, asks the witnesses and the ledger the same questions in the same order |
-| `Pass.AsksPrefix`, `Circuit.hashRanges_asksSame` | for a call that fails: the questions the rewritten circuit asks user and `call:` witnesses up to the failing statement (`Exec.runAsks`) are an initial segment of the original's (`AsksPrefix`); proved equal for `hashRanges` (`AsksSame`), tested for the other passes (`test/opt.sh`, failing calls at seven levels) |
+| `Pass.AsksPrefix`, `Circuit.hashRanges_asksSame` | for a call that fails: the questions the rewritten circuit asks user and `call:` witnesses up to the failing statement (`Exec.runAsks`) are an initial segment of the original's (`AsksPrefix`); proved equal for `hashRanges` (`AsksSame`) and, against the modelled ledger, for `ledgerSink` (`Pass.AsksSameLedger`, `Circuit.ledgerSink_asksSameLedger`), tested for the other passes (`test/opt.sh`, failing calls at seven levels, cross-contract callers included) |
 | `Exec.step_ledger_agrees`, `Exec.run_groups_fromLedger` | the public inputs a call records are the field encoding of the instructions it sent to the ledger, with the ledger's answers filled in |
 
 **The interface** (`Damp/Proofs/Interface.lean`, `Damp/Proofs/Interface/`): a
@@ -854,11 +864,15 @@ would go negative; `castTo` and `toUint` succeed exactly when the value fits;
 `require` succeeds exactly when its condition holds or its guard does not;
 range checks make inputs and witness results inhabit their types.
 `mkCircuit_run` gives the meaning of a circuit's arguments at every position
-and of every shape. A small program logic, `Runs` (`Runs.require`,
+for circuits whose arguments and result are native values
+(`CircuitFnSpec.Native`); `mkCircuit_runTyped` is the statement for every
+shape, typed values included. A small program logic, `Runs` (`Runs.require`,
 `Runs.cond`, `Runs.sub`, `Runs.castTo`), states what a block of surface code
 does when run; `Bytes.eq_bytes` makes `Bytes` equality compare the byte
-strings, and `select_is` gives the meaning of a conditional on any value
-type. `charge_run` and `settle_run` in `Examples/InterfaceMore.lean` use these
+strings, and `select_is` gives the meaning of a conditional on any native
+value type (`Value.Native`); for typed values, `select_wire_is` covers a
+single non-native wire, and composite typed values (a struct holding a point)
+are not covered. `charge_run` and `settle_run` in `Examples/InterfaceMore.lean` use these
 to state what two whole contract circuits do.
 
 **The ledger** (`Damp/Ledger/`, `Damp/Proofs/Ledger/`): a Lean model of
@@ -993,8 +1007,11 @@ Fixed after it:
   cut a read is checked.
 - **M1**, failing calls: `hashRanges`, `BackwardCheck` and `witnessIfMerge` no
   longer let a failing call ask a user witness something the original does
-  not. `Pass.AsksPrefix` is proved for `hashRanges` only; the other passes are
-  tested (`test/opt.sh`). Cost at `--O3`: 2.66% more benchmark rows (0.19% with
+  not. `Pass.AsksPrefix` is proved for `hashRanges` (and, after the third
+  audit, for `ledgerSink` against the modelled ledger); the other passes are
+  tested (`test/opt.sh`). The third audit (F3-1..F3-4) found `ledgerSink`,
+  `ledgerInterleave`, `ledgerDeadStore` and `BackwardCheck` moving or running a
+  statement the ledger could refuse past a question; fixed (docs/audit.md). Cost at `--O3`: 2.66% more benchmark rows (0.19% with
   `--ledger-opt`), pending a theorem that the persistent hash succeeds on every
   in-range input.
 - **M2–M4**, interface, commitment flag, provable circuits: proved, clauses

@@ -38,9 +38,10 @@ private def after (c : Circuit) : String := shape c.ledgerDeadStore
 -- bindings, assertions and witnesses that do not see the contract state between
 #guard after (mk 1 [wr 1 (.var 0), .bind 5 "t" (.lt 8 (.var 0) (.const 3)), .assert (.var 5) "a",
     .witness one "createZswapInput" [] [] (.tuple []), wr 1 (.var 0)] []) == "BAWL"
--- across `createZswapOutput` (it sees and changes only the call context) and a contract call (isolated)
+-- across `createZswapOutput` (it sees and changes only the call context)
 #guard after (mk 1 [wr 1 (.var 0), .witness one "createZswapOutput" [] [] (.tuple []), wr 1 (.var 0)] []) == "WL"
-#guard after (mk 1 [wr 1 (.var 0), .witness one "call:I.c" [] [] (.tuple []), wr 1 (.var 0)] []) == "WL"
+-- not across a contract call: had the ledger refused the first write, the call would never be made
+#guard after (mk 1 [wr 1 (.var 0), .witness one "call:I.c" [] [] (.tuple []), wr 1 (.var 0)] []) == "LWL"
 -- the second write may hold any value of any alignment
 #guard after (mk 1 [wr 1 (.var 0), wrA one (fieldKey 1) [.bytes 40] [.var 0, .var 0]] []) == "L"
 -- a run of writes keeps the last

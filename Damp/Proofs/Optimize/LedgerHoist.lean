@@ -22,6 +22,7 @@ changes the call context the read reads, and `step_ctx_patch`'s hypothesis
 -/
 import Damp.Optimize.LedgerHoist
 import Damp.Proofs.Optimize.LedgerMerge
+import Damp.Proofs.Optimize.Ckpts
 
 namespace Damp.IR
 open Damp.Impact Damp.Exec Damp.Ledger
@@ -310,6 +311,45 @@ theorem findCtxRead_spec {g : Expr} {rs : List Var} {ops : List (Op Expr)} :
             · exact hm y hy
           · rw [ite_eq_right_of_eq_false _ _ (eq_false hc)] at h; simp at h
 
+/-- The checkpoint barrier: no statement a context read moves above is a ledger
+    statement, plain or typed, whose program has a `ckpt`. `Pass.SoundLedger`
+    cannot see this (a read that changes nothing gives the same log on either side
+    of a checkpoint); it keeps the read in the part of the transcript it was
+    written in. Stated on the programs, not through `Stmt.hasCkpt`. -/
+theorem findCtxRead_noCkpt {g : Expr} {rs : List Var} {ops : List (Op Expr)} :
+    ∀ {n : Nat} {l mid rest : List Stmt} {r : Stmt}, findCtxRead g rs ops n l = some (mid, r, rest) →
+      ∀ x ∈ mid, (∀ g' rs' ops', x = .ledger g' rs' ops' → noCkpt ops' = true) ∧
+        (∀ g' reads ops', x = .ledgerTyped g' reads ops' → noCkpt ops' = true)
+  | 0, _, _, _, _, h => by simp [findCtxRead] at h
+  | _ + 1, [], _, _, _, h => by simp [findCtxRead] at h
+  | n + 1, x :: l, mid, rest, r, h => by
+      simp only [findCtxRead] at h
+      by_cases hx : (x.ctxRead && x.guardIs g && (mergeInto g rs ops x).isSome) = true
+      · rw [ite_eq_left_of_eq_true _ _ (eq_true hx)] at h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        simp
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false hx)] at h
+        cases h' : findCtxRead g rs ops n l with
+        | none => simp [h'] at h
+        | some t =>
+          obtain ⟨mid', r', rest'⟩ := t
+          simp only [h', Option.bind_some] at h
+          by_cases hc : (lcommutes true r' x && !x.emptyLedger && !x.hasCkpt) = true
+          · rw [ite_eq_left_of_eq_true _ _ (eq_true hc)] at h
+            simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+            have hk := hc.2
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨rfl, rfl, rfl⟩ := h
+            have hm := findCtxRead_noCkpt h'
+            intro y hy
+            simp only [List.mem_cons] at hy
+            rcases hy with rfl | hy
+            · refine ⟨fun g' rs' ops' e => ?_, fun g' rd ops' e => ?_⟩ <;>
+                subst e <;> simpa [Stmt.hasCkpt] using hk
+            · exact hm y hy
+          · rw [ite_eq_right_of_eq_false _ _ (eq_false hc)] at h; simp at h
+
 theorem bind_steps_obs {A A' : Option (Exec.State ω LedgerState)} (h : A.map Exec.State.obs = A'.map Exec.State.obs)
     (L : List Stmt) :
     (A.bind fun r => Exec.steps p (oracles H w) L r).map Exec.State.obs =
@@ -466,5 +506,111 @@ theorem Circuit.ledgerHoist_checkLedger : Pass.KeepsLedger Circuit.ledgerHoist :
   intro s hs
   simp only [Circuit.ledgerHoist, List.toList_toArray] at hs
   exact h s (hoistGo_mem _ _ s hs)
+
+/-! ### The checkpoints a call reaches, completed or not
+
+A context read records no checkpoint, nor does any statement it moves above (`findCtxRead_noCkpt`):
+whichever of them fails, the log reached is the one before them (`ckptsTo_append`). So the hoisted
+circuit reaches the same checkpoint log as the original, also in a call that fails
+(`Circuit.ledgerHoist_ckptsSameLedger`). -/
+
+section HoistCkpts
+variable {ω : Type} (p : Prims) (H : Hooks) (w : Damp.Exec.WitnessOracle ω LedgerState)
+
+theorem ctxRead_noCkptStmt {r : Stmt} (hr : r.ctxRead = true) : r.noCkptStmt = true := by
+  obtain ⟨g, rs, ci, c, path, a, res, rfl⟩ := ctxRead_spec hr
+  rfl
+
+theorem mid_noCkptStmt {g : Expr} {rs : List Var} {ops : List (Op Expr)} {n : Nat} {l mid rest : List Stmt}
+    {r : Stmt} (h : findCtxRead g rs ops n l = some (mid, r, rest)) : ∀ x ∈ mid, x.noCkptStmt = true := by
+  intro x hx
+  have hk := findCtxRead_noCkpt h x hx
+  cases x with
+  | ledger g' rs' ops' => exact hk.1 g' rs' ops' rfl
+  | ledgerTyped g' rd ops' => exact hk.2 g' rd ops' rfl
+  | _ => rfl
+
+theorem hoistGo_ckpts (hW : WitnessesOK w) : ∀ (fuel : Nat) (l : List Stmt) (s t : Exec.State ω LedgerState),
+    s.obs = t.obs → s.ledger.WF → ckptsTo p H w (hoistGo fuel l) t = ckptsTo p H w l s
+  | 0, l, s, t, h, _ => (ckptsTo_obs p H w l h).symm
+  | _ + 1, [], s, t, h, _ => (ckptsTo_obs p H w [] h).symm
+  | fuel + 1, st :: rest, s, t, h, hs => by
+      have h' := h
+      simp only [Exec.State.obs, Prod.mk.injEq] at h'
+      have keep : ckptsTo p H w (st :: hoistGo fuel rest) t = ckptsTo p H w (st :: rest) s := by
+        have e := step_obs p (oracles H w) h st
+        simp only [ckptsTo]
+        cases h1 : Exec.step p (oracles H w) s st <;> cases h2 : Exec.step p (oracles H w) t st <;>
+          rw [h1, h2] at e <;> simp at e ⊢
+        · rw [h'.2.2.2, reachedCkpts_congr p H st h'.1 h'.2.2.2]
+        · rename_i r1 r2
+          exact hoistGo_ckpts hW fuel rest r1 r2 e (step_wf p H w hW h1 hs)
+      unfold hoistGo
+      split
+      · rename_i g rs ops
+        split
+        · rename_i mid r rest' hf
+          obtain ⟨rfl, hr, hm⟩ := findCtxRead_spec hf
+          have hmid := mid_noCkptStmt hf
+          have hrn := ctxRead_noCkptStmt hr
+          have e := step_obs p (oracles H w) h (.ledger g rs ops)
+          rw [ckptsTo, ckptsTo]
+          cases h1 : Exec.step p (oracles H w) s (.ledger g rs ops) <;>
+            cases h2 : Exec.step p (oracles H w) t (.ledger g rs ops) <;> rw [h1, h2] at e <;> simp at e ⊢
+          · rw [h'.2.2.2, reachedCkpts_congr p H _ h'.1 h'.2.2.2]
+          rename_i u1 u2
+          have hu1 := step_wf p H w hW h1 hs
+          have hu2 : u2.ledger.WF := by
+            simp only [Exec.State.obs, Prod.mk.injEq] at e; rw [← e.2.2.2]; exact hu1
+          -- the original: the block `mid ++ [r]`, then `rest'`
+          have o1 : ckptsTo p H w (mid ++ r :: rest') u1 = match Exec.steps p (oracles H w) (mid ++ [r]) u1 with
+              | none => u1.ledger.ckpts
+              | some v => ckptsTo p H w rest' v := by
+            have hB : ∀ x ∈ mid ++ [r], x.noCkptStmt = true := by
+              intro x hx
+              simp only [List.mem_append, List.mem_singleton] at hx
+              rcases hx with hx | rfl
+              · exact hmid x hx
+              · exact hrn
+            rw [show mid ++ r :: rest' = (mid ++ [r]) ++ rest' by simp]
+            exact ckptsTo_append p H hW rest' (mid ++ [r]) hB u1
+          -- the hoisted circuit: `r`, then the rest hoisted, which reaches what `mid ++ rest'` reaches
+          have o2 : ckptsTo p H w (r :: hoistGo fuel (mid ++ rest')) u2 =
+              match Exec.steps p (oracles H w) (r :: mid) u2 with
+              | none => u2.ledger.ckpts
+              | some v => ckptsTo p H w rest' v := by
+            simp only [ckptsTo, Exec.steps, Option.bind_eq_bind]
+            cases h3 : Exec.step p (oracles H w) u2 r with
+            | none => simp [reachedCkpts_nil p H u2 hrn]
+            | some v2 =>
+              simp only [Option.bind_some]
+              rw [hoistGo_ckpts hW fuel (mid ++ rest') v2 v2 rfl (step_wf p H w hW h3 hu2),
+                ckptsTo_append p H hW rest' mid hmid v2]
+              cases Exec.steps p (oracles H w) mid v2 with
+              | none => exact step_ckpts p H hW hrn h3
+              | some _ => rfl
+          rw [o1, o2]
+          have e1 := steps_mid p H w hW hr mid [] hm u1 hu1
+          have e2 := steps_obs p (oracles H w) (r :: mid) e
+          simp only [List.append_nil] at e1
+          cases h5 : Exec.steps p (oracles H w) (mid ++ [r]) u1 <;>
+            cases h6 : Exec.steps p (oracles H w) (r :: mid) u1 <;>
+            cases h7 : Exec.steps p (oracles H w) (r :: mid) u2 <;>
+            rw [h5, h6] at e1 <;> rw [h6, h7] at e2 <;> simp at e1 e2 ⊢
+          · simp only [Exec.State.obs, Prod.mk.injEq] at e; rw [e.2.2.2]
+          · exact (ckptsTo_obs p H w rest' (e1.trans e2)).symm
+        · exact keep
+      · exact keep
+
+end HoistCkpts
+
+/-- `Circuit.ledgerHoist` reaches the same checkpoint log, also in a call that fails: a context
+    read is never moved across a statement that records a checkpoint. -/
+theorem Circuit.ledgerHoist_ckptsSameLedger : Pass.CkptsSameLedger Circuit.ledgerHoist := by
+  intro ω H p w hW c inputs pr σ hσ
+  simp only [Exec.runCkpts, Circuit.ledgerHoist, List.toList_toArray]
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
+  | none => rfl
+  | some env => exact hoistGo_ckpts p H w hW _ _ _ _ rfl hσ
 
 end Damp.IR

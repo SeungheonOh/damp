@@ -2071,7 +2071,29 @@ theorem stmt_bind {v : Var} {hint : String} {e : Expr} {s s' : State} {is : List
     rw [e₁, he']
     exact ⟨hi.bind hfree ho, hr.priv, hr.pub, hr.groups, hr.outputs⟩
 
-/-- `assert`: one `assert` instruction on the condition's register. -/
+/-- `constrain_eq o 1` means what `assert o` means: both pass exactly when `o`
+    holds the native 1. -/
+theorem step_assertOne (p : Prims) (σ : Zkir.State) (bit : Bool) (o : Operand) :
+    Zkir.Instr.step p σ (assertOne bit o) = Zkir.Instr.step p σ (.assert o) := by
+  cases bit
+  · simp only [assertOne, Bool.false_eq_true, ite_false, Zkir.Instr.step, Zkir.bool, Zkir.native,
+      Option.bind_eq_bind]
+    have h1 : Zkir.resolve σ.mem (.imm 1) = some (.native 1) := by simp [Zkir.resolve, Fr.ofInt_one]
+    rw [h1]
+    cases Zkir.resolve σ.mem o with
+    | none => rfl
+    | some v =>
+      cases v with
+      | native x =>
+        by_cases h0 : x = 0
+        · subst h0; simp [show (0 : Fr) ≠ 1 by decide]
+        · by_cases h1 : x = 1
+          · subst h1; simp [show (1 : Fr) ≠ 0 by decide]
+          · simp [h0, h1]
+      | _ => simp
+  · rfl
+
+/-- `assert`: one instruction requiring the condition's register to be 1. -/
 theorem stmt_assert {cond : Expr} {msg : String} {s s' : State} {is : List Instr}
     {ρ : RunState} {σ : Zkir.State} (h : stmt typed (.assert cond msg) s = .ok ((), is, s'))
     (hr : Rel p s ρ σ) (hn : Env.NativesExcept ρ.env typed) :
@@ -2086,7 +2108,7 @@ theorem stmt_assert {cond : Expr} {msg : String} {s s' : State} {is : List Instr
   rcases expr_cases he hr.inv hn with ⟨hx, hz⟩ | ⟨m', val, he', -, hi, -, -, hx, ho⟩
   · have e₁ : (Stmt.assert cond msg).exec p ρ = none := by simp [Stmt.exec, hx]
     rw [e₁, hz]; trivial
-  rw [he', Option.bind_some, exec_single]
+  rw [he', Option.bind_some, exec_single, step_assertOne]
   cases hxv : val.asNative with
   | none =>
     rw [hxv] at hx ho
@@ -3065,7 +3087,8 @@ theorem stmt_noOut {st : Stmt} {s s' : State} {is : List Instr}
     next o is₁ s₁ he =>
     simp only [Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨-, rfl, -⟩ := h
-    exact (expr_noOut _ _ _ _ _ _ he).append (NoOut.cons (by simp) NoOut.nil)
+    exact (expr_noOut _ _ _ _ _ _ he).append
+      (NoOut.cons (by unfold assertOne; split <;> simp) NoOut.nil)
   | constrain e r =>
     simp only [stmt] at h
     split at h
@@ -3289,8 +3312,9 @@ theorem circuitCore_correct (p : Zkir.Prims) (c : IR.Circuit) (src : Zkir.IrSour
   | none => simp [hI₁.2 hz] at hb
   | some m =>
   have hn := c.bindInputs_typedVars hb
-  have hS := stmts_spec p c.typedVars c.body.toList s₀ s₁ body { env, priv, pub }
-    { mem := m, priv, pub } hbody ⟨hI₂ env m hb hz, rfl, rfl, rfl, rfl⟩ hn c.typedDefs_typedVars
+  have hS := stmts_spec p c.typedVars c.body.toList _ s₁ body { env, priv, pub }
+    { mem := m, priv, pub } hbody
+    ⟨(hI₂ env m hb hz).congr (Nat.le_refl _) rfl rfl, rfl, rfl, rfl, rfl⟩ hn c.typedDefs_typedVars
   simp only [Option.bind_some, Bind.bind, Bool.not_true, Bool.false_eq_true, ite_false]
   cases hA : execAll p c.body.toList { env, priv, pub } <;>
     cases hZ : exec p body { mem := m, priv, pub } <;> rw [hA, hZ] at hS

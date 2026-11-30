@@ -1237,21 +1237,21 @@ theorem defs_valid_steps {ω σ : Type} {p : Prims} {O : Exec.Oracles ω σ} :
           (Defs.valid_after (exec_stepOK p O) hD h1) h
 
 theorem interleaveGo_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
-    ∀ (fuel : Nat) (D : Defs) (stmts : List Stmt) (s t : Exec.State ω σ),
+    ∀ (fuel : Nat) (D : Defs) (f : Bounds.UB) (stmts : List Stmt) (s t : Exec.State ω σ),
       s.obs = t.obs → D.Valid p s.env →
-      (Exec.steps p O (interleaveGo fuel D stmts) t).map Exec.State.obs =
+      (Exec.steps p O (interleaveGo fuel D f stmts) t).map Exec.State.obs =
         (Exec.steps p O stmts s).map Exec.State.obs
-  | 0, _, stmts, s, t, h, _ => steps_obs p O stmts h.symm
-  | _ + 1, _, [], s, t, h, _ => by simp [interleaveGo, Exec.steps, h]
-  | fuel + 1, D, st :: rest, s, t, h, hD => by
-      have hkeep : (Exec.steps p O (st :: interleaveGo fuel (D.after st) rest) t).map Exec.State.obs =
+  | 0, _, _, stmts, s, t, h, _ => steps_obs p O stmts h.symm
+  | _ + 1, _, _, [], s, t, h, _ => by simp [interleaveGo, Exec.steps, h]
+  | fuel + 1, D, f, st :: rest, s, t, h, hD => by
+      have hkeep : (Exec.steps p O (st :: interleaveGo fuel (D.after st) (Bounds.stmt f st).2 rest) t).map Exec.State.obs =
           (Exec.steps p O (st :: rest) s).map Exec.State.obs := by
         have e := step_obs p O h.symm st
         simp only [Exec.steps, Option.bind_eq_bind]
         cases h1 : Exec.step p O t st <;> cases h2 : Exec.step p O s st <;>
           rw [h1, h2] at e <;> simp at e ⊢
         rename_i r1 r2
-        exact interleaveGo_steps p O fuel (D.after st) rest r2 r1 e.symm
+        exact interleaveGo_steps p O fuel (D.after st) _ rest r2 r1 e.symm
           (Defs.valid_after (exec_stepOK p O) hD h2)
       unfold interleaveGo
       dsimp only
@@ -1264,8 +1264,9 @@ theorem interleaveGo_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
         | some quad =>
           obtain ⟨A, ng, B, afterB⟩ := quad
           dsimp only
-          by_cases hcan : canInterleave D g ng A B = true
-          · simp only [hcan, ite_true]
+          by_cases hcan2 : (canInterleave D g ng A B && interleaveSafe D g f A B) = true
+          · simp only [hcan2, ite_true]
+            have hcan : canInterleave D g ng A B = true := (Bool.and_eq_true _ _).mp hcan2 |>.1
             obtain ⟨hEq, hnot⟩ := splitComplementary_spec hsp
             have hI := interleaveAtPhash_isInterleaving A B
             have hblock := steps_interleave p O hD hnot hcan hI
@@ -1288,21 +1289,21 @@ theorem interleaveGo_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) :
                 rw [hR] at hblock_t
                 simp only [Option.map_some, Option.some.injEq] at hblock_t
                 simp only [Option.bind_some]
-                exact interleaveGo_steps p O fuel ((A ++ B).foldl Defs.after D) afterB s1 t1
+                exact interleaveGo_steps p O fuel ((A ++ B).foldl Defs.after D) _ afterB s1 t1
                   hblock_t.symm (defs_valid_steps hD hR)
-          · simp only [hcan, Bool.false_eq_true, ite_false]
+          · simp only [hcan2, Bool.false_eq_true, ite_false]
             exact hkeep
 
-theorem interleaveGo_mem : ∀ (fuel : Nat) (D : Defs) (l : List Stmt),
-    ∀ x ∈ interleaveGo fuel D l, x ∈ l
-  | 0, _, _, x, hx => hx
-  | _ + 1, _, [], x, hx => by simp [interleaveGo] at hx
-  | fuel + 1, D, st :: rest, x, hx => by
-      have hkeep_mem : x ∈ st :: interleaveGo fuel (D.after st) rest → x ∈ st :: rest := by
+theorem interleaveGo_mem : ∀ (fuel : Nat) (D : Defs) (f : Bounds.UB) (l : List Stmt),
+    ∀ x ∈ interleaveGo fuel D f l, x ∈ l
+  | 0, _, _, _, x, hx => hx
+  | _ + 1, _, _, [], x, hx => by simp [interleaveGo] at hx
+  | fuel + 1, D, f, st :: rest, x, hx => by
+      have hkeep_mem : x ∈ st :: interleaveGo fuel (D.after st) (Bounds.stmt f st).2 rest → x ∈ st :: rest := by
         intro h
         rcases List.mem_cons.mp h with rfl | h'
         · exact List.mem_cons_self ..
-        · exact List.mem_cons_of_mem _ (interleaveGo_mem fuel (D.after st) rest x h')
+        · exact List.mem_cons_of_mem _ (interleaveGo_mem fuel (D.after st) _ rest x h')
       unfold interleaveGo at hx
       dsimp only at hx
       cases hg : stmtGuard? st with
@@ -1314,7 +1315,7 @@ theorem interleaveGo_mem : ∀ (fuel : Nat) (D : Defs) (l : List Stmt),
         | some quad =>
           obtain ⟨A, ng, B, afterB⟩ := quad
           simp only [hsp] at hx
-          by_cases hcan : canInterleave D g ng A B = true
+          by_cases hcan : (canInterleave D g ng A B && interleaveSafe D g f A B) = true
           · simp only [hcan, ite_true, List.mem_append] at hx
             obtain ⟨hEq, _⟩ := splitComplementary_spec hsp
             rw [hEq, List.mem_append, List.mem_append]
@@ -1322,7 +1323,7 @@ theorem interleaveGo_mem : ∀ (fuel : Nat) (D : Defs) (l : List Stmt),
             · rcases isInterleaving_mem (interleaveAtPhash_isInterleaving A B) hxI with hxA | hxB
               · exact Or.inl (Or.inl hxA)
               · exact Or.inl (Or.inr hxB)
-            · exact Or.inr (interleaveGo_mem fuel ((A ++ B).foldl Defs.after D) afterB x hxRest)
+            · exact Or.inr (interleaveGo_mem fuel ((A ++ B).foldl Defs.after D) _ afterB x hxRest)
           · simp only [hcan, Bool.false_eq_true, ite_false] at hx
             exact hkeep_mem hx
 
@@ -1337,9 +1338,9 @@ theorem Circuit.ledgerInterleave_soundLedger : Pass.SoundLedger Circuit.ledgerIn
   | some env =>
     simp only [Option.bind_some]
     have e := LedgerInterleave.interleaveGo_steps p (oracles H w)
-      (c.body.size + 1) [] c.body.toList ⟨env, [], [], [], pr, σ⟩ ⟨env, [], [], [], pr, σ⟩ rfl
+      (c.body.size + 1) [] (Bounds.init c.inputs []) c.body.toList ⟨env, [], [], [], pr, σ⟩ ⟨env, [], [], [], pr, σ⟩ rfl
       (by intro _ _ h; cases h)
-    cases h1 : Exec.steps p (oracles H w) (LedgerInterleave.interleaveGo (c.body.size + 1) [] c.body.toList)
+    cases h1 : Exec.steps p (oracles H w) (LedgerInterleave.interleaveGo (c.body.size + 1) [] (Bounds.init c.inputs []) c.body.toList)
         ⟨env, [], [], [], pr, σ⟩ <;>
       cases h2 : Exec.steps p (oracles H w) c.body.toList ⟨env, [], [], [], pr, σ⟩ <;>
       rw [h1, h2] at e <;> simp at e ⊢
@@ -1355,6 +1356,6 @@ theorem Circuit.ledgerInterleave_checkLedger : Pass.KeepsLedger Circuit.ledgerIn
   rw [LedgerWF.Circuit.checkLedger_ok_iff] at h ⊢
   intro s hs
   simp only [Circuit.ledgerInterleave, List.toList_toArray] at hs
-  exact h s (LedgerInterleave.interleaveGo_mem _ _ _ s hs)
+  exact h s (LedgerInterleave.interleaveGo_mem _ _ _ _ s hs)
 
 end Damp.IR

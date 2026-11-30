@@ -8,6 +8,10 @@
 # for the three `zkir_full` circuits (the top byte of a limb, which Damp's
 # default level reads with one division where compactc uses two) and 6 for
 # the two `ed25519` circuits (the negation of a constant, folded).
+# Not listed, because no oracle circuit has it: an `assert` on a value the
+# circuit does not constrain to a bit, which Damp emits as `constrain_eq c 1`
+# and compactc as `assert c` (docs/parity.md, "Differences that no oracle file
+# pins"; `election_core.advance` of the benchmark at the default level).
 tokens.pay
 tokens.payImm
 tokens.keep

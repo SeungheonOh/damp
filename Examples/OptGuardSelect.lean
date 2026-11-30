@@ -275,7 +275,9 @@ private def acrossLedgerPhashCircuit : Circuit :=
 #guard acrossLedgerPhashCircuit.guardSelect.body.size == 4
 #guard acrossLedgerPhashCircuit.guardSelect.checkLedger.toBool
 
-/-- `guardSimp` drops `select g x 0 → x` when `x` is a ledger read under `g` (`GuardZero`). -/
+/-- `guardSimp` keeps `select g x 0` when `x` is a ledger read under `g`: off-circuit
+    the read is 0 when `g` is 0, but the circuit leaves it free, so the select is
+    what makes `r` 0. -/
 private def gzReadCircuit : Circuit :=
   mkC "gzRead"
     [{ name := "g", var := 0, range := some .bool }]
@@ -285,10 +287,11 @@ private def gzReadCircuit : Circuit :=
     [ .var 2 ]
 
 #guard match (GuardSelect.guardSimp gzReadCircuit).body.toList with
-  | [ .constrain (.var 0) .bool, .ledger (.var 0) [1] [], .bind 2 "r" (.var 1) ] => true
+  | [ .constrain (.var 0) .bool, .ledger (.var 0) [1] [], .bind 2 "r" (.select (.var 0) (.var 1) (.const 0)) ] => true
   | _ => false
 
-/-- `guardSimp` propagates `GuardZero` through `eq x 0` + `select c 0 1` (`threading.fib`). -/
+/-- `guardSimp` keeps the mask on `select c 0 1` of `eq x 0` when `x` is a guarded
+    ledger read (`threading.fib`): in the circuit the read is free when `g` is 0. -/
 private def gzFibCircuit : Circuit :=
   mkC "gzFib"
     [{ name := "g", var := 0, range := some .bool }]
@@ -304,7 +307,7 @@ private def gzFibCircuit : Circuit :=
     , .ledger (.var 0) [1] []
     , .bind 2 "z" _
     , .bind 3 "nz" _
-    , .bind 4 "r" (.var 3) ] => true
+    , .bind 4 "r" (.select (.var 0) (.var 3) (.const 0)) ] => true
   | _ => false
 
 /-- `rwWitnessArg` inlines single-var negated-bit selects so dead bit bindings prune cleanly. -/

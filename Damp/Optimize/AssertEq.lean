@@ -15,9 +15,15 @@ syntactically boolean) does not apply.
 
 `Circuit.assertEq` rewrites the conditions of `assert` statements (also
 `1 == e`, and any constant whose field value is 1), and nothing else; the
-statement keeps its place. compactc keeps the comparison, so this runs at
-`--O2` and `--O3` only (`Circuit.assertEq_sound` in
+statement keeps its place (`Circuit.assertEq_sound` in
 `Damp/Proofs/Optimize/AssertEq.lean`).
+
+It is in no pass list. The synthesized circuit's `assert` only forces its
+operand to be non-zero, so the emitter writes `assert e` for an `e` that is not
+0 or 1 in the circuit as `constrain_eq e 1` (`Emit.assertOne`); with that,
+`assertZero` already turns `assert (e == 1)` into the same `constrain_eq`, and
+the benchmark rows are the same with and without this pass. The proof stays:
+other proofs use its lemmas.
 -/
 import Damp.IR.Semantics
 

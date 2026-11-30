@@ -17,9 +17,11 @@
 # 5. Checkpoints (`Kernel.checkpoint`, where Midnight may cut a call's transcript into its guaranteed and
 #    its fallible part): builds `lo_ckpt` at all seven configurations ($out/ckpt/<level>: --no-opt,
 #    default, --O2, --O3, and the last three with --ledger-opt) and requires, statically, the same
-#    checkpoints and the same number of writes on each side of every one as at --no-opt, and, through the
-#    runtime (executor/test/ledger-opt.mjs), the same contract state and the same effects at every
-#    checkpoint of every call.
+#    checkpoints and the same number of writes on each side of every one as at --no-opt, with the same
+#    content (what is pushed, inserted, removed and claimed in each part, registers abstracted), and,
+#    through the runtime (executor/test/ledger-opt.mjs), the same contract state and the same effects at
+#    every checkpoint of every call; for calls that fail (after a checkpoint, and before one), the same
+#    checkpoints passed before a ledger refusal, with the same state and effects at each.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -188,6 +190,7 @@ ledger
   owner : Cell ContractAddress
   n : Cell Field
   m : Cell Field
+  hops : Counter
 
 /-- Guaranteed: the claim of a received coin. Fallible: a write. (An effects-only statement before
     a checkpoint: `ledgerSink` must not sink it below.) -/
@@ -260,6 +263,43 @@ circuit maybe (b : Boolean) (cm nf : Bytes 32) : Field := do
   Kernel.claimZswapNullifier (disclose nf)
   return (← n.read)
 
+/-! Calls that fail (audit 3, N4: `Pass.SoundLedger` compares completed calls only, so it does not
+see on which side of a checkpoint a call fails). Each is made so that it fails; the test compares,
+at every level, the checkpoints passed before the failure and the state there. -/
+
+/-- A write, a checkpoint, a decrement the ledger refuses (the counter is 0). -/
+circuit decAfter : Unit := do
+  n.write 1
+  Kernel.checkpoint
+  hops.decrement 1
+
+/-- A refused decrement before the checkpoint. -/
+circuit decBefore : Unit := do
+  hops.decrement 1
+  Kernel.checkpoint
+  n.write 1
+
+/-- A write, a checkpoint, a requirement on an argument (called with `x ≠ 0`). -/
+circuit reqAfter (x : Field) : Unit := do
+  n.write 1
+  Kernel.checkpoint
+  require (disclose (x ==. (0 : Field))) "x must be zero"
+  m.write 2
+
+/-- A write, a checkpoint, a checked cast that fails (called with `x ≥ 256`). -/
+circuit castAfter (x : Field) : Unit := do
+  n.write 1
+  Kernel.checkpoint
+  const u ← x.toUint 255
+  m.write (disclose u.toField)
+
+/-- A write, a checkpoint, two mints of one token type whose sum passes 2^64. -/
+circuit mintAfter (a : Uint64) : Unit := do
+  n.write 1
+  Kernel.checkpoint
+  Kernel.mintShielded (Bytes.pad 32 "lo:dom") (disclose a)
+  Kernel.mintShielded (Bytes.pad 32 "lo:dom") (disclose a)
+
 contract lo_ckpt
 end LoCkpt
 
@@ -311,7 +351,9 @@ want('deadIn', lambda a, b: nl(b) < nl(a), 'a write dropped across createZswapIn
 sys.exit(1 if bad else 0)
 PYEOF
 # Checkpoints, statically: at every level each circuit of lo_ckpt has the checkpoints it has at
-# --no-opt, and as many writes (`ins`, `rem`) between any two of them; a context read written after
+# --no-opt, and as many writes (`ins`, `rem`) between any two of them, with the same content: in each
+# part the same instructions that push, insert, remove or claim (operands that are not constants
+# abstracted, so that registers may be renamed), and only paths read that --no-opt reads there; a context read written after
 # a checkpoint (`self`) is still after it. (No circuit of lo_ckpt has a dead store inside one part,
 # so the passes may drop no write at all.) Reads (`popeq`): no part has more than at --no-opt; only
 # `within`, whose reads follow a write of the same field in the same part, loses any, and with
@@ -332,6 +374,21 @@ def parts(c):
             if op['kind'] == 'ckpt': out.append([])
             else: out[-1].append(op)
     return out
+VALUE_KINDS = ('var', 'add', 'mul', 'neg', 'lt', 'eq', 'select', 'divmod', 'hash', 'phash', 'zop')
+def absj(j):
+    """An instruction's JSON with every non-constant operand abstracted and `cached` dropped."""
+    if isinstance(j, dict):
+        if j.get('kind') in VALUE_KINDS: return 'v'
+        return {k: absj(x) for k, x in j.items() if k != 'cached'}
+    if isinstance(j, list): return [absj(x) for x in j]
+    return j
+WRITE_KINDS = ('push', 'pushState', 'pushNull', 'ins', 'rem', 'concat', 'concatCached', 'addi', 'subi')
+def content(part):
+    """The writes and claims of a part (what is pushed, inserted, removed or claimed, as a set of
+    abstracted instructions), and the paths it reads (`idx`, `popeq`)."""
+    key = lambda op: json.dumps(absj(op), sort_keys=True)
+    return (sorted({key(op) for op in part if op['kind'] in WRITE_KINDS}),
+            {key(op) for op in part if op['kind'] in ('idx', 'popeq')})
 writes = lambda part: sum(1 for op in part if op['kind'] in ('ins', 'rem'))
 reads = lambda part: sum(1 for op in part if op['kind'] == 'popeq')
 ctxread = lambda part: sum(1 for i, op in enumerate(part) if op['kind'] == 'dup' and op['n'] == 2
@@ -343,6 +400,9 @@ for level in LEVELS:
     for name, c0 in ref.items():
         p0, p = parts(c0), parts(cs[name])
         ok = len(p) == len(p0) and [writes(x) for x in p] == [writes(x) for x in p0]
+        # content: the same writes and claims in each part; the paths read among --no-opt's there
+        c0, c = [content(x) for x in p0], [content(x) for x in p]
+        ok = ok and all(a[0] == b[0] and a[1] <= b[1] for a, b in zip(c, c0))
         if name == 'self': ok = ok and ctxread(p[0]) == 0 and ctxread(p[-1]) == 1
         r0, r = [reads(x) for x in p0], [reads(x) for x in p]
         if name == 'within': ok = ok and r0 == [1, 1] and r == ([0, 0] if level.endswith('lo') else r0)

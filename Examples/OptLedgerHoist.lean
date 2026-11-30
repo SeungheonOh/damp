@@ -85,6 +85,12 @@ private def c2 := mk 1 [rd one 1 10, .bind 20 "t" (.add (.var 10) (.const 1)), w
 
 -- a checkpoint between: the read stays on its side of it (`Stmt.hasCkpt`), alone or in a longer program
 #guard hoisted (mk 1 [rd one 1 10, .ledger one [] [.ckpt], ctx one 2 12] [.var 12]) == "LLC"
+-- a typed ledger statement with a checkpoint is a barrier too (`Stmt.hasCkpt` and `lcommutes`, which
+-- refuses every typed statement; `findCtxRead_noCkpt` states the barrier for both kinds of statement)
+#guard hoisted (mk 1 [rd one 1 10, .ledgerTyped one [] [.ckpt], ctx one 2 12] [.var 12]) == "LAC"
+#guard hoisted (mk 1 [rd one 1 10, .ledgerTyped one [] ([.ckpt] ++ opsOfWr 3 (.var 0)), ctx one 2 12]
+  [.var 12]) == "LAC"
+#guard (Stmt.ledgerTyped one [] [.ckpt]).hasCkpt
 #guard hoisted (mk 1 [rd one 1 10, .ledger one [] ([.ckpt] ++ opsOfWr 3 (.var 0)), ctx one 2 12] [.var 12]) == "LLC"
 -- and still moves up as far as the checkpoint (it joins the checkpoint's own statement, after the `ckpt`)
 #guard hoisted (mk 1 [rd one 1 10, .ledger one [] [.ckpt], rd one 2 11, wr (.var 0) 3 (.var 0), ctx one 2 12]

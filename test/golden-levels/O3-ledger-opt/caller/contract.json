@@ -344,25 +344,6 @@
        {"var": 0, "kind": "var"},
        {"var": 4, "kind": "var"}],
       "kind": "hash"}},
-    {"shape":
-     {"kind": "tuple", "elems": [{"kind": "field"}, {"kind": "field"}]},
-     "outs": [{"var": 10, "range": null}, {"var": 11, "range": null}],
-     "name": "call:Adder.addTo",
-     "kind": "witness",
-     "guard": {"value": "1", "kind": "const"},
-     "args":
-     [{"var": 2, "kind": "var"},
-      {"var": 3, "kind": "var"},
-      {"var": 1, "kind": "var"}]},
-    {"var": 12,
-     "kind": "bind",
-     "hint": "comm",
-     "expr":
-     {"xs":
-      [{"var": 11, "kind": "var"},
-       {"var": 1, "kind": "var"},
-       {"var": 10, "kind": "var"}],
-      "kind": "hash"}},
     {"reads": [],
      "ops":
      [{"n": 0, "kind": "swap"},
@@ -395,6 +376,25 @@
       {"n": 0, "kind": "swap"}],
      "kind": "ledger",
      "guard": {"value": "1", "kind": "const"}},
+    {"shape":
+     {"kind": "tuple", "elems": [{"kind": "field"}, {"kind": "field"}]},
+     "outs": [{"var": 10, "range": null}, {"var": 11, "range": null}],
+     "name": "call:Adder.addTo",
+     "kind": "witness",
+     "guard": {"value": "1", "kind": "const"},
+     "args":
+     [{"var": 2, "kind": "var"},
+      {"var": 3, "kind": "var"},
+      {"var": 1, "kind": "var"}]},
+    {"var": 12,
+     "kind": "bind",
+     "hint": "comm",
+     "expr":
+     {"xs":
+      [{"var": 11, "kind": "var"},
+       {"var": 1, "kind": "var"},
+       {"var": 10, "kind": "var"}],
+      "kind": "hash"}},
     {"reads": [],
      "ops":
      [{"n": 0, "kind": "swap"},

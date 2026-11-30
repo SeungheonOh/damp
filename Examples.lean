@@ -80,3 +80,5 @@ import Examples.OptLedgerEffectsMerge
 import Examples.OptLedgerEffectsBatch
 import Examples.OptLedgerQueryReuse
 import Examples.OptWitnessIfMerge
+import Examples.InCircuit
+import Examples.InCircuitAccept

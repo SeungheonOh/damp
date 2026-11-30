@@ -32,6 +32,8 @@ structure State where
   vars : List (Var × Operand) := []
   /-- Expressions already computed, and where. -/
   memo : List (Expr × Operand) := []
+  /-- Variables whose register the circuit constrains to 0 or 1 (`boolVars`). -/
+  bools : List Var := []
 
 /-- A result, the instructions that compute it, and the state afterwards. -/
 abbrev Res (α : Type) := Except String (α × List Instr × State)
@@ -412,6 +414,67 @@ def typedOut (o : Var × Option Range) : Var × IrType × Option Range := (o.1, 
 /-- A native ledger read, as a typed one that is its own encoding. -/
 def typedRead (v : Var) : Var × IrType × List Var := (v, .native, [v])
 
+/-- Whether the register an expression is emitted to holds 0 or 1 in every
+    assignment that satisfies the synthesized circuit, given the variables `bs`
+    whose registers do (`boolVars`). The circuit's `test_eq`, `less_than`, `not`
+    and `and`/`or`/`xor` produce a bit, a `cond_select` between two such values
+    is one, and so are the constants 0 and 1; any other operation, and a
+    native `private_input` or `public_input`, may hold any field element. -/
+def inCircuitBool (bs : List Var) : Expr → Bool
+  | .var v => bs.contains v
+  | .const k => k == 0 || k == 1
+  | .disclose e => inCircuitBool bs e
+  | .eq .. | .lt .. => true
+  | .select _ a b => inCircuitBool bs a && inCircuitBool bs b
+  | .zop .testEq _ | .zop .not _ | .zop .boolAnd _ | .zop .boolOr _ | .zop .boolXor _ => true
+  | .zop .condSelect [_, a, b] => inCircuitBool bs a && inCircuitBool bs b
+  | _ => false
+
+/-- The instruction requiring `o` to be 1. The IR's `assert` means "the
+    condition is 1", and so does the ZKIR `assert` when it is checked off-circuit
+    (`Zkir.Instr.step`); the synthesized circuit enforces only "the operand is
+    not 0" (`assert_non_zero`). That is the same when the operand is
+    constrained to 0 or 1 elsewhere in the circuit (`bit`); otherwise the
+    equality `constrain_eq o 1` is emitted, which means "o = 1" both off-circuit
+    and in the circuit. `Zkir.IrSource.checkInCircuit` checks the result. -/
+def assertOne (bit : Bool) (o : Operand) : Instr :=
+  if bit then .assert o else .constrainEq o (.imm 1)
+
+/-- A range check that only 0 and 1 pass. -/
+def bitRange : Range → Bool
+  | .zero | .bool => true
+  | .bits n => n ≤ 1
+  | .below .. => false
+
+/-- The variable an expression is, under `disclose`s. -/
+def exprVar : Expr → Option Var
+  | .var v => some v
+  | .disclose e => exprVar e
+  | _ => none
+
+/-- Variables whose register every assignment satisfying the emitted circuit
+    sets to 0 or 1: Boolean inputs, a variable range-checked to 0 or 1 by a
+    `constrain` or by its witness call (the check is emitted unguarded), a
+    Boolean witness result or ledger read (the circuit assigns a typed Boolean
+    input as one bit), and a binding of an expression that is 0 or 1 by
+    `inCircuitBool`. A constraint holds of the whole assignment, so a check
+    anywhere in the body counts. -/
+def boolVars (c : Circuit) : List Var :=
+  let bitTy (ty : IrType) : Bool := ty == .wire .bool
+  let base := c.inputs.filterMap (fun i => if bitTy i.ty then some i.var else none) ++
+    c.body.toList.flatMap fun
+      | .constrain e r => if bitRange r then (exprVar e).toList else []
+      | .witness _ _ _ outs _ =>
+          outs.filterMap fun (v, r) => if r.any bitRange then some v else none
+      | .witnessTyped _ _ _ outs _ =>
+          outs.filterMap fun (v, ty, r) => if bitTy ty || r.any bitRange then some v else none
+      | .ledgerTyped _ rds _ =>
+          rds.filterMap fun (v, ty, _) => if bitTy ty then some v else none
+      | _ => []
+  c.body.foldl (fun bs st => match st with
+      | .bind v _ e | .bindVal v _ e => if inCircuitBool bs e then v :: bs else bs
+      | _ => bs) base
+
 /-- `typed` lists the variables that may hold a typed value (`Circuit.typedVars`). -/
 def stmt (typed : List Var) : Stmt → State → Res Unit
   | .bind v hint e, s =>
@@ -424,7 +487,7 @@ def stmt (typed : List Var) : Stmt → State → Res Unit
   | .assert cond _, s =>
       match expr typed "t" cond s with
       | .error m => .error m
-      | .ok (o, is, s1) => .ok ((), is ++ [.assert o], s1)
+      | .ok (o, is, s1) => .ok ((), is ++ [assertOne (inCircuitBool s.bools cond) o], s1)
   | .constrain e r, s =>
       match zeroShift e r with
       | some (a, k) =>
@@ -501,7 +564,7 @@ def circuitCore (c : Circuit) : Except String IrSource :=
   match inputs c.inputs {} with
   | .error m => .error m
   | .ok (ins, s0) =>
-    match stmts c.typedVars c.body.toList s0 with
+    match stmts c.typedVars c.body.toList { s0 with bools := boolVars c } with
     | .error m => .error m
     | .ok ((), body, s1) =>
       match exprs c.typedVars (c.outputs.map Prod.fst) s1 with

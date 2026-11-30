@@ -434,3 +434,53 @@ each, is `build/semantics/vectors.json` and the output of `test/semantics.sh`.
   generation script.
 - `persistent_hash` with a `compress` atom is only checked to fail.
 - `test/all.sh` does not run `test/semantics.sh`; `test/full.sh` runs both.
+
+## 9. In the circuit
+
+`Damp/Zkir/Semantics.lean` models Midnight's off-circuit checker (`preprocess`, `zkir-v3
+check`). The constraint system that key generation synthesizes from the same file (what the
+verifier key accepts) enforces less in five places; everywhere else, as read from upstream's
+`ir_vm.rs` (synthesis) against `preprocess`, it enforces what `check` does, or more (it refuses
+some typed `cond_select`/`constrain_eq`, which `checkTyped` rules out).
+
+| Instruction | `check` (the model) | the circuit |
+|---|---|---|
+| `assert c` | `c` is 0 or 1, and 1 | `c ≠ 0` (`assert_non_zero`) |
+| `private_input` / `public_input`, guard 0 | the result is 0, nothing is read | the guard is ignored: the result is any value of its type (a native read is a free cell; `Bool`/`Byte`/`Bytes` reads are still range-checked) |
+| `impact` with no inputs | the guard must be 0 or 1 | nothing is emitted: the guard is unchecked |
+| `less_than a b n`, `n` odd or `< 4` | `a, b < 2^n` | `a, b < 2^max(n + n mod 2, 4)`; the comparison is still exact |
+| `constrain_bits`, `div_mod_power_of_two`, `reconstitute_field` | `bits < 255` / `≤ 248` | not checked |
+
+Results that are 0 or 1 in the circuit: `test_eq`, `less_than`, `not` (and its operand),
+`and`/`or`/`xor`, the operand of `constrain_to_boolean` and of `constrain_bits` with at most 1
+bit, the condition of a `cond_select` and a `cond_select` between two such values, the guard of an
+`impact` with inputs, `Bool` inputs and reads, a `copy` of one and a product of two.
+
+The rule the emitter follows, and that `IrSource.checkInCircuit` (`Damp/Zkir/Checks.lean`,
+run by `Emit.circuit` on every circuit at every level) enforces on what it emits:
+
+* the IR's `assert c` means `c = 1`. It is emitted as `assert` only when `c`'s register is 0 or 1
+  in the circuit by the list above (`Emit.inCircuitBool`, over `Emit.boolVars`); otherwise as
+  `constrain_eq c 1`, which means `c = 1` in the circuit and in the model alike
+  (`Emit.step_assertOne`);
+* a value that depends on a read whose guard is 0 (a free cell in the circuit) reaches the
+  verifier only through a `cond_select` or `impact` on a guard that implies the read's guard, is
+  never output, never a guard, and is checked only by a guarded equality or by a range check on
+  the read itself that 0 passes (the taint analysis `Taint.step`);
+* an `impact` without inputs has a constant guard;
+* every operand of a `less_than` whose width differs from its circuit bound is below `2^bits` by
+  a bound the circuit enforces (`inCircuitBounds`: `constrain_bits`, `constrain_eq` with a
+  constant, an asserted comparison with a constant, bits, typed `Bool`/`Byte` reads, then through
+  `add`/`mul` without wrapping, `cond_select`, `copy`, `div_mod_power_of_two`,
+  `reconstitute_field`, and `a - b` where `a ≥ b` is asserted, as `Uint.sub` does), or is a
+  ledger read or a value computed from ledger reads and bounded values (`pinnedReads`: the
+  transcript pins it to the on-chain state, which the contract's own range-checked writes
+  produce; this is a trust assumption about the ledger state, not a circuit constraint); the
+  widths themselves are `checkBitBounds`.
+
+compactc's own circuits for `test/oracle/*.compact` pass the same check (`test/incircuit.sh`).
+`Damp/Proofs/InCircuit.lean` defines the in-circuit acceptance of `assert` and guarded native
+reads (`Instr.InCircuit`) and proves that an accepting in-circuit run whose asserted values are 0
+or 1 and whose guarded-off reads are 0 is an accepting run of the model (`RunIn.exec`); that
+`checkInCircuit` provides those side conditions (or, for the reads, that zeroing them yields
+another accepting run with the same public inputs) is enforced by the check, not proved.

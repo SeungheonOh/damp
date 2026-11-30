@@ -87,6 +87,7 @@ import Damp.Ledger.Merkle
 import Damp.Proofs.Field
 import Damp.Proofs.Prune
 import Damp.Proofs.Emit
+import Damp.Proofs.InCircuit
 import Damp.Proofs.Optimize.Simplify
 import Damp.Proofs.Optimize.SimplifyExecutor
 import Damp.Proofs.Optimize.Sound

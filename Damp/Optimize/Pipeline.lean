@@ -94,10 +94,10 @@ def defaultPasses : List Pass :=
 
 /-- Every pass, first to last. -/
 def fullPasses : List Pass :=
-  [Circuit.simplify, Circuit.foldDivmod, Circuit.assertEq, Circuit.asserts, Circuit.mergeChecks, Circuit.simplify,
+  [Circuit.simplify, Circuit.foldDivmod, Circuit.asserts, Circuit.mergeChecks, Circuit.simplify,
    Circuit.bounds2,
    Circuit.simplify, Circuit.algebra, Circuit.forwardOpt, Circuit.forwardAllOpt,
-   Circuit.boolNorm, Circuit.assertSplit, Circuit.assertEq, Circuit.simplify,
+   Circuit.boolNorm, Circuit.assertSplit, Circuit.simplify,
    Circuit.commuteOpt, Circuit.assertZero]
 
 /-- `--O3`: fold hashes of constants with `p`, then every pass. -/

@@ -33,6 +33,14 @@
      "kind": "witness",
      "guard": {"var": 1, "kind": "var"},
      "args": []},
+    {"var": 5,
+     "kind": "bind",
+     "hint": "h",
+     "expr":
+     {"kind": "select",
+      "c": {"var": 1, "kind": "var"},
+      "b": {"value": "0", "kind": "const"},
+      "a": {"var": 4, "kind": "var"}}},
     {"var": 6,
      "kind": "bind",
      "hint": "r",
@@ -42,7 +50,7 @@
       {"kind": "neg", "a": {"xs": [{"var": 0, "kind": "var"}], "kind": "hash"}},
       "a":
       {"kind": "add",
-       "b": {"var": 4, "kind": "var"},
+       "b": {"var": 5, "kind": "var"},
        "a":
        {"kind": "mul",
         "b": {"var": 0, "kind": "var"},

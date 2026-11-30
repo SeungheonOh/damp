@@ -258,7 +258,7 @@ theorem overwrites_spec {k : Aligned Expr} : ∀ {n : Nat} {rest : List Stmt}, o
         refine quiet ⟨by intros; simp, by intros; simp, fun n he => ?_⟩ h.2
         simp only [Stmt.witnessName?, Option.some.injEq] at he
         subst he
-        have := h.1
+        have := h.1.1
         simp only [stateWitness, Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq] at this
         exact this
 

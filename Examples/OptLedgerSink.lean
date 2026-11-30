@@ -167,4 +167,20 @@ private def same (c : Circuit) : Bool := all c == all c.ledgerSink
 #guard same (mk [write 1, ckpt, claim, write 2])
 #guard same (mk [claim, write 1])
 
+/-! A call that fails: the checkpoint log it reaches (`Exec.runCkpts`, `Pass.CkptsSameLedger`;
+audit 3, N4). `ledgerSink` moves a ledger statement that records a checkpoint below a statement
+that asks no witness (here a requirement; also an isolated witness such as a cross-contract call),
+so a requirement that fails after the checkpoint fails before it once optimized: the pass is not
+`Pass.CkptsSameLedger`. A requirement is checked in the circuit, not on chain: a call that fails
+one sends no transaction, so nothing on chain sees the move. The pass keeps `Pass.SoundLedger` and
+`Pass.AsksSameLedger`. -/
+private def reached (c : Circuit) (a : Nat) : Nat :=
+  (Exec.runCkpts Crypto.prims merkleHooks (Exec.liftWitness noWitness) c [Fr.ofNat a] () σ₀).length
+private def reqAfter : Circuit := mk [write 1, ckpt, .assert (.eq (.var 0) (.const 0)) "a must be 0"]
+#guard shape reqAfter.ledgerSink == "?wk"
+-- the requirement holds: one checkpoint either way
+#guard reached reqAfter 0 == 1 && reached reqAfter.ledgerSink 0 == 1
+-- it fails: after the checkpoint in the original, before it once optimized
+#guard reached reqAfter 5 == 1 && reached reqAfter.ledgerSink 5 == 0
+
 end Examples.OptLedgerSink

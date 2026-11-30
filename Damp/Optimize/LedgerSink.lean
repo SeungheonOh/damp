@@ -4,9 +4,13 @@ Sink `.ledger` statements past independent statements (`--O3 --ledger-opt`, `Pas
 Moves a `.ledger g rs ops` statement below immediately following:
 - `.bind v _ e` where `e` reads nothing in `rs` and `v` is disjoint from `g`, `ops`, `rs`;
 - `.assert cond _` / `.constrain e _` reading nothing in `rs`;
-- `.witness wg name args outs _` with disjoint variables when either `isolatedWitness name`
-  or `rs.isEmpty && isEffectsOnly ops` (since under `WitnessesOK` no witness reads or writes
-  `l.effects`, and an effects-only Impact program only reads and writes `l.effects`);
+- `.witness wg name args outs _` of one of the runtime's built-in witnesses (`builtinWitness`:
+  not a user's witness, not a cross-contract call, `Stmt.asksWitness`) with disjoint variables
+  when either `isolatedWitness name` or `rs.isEmpty && isEffectsOnly ops` (since under
+  `WitnessesOK` no witness reads or writes `l.effects`, and an effects-only Impact program only
+  reads and writes `l.effects`). A ledger statement may be refused; sunk past a user's witness
+  or a cross-contract call, it would let a call that fails there ask a question the original
+  never asks (`canSink`; `Circuit.ledgerSink_asksSameLedger`);
 - a `.ledger` statement whose program does not touch the effects (`isNonEffects`), when the
   moved statement is effects-only. Neither program contains a `ckpt` (the analyses refuse it):
   a checkpoint records the contract state and the effects at its place, so nothing that
@@ -17,6 +21,7 @@ Moving `.ledger` statements together lets `LedgerEffectsMerge`, `LedgerMerge`, a
 import Damp.Optimize.Pass
 import Damp.Optimize.Simplify
 import Damp.Optimize.LedgerFrame
+import Damp.Optimize.HashRanges
 
 namespace Damp.IR
 open Damp.Impact Damp.Ledger
@@ -229,11 +234,19 @@ def canFloatStmt : Stmt → Stmt → Bool
       isNonEffects ops2
   | _, _ => false
 
+/-- Whether `l` may sink past `b`: `canFloatStmt`, and `b` asks no user's
+    witness and makes no cross-contract call (`Stmt.asksWitness`). A ledger
+    statement may be refused (a decrement below zero, a mint past 2^64): in a
+    call that fails there, the original asks nothing after it, so a question
+    asked before it would be a question the original never asks. -/
+def canSink (l b : Stmt) : Bool :=
+  canFloatStmt l b && !b.asksWitness
+
 /-- Sink one statement `l` past immediately following independent statements. -/
 def bubbleLedger (l : Stmt) : List Stmt → List Stmt
   | [] => [l]
   | b :: rest =>
-      if canFloatStmt l b then b :: bubbleLedger l rest
+      if canSink l b then b :: bubbleLedger l rest
       else l :: b :: rest
 
 /-- Sink every `.ledger` statement bottom-up past following independent statements. -/

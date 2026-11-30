@@ -152,6 +152,85 @@ function build(shape, leaf) {
   }
 }
 
+// ---------------------------------------------------------------- type checks at the JS boundary
+//
+// Every value that crosses the JS API (circuit and constructor arguments,
+// witness results) is checked against its declared shape before anything runs,
+// exactly as compactc's generated module checks it (its `typeError` guards):
+// the runtime's descriptors do not check (CompactTypeBytes pads a short array,
+// nothing checks the JS type of a Field, Uint or Boolean). Each test below is
+// the one compactc emits for the same Compact type, no stricter:
+//   Field          typeof 'bigint', 0 <= x <= MAX_FIELD
+//   Uint<0..m>     typeof 'bigint', 0 <= x <= m
+//   Boolean        typeof 'boolean'
+//   Bytes<n>       x.buffer instanceof ArrayBuffer, x.BYTES_PER_ELEMENT === 1, x.length === n
+//   enum (max m)   typeof 'number', 0 <= x <= m
+//   struct         typeof 'object' and every field (extra fields are ignored)
+//   tuple, vector  Array.isArray, the length, every element
+// A typed (ZKIR) leaf is checked by `valOfJs` (bigints below their modulus,
+// points `{ x, y }` / `{ x, y, identity }`), its Bytes<n> as above.
+
+// (A Uint8ClampedArray or Int8Array passes compactc's test but its runtime refuses it when
+// it forms the proof data, before any state is kept: refused here as a Uint8Array is required.)
+const isBytesOf = (v, n) =>
+  v !== null && v !== undefined && v.buffer instanceof ArrayBuffer && v.BYTES_PER_ELEMENT === 1 && v.length === n
+  && Object.prototype.toString.call(v) === '[object Uint8Array]';
+const bigIn = (v, max) => typeof v === 'bigint' && v >= 0n && v <= max;
+
+/** Whether a JS value is a value of `shape`, as compactc's generated module decides it. */
+function conforms(shape, v) {
+  switch (shape.kind) {
+    case 'struct':
+      return typeof v === 'object' && v !== null && shape.fields.every((f, i) => conforms(f, v[shape.fieldNames[i]]));
+    case 'tuple':
+      return Array.isArray(v) && v.length === shape.elems.length && shape.elems.every((e, i) => conforms(e, v[i]));
+    case 'vector':
+      return Array.isArray(v) && v.length === shape.length && v.every((x) => conforms(shape.elem, x));
+    case 'field': return bigIn(v, MODULUS - 1n);
+    case 'uint': return bigIn(v, BigInt(shape.max));
+    case 'bool': return typeof v === 'boolean';
+    case 'bytes': return isBytesOf(v, shape.length);
+    case 'enum': return typeof v === 'number' && v >= 0 && v <= shape.max;
+    case 'zkir': {
+      const t = tyOf(shape.type);
+      if (t.k === 'bytes' && !isBytesOf(v, t.n)) return false;
+      try { valOfJs(t, v); return true; } catch { return false; }
+    }
+    default: throw new Error(`unknown type ${shape.kind}`);
+  }
+}
+
+/** The Compact-like name of a shape, for messages. */
+function shapeName(shape) {
+  switch (shape.kind) {
+    case 'struct': return `struct ${shape.name}<${shape.fields.map((f, i) => `${shape.fieldNames[i]}: ${shapeName(f)}`).join(', ')}>`;
+    case 'tuple': return `[${shape.elems.map(shapeName).join(', ')}]`;
+    case 'vector': return `Vector<${shape.length}, ${shapeName(shape.elem)}>`;
+    case 'field': return 'Field';
+    case 'uint': return `Uint<0..${BigInt(shape.max) + 1n}>`;
+    case 'bool': return 'Boolean';
+    case 'bytes': return `Bytes<${shape.length}>`;
+    case 'enum': return `enum (0..${shape.max})`;
+    case 'zkir': return shape.type;
+    default: return shape.kind;
+  }
+}
+
+const showJs = (v) => {
+  try {
+    return v instanceof Uint8Array ? `Uint8Array(${v.length}) [${Array.from(v.slice(0, 8))}${v.length > 8 ? ', …' : ''}]`
+      : typeof v === 'bigint' ? `${v}n`
+      : JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? `${x}n` : x instanceof Uint8Array ? `Uint8Array(${x.length})` : x)) ?? String(v);
+  } catch { return String(v); }
+};
+
+/** Throws compactc's kind of error (a CompactError `type error: …`) unless `v` is a value of `shape`. */
+function checkShape(shape, v, what) {
+  if (!conforms(shape, v)) {
+    throw new rt.CompactError(`type error: ${what}: expected value of type ${shapeName(shape)} but received ${showJs(v)}`);
+  }
+}
+
 /** AlignedValue for primitive leaves. Going through the runtime's descriptors also type-checks them. */
 const alignedOfLeaves = (leaves) => ({
   value: leaves.flatMap((l) => descriptor(l.ty).toValue(l.val)),
@@ -1746,6 +1825,7 @@ function oracles(spec, witnesses, context, ppd) {
         const out = impl(wctx, ...argVals);
         if (!Array.isArray(out) || out.length !== 2) throw new Error('a witness must return [nextPrivateState, value]');
         [next] = out;
+        checkShape(s.shape, out[1], 'return value');
         const leaves = flatten(s.shape, out[1]);
         aligned = alignedOfLeaves(leaves);
         vals = fieldsOfLeaves(leaves);
@@ -2133,6 +2213,13 @@ async function execBody(spec, circuit, witnesses, context, ppd, args, rec) {
   // ---- boundary: arguments to field elements
   if (args.length !== circuit.args.length) {
     rec.failure = { at: 'arguments', reason: `expected ${circuit.args.length} argument(s), received ${args.length}` };
+    throw failedAt(circuit, 'arguments', rec.failure.reason);
+  }
+  // Each argument a value of its declared type, checked as compactc's module checks it.
+  try {
+    circuit.args.forEach((a, k) => checkShape(a.shape, args[k], `argument ${k + 1}${a.name ? ` (${a.name})` : ''}`));
+  } catch (e) {
+    rec.failure = { at: 'arguments', reason: errorText(e) };
     throw failedAt(circuit, 'arguments', rec.failure.reason);
   }
   const leaves = circuit.args.flatMap((a, k) => flatten(a.shape, args[k]));

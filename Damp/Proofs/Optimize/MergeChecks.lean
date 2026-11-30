@@ -539,20 +539,37 @@ theorem mergePair_assert {D : Defs} {s t : Stmt} {e : Expr} {m : String}
     · simp at h
   · simp at h
 
+/-- What `joinMsg` returns, spelled out: the common message, nothing if either
+    is empty, and otherwise both, `"A | B"`. -/
+theorem joinMsg_eq (m1 m2 : String) :
+    (m1 = m2 ∧ joinMsg m1 m2 = m1) ∨
+      (m1 ≠ m2 ∧ (m1 = "" ∨ m2 = "") ∧ joinMsg m1 m2 = "") ∨
+      (m1 ≠ m2 ∧ m1 ≠ "" ∧ m2 ≠ "" ∧ joinMsg m1 m2 = m1 ++ " | " ++ m2) := by
+  unfold joinMsg
+  by_cases h : m1 = m2
+  · exact Or.inl ⟨h, by simp [h]⟩
+  · by_cases h1 : m1 = ""
+    · exact Or.inr (Or.inl ⟨h, Or.inl h1, by simp [h1]⟩)
+    · by_cases h2 : m2 = ""
+      · exact Or.inr (Or.inl ⟨h, Or.inr h2, by simp [h2]⟩)
+      · exact Or.inr (Or.inr ⟨h, h1, h2, by simp [h, h1, h2]⟩)
+
 /-- The message of every assertion of the optimized body is the message of an
-    assertion of the original body, or the messages of two of them joined
-    (`joinMsg`, `"A | B"` in source order): a failed assertion of the merged
-    body names only checks of the original, and when it merges two, names
-    both. -/
+    assertion of the original body, or the messages of two of them joined: the
+    same message when they are equal, `"A | B"` in source order when they
+    differ and neither is empty (so it names both), and the empty message when
+    they differ and one is empty. A failed assertion of the merged body names
+    only checks of the original, and when it merges two, names both. -/
 theorem Circuit.mergeChecks_msg (c : Circuit) {e : Expr} {m : String}
     (h : Stmt.assert e m ∈ c.mergeChecks.body.toList) :
     (∃ e', Stmt.assert e' m ∈ c.body.toList) ∨
       ∃ e1 m1 e2 m2, Stmt.assert e1 m1 ∈ c.body.toList ∧ Stmt.assert e2 m2 ∈ c.body.toList ∧
-        m = joinMsg m1 m2 := by
+        ((m1 = m2 ∧ m = m1) ∨ (m1 ≠ m2 ∧ (m1 = "" ∨ m2 = "") ∧ m = "") ∨
+          (m1 ≠ m2 ∧ m1 ≠ "" ∧ m2 ≠ "" ∧ m = m1 ++ " | " ++ m2)) := by
   simp only [Circuit.mergeChecks, List.toList_toArray] at h
   rcases mergeGo_mem _ _ _ _ h with h | ⟨D', s, t, hs, ht, hm⟩
   · exact Or.inl ⟨e, h⟩
   · obtain ⟨e1, m1, e2, m2, rfl, rfl, rfl⟩ := mergePair_assert hm
-    exact Or.inr ⟨e1, m1, e2, m2, hs, ht, rfl⟩
+    exact Or.inr ⟨e1, m1, e2, m2, hs, ht, joinMsg_eq m1 m2⟩
 
 end Damp.IR

@@ -3,7 +3,9 @@ Backward range/check elimination (`--O3`, `Pass.Sound`).
 
 Drops an earlier `.constrain (.var v) r` when a later local check (an assert
 or constrain before any non-local statement or rebind of `v`) fails whenever
-`r.holds (env v) = false`.
+`r.holds (env v) = false`; drops a witness result's range check the same way;
+and sets to 1 the guard of a ledger statement with no program that a later
+check requires to be 1.
 -/
 import Damp.Optimize.Pass
 import Damp.Optimize.HashRanges
@@ -124,10 +126,14 @@ def canStrengthenGuard (D : Defs) (g : Expr) (bound : List Var) (rest : List Stm
       | none => false)
 
 /-- Drop `.constrain (.var v) r` and redundant `.witness` inline range checks implied by a later local check,
-    and strengthen `.ledger` guards implied equal to `1` by a later local check. A witness's guard is
-    not strengthened: where it is 0 the call fails at the later check, and the witness would be asked
-    first. A ledger statement run in a call that fails is not observable: the call's ledger programs
-    run on a copy of the contract's state, which the failing call discards. -/
+    and strengthen the guards of `.ledger` statements with nothing to run (`ops = []`) implied equal
+    to `1` by a later local check. A witness's guard is not strengthened: where it is 0 the call fails
+    at the later check, and the witness would be asked first. Nor is the guard of a ledger statement
+    with a program: the ledger may refuse a program (a decrement below zero), and where the guard is 0
+    the call would then fail at a refusal of a statement the original never runs, instead of at the
+    later check with its message. (What a ledger statement run in a call that fails sends the ledger
+    is not observable: the call's ledger programs run on a copy of the contract's state, which the
+    failing call discards.) -/
 def backwardCheckGo (D : Defs) : List Stmt → List Stmt
   | [] => []
   | s :: rest =>
@@ -139,7 +145,7 @@ def backwardCheckGo (D : Defs) : List Stmt → List Stmt
       | .witness g name args outs hint =>
           .witness g name args (dropWitnessRanges rest outs) hint :: backwardCheckGo D' rest
       | .ledger g rs ops =>
-          let g' := if canStrengthenGuard D g rs rest then .const 1 else g
+          let g' := if ops.isEmpty && canStrengthenGuard D g rs rest then .const 1 else g
           .ledger g' rs ops :: backwardCheckGo D' rest
       | _ => s :: backwardCheckGo D' rest
 

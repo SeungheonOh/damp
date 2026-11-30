@@ -233,7 +233,7 @@ theorem stmt_exec {D : Defs} {GZ : GuardZero} {f : UB} {st : RunState}
         Holds st'.env (stmt D GZ f s).2.2.2 := by
   have hb := Bounds.stmt_exec p hf s
   refine ⟨?_, fun st' hs => ⟨Defs.valid_after (exec_stepOK p) hD hs,
-    GuardZero.valid_after_exec p hGZ s hs,
+    (GuardZero.valid_after_exec p hGZ s hs).afterSelects s,
     holds_append (hashFacts_holds_exec hp hD hGZ s hs) (hb.2 st' hs)⟩⟩
   cases s with
   | bind v hint e =>
@@ -288,7 +288,7 @@ theorem stmt_step {ω σ : Type} (O : Exec.Oracles ω σ) {D : Defs} {GZ : Guard
         Holds st'.env (stmt D GZ f s).2.2.2 := by
   have hb := Bounds.stmt_step p O hf s
   refine ⟨?_, fun st' hs => ⟨Defs.valid_after (step_stepOK p O) hD hs,
-    GuardZero.valid_after_step p O hGZ s hs,
+    (GuardZero.valid_after_step p O hGZ s hs).afterSelects s,
     holds_append (hashFacts_holds_step hp hD hGZ s hs) (hb.2 st' hs)⟩⟩
   by_cases hl : Exec.Stmt.isLocal s = true
   · have hr := (stmt_exec hp (st := st.toRun) hD hGZ hf s).1

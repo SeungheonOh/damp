@@ -46,6 +46,19 @@ def GuardZero.after (GZ : GuardZero) (s : Stmt) : GuardZero :=
     | _ => []
   added ++ kept
 
+/-- `GuardZero.after` without the facts about the results of `s` when it is a
+    witness call or ledger statement. Those results are 0 off-circuit when the
+    guard is 0, but the synthesized circuit ignores the guard of
+    `private_input`/`public_input` and leaves them free. `shareBranchPhash`
+    uses them only to show that the merged hash fails where the two did (the
+    merged hash still hashes the active arm, and a guarded-off result reaches
+    the verifier only masked), so it may keep them; `HashBounds` turns facts
+    into bounds the circuit must enforce, so it uses these. -/
+def GuardZero.afterSelects (GZ : GuardZero) (s : Stmt) : GuardZero :=
+  match s with
+  | .witness .. | .ledger .. => (GuardZero.after GZ s).filter fun x => !s.binds.contains x.1
+  | _ => GuardZero.after GZ s
+
 /-- Check whether variable `v` is recorded in `GZ` as zero when `c` is `0` (`pos = true`)
     or `1` (`pos = false`). -/
 def checkGuardZeroVar (D : Defs) (GZ : GuardZero) (c : Expr) (pos : Bool) (v : Var) : Bool :=

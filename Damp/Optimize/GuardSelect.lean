@@ -46,20 +46,16 @@ def gzInherit (D : Defs) (kept : GuardZero) (v : Var) (c : Expr) : GuardZero :=
       else []
   | _ => []
 
-/-- Update `GuardZero` facts after executing `s`. -/
+/-- Update `GuardZero` facts after executing `s`. Only a binding of a `select`
+    adds facts: the circuit's `cond_select` forces its value. The results of a
+    witness call or ledger read whose guard is 0 are 0 off-circuit, but the
+    synthesized circuit ignores the guard of `private_input`/`public_input` and
+    leaves those cells free, so no fact is recorded for them: removing the
+    `select g v 0` that masks such a result would let the prover choose it. -/
 def gzAfter (D : Defs) (GZ : GuardZero) (s : Stmt) : GuardZero :=
   let bs := s.binds
   let kept := GZ.filter fun (w, g, _) => !bs.contains w && g.vars.all (!bs.contains ·)
   let added := match s with
-    | .witness g _ _ outs _ =>
-        let ovs := outs.map Prod.fst
-        if !outs.isEmpty && g.vars.all (!ovs.contains ·) then
-          outs.map fun (v, _) => (v, g, true)
-        else []
-    | .ledger g reads ops =>
-        if !(reads.isEmpty && ops.isEmpty) && g.vars.all (!reads.contains ·) then
-          reads.map fun v => (v, g, true)
-        else []
     | .bind v _ (.select c a b) =>
         let inherited := if a == .const 0 && b == .const 1 then gzInherit D kept v c else []
         let base :=

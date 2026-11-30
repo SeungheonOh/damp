@@ -36,6 +36,18 @@ against compactc by `test/oracle.sh`):
   differences found with `bench/zdiff.py`; they are not in `test/oracle/known-differences`.
 - **`Bytes[...a, ...b]`**: compactc copies the top byte of each operand before rebuilding it; Damp
   emits no `copy`, so the key likely differs.
+- **An assertion on a value the circuit does not constrain to a bit** (third audit, I1). In the
+  circuit `assert c` only requires `c ≠ 0`; off the circuit, and in Damp's IR, it means `c = 1`.
+  Damp's emitter writes `assert c` only when `c` is 0 or 1 in the circuit (`Emit.inCircuitBool`)
+  and `constrain_eq c 1` otherwise, at every level. compactc 0.36.1 writes `assert` on such values
+  too: in `bench/compact/election_core.compact`, `advance` asserts `topic.read().is_some`, and
+  compactc's ZKIR has `assert %t.10` on the raw `public_input` of the read, with no bit check;
+  Damp's default level has `constrain_eq` there (one row fewer). The two accept the same calls
+  whose transcript reads a Boolean the ledger holds (0 or 1); Damp's circuit is exact also for a
+  prover who chooses the public input. A deliberate difference, at the default level too. No
+  `test/oracle/*.compact` circuit asserts such a value (`./test/oracle.sh` passes unchanged after
+  the emitter change), so `test/oracle/known-differences` lists none and `test/zkir-normalize.py`
+  has no rule for it.
 
 ## Not yet at parity with Compact 0.36.1
 
@@ -86,6 +98,15 @@ same operands and names; the items below are open.
 - No executor-level run rules (`XRuns`) for circuits with a typed variable.
 
 ## Other differences
+
+The JS API boundary. The executor checks every circuit and constructor argument and every
+witness result against its declared type before the circuit runs, as compactc's generated module
+does (`executor/test/arg-types.mjs`: well- and ill-typed values through both, the same
+accept/refuse on every case). One difference remains on Jubjub points: compactc's generated JS
+accepts a point that is not on the curve, or not in the prime-order subgroup, as an argument;
+both ZKIRs (compactc's and Damp's) then reject the call's proof data, while Damp's executor
+refuses the call at the boundary (third audit, F5 (a)). Neither can produce a proof for such a
+call.
 
 The ZKIR reader checks only `major == 3` of the version; Midnight's accepts minor 0 to 2 only.
 Damp writes `{"major": 3, "minor": 1}`, as compactc does.

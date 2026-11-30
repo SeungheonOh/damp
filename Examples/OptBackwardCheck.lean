@@ -50,8 +50,26 @@ private def cGuardLedger : Circuit where
   result := .tuple []
   outputs := [(.var 1, .native)]
 
+-- A ledger statement with a program keeps its guard: the ledger could refuse
+-- the program where the guard is 0, before the later check fails.
 #guard match cGuardLedger.backwardCheck.body.toList with
-  | [.ledger (.const 1) [1] [.ckpt], .constrain (.add (.var 0) (.const (-1))) .zero] => true
+  | [.ledger (.var 0) [1] [.ckpt], .constrain (.add (.var 0) (.const (-1))) .zero] => true
+  | _ => false
+
+private def cGuardLedgerEmpty : Circuit where
+  name := "gle"
+  args := []
+  inputs := [{ name := "g", var := 0, range := none }]
+  body := #[
+    .ledger (.var 0) [] [],
+    .constrain (.add (.var 0) (.const (-1))) .zero
+  ]
+  result := .tuple []
+  outputs := []
+
+-- With nothing to run, the guard is strengthened.
+#guard match cGuardLedgerEmpty.backwardCheck.body.toList with
+  | [.ledger (.const 1) [] [], .constrain (.add (.var 0) (.const (-1))) .zero] => true
   | _ => false
 
 private def cGuardEqDef : Circuit where

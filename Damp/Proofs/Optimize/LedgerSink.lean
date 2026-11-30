@@ -5359,8 +5359,10 @@ private theorem bubbleLedger_steps {ω : Type} (H : Hooks) (p : Prims) (w : Witn
   | [], _, _ => rfl
   | b :: rest, s, hwf => by
       unfold bubbleLedger
-      by_cases hcb : canFloatStmt l b = true
-      · simp only [hcb, ite_true]
+      by_cases hcs : canSink l b = true
+      · simp only [hcs, ite_true]
+        have hcb : canFloatStmt l b = true := by
+          simp only [canSink, Bool.and_eq_true] at hcs; exact hcs.1
         have h1 : (Exec.steps p (oracles H w) (b :: bubbleLedger l rest) s).map stateObs =
             (Exec.steps p (oracles H w) (b :: l :: rest) s).map stateObs := by
           simp only [Exec.steps, Option.bind_eq_bind]
@@ -5382,7 +5384,7 @@ private theorem bubbleLedger_steps {ω : Type} (H : Hooks) (p : Prims) (w : Witn
                   simp only [hbl, hlb, Option.map_some, Option.some.injEq] at hswap
                   exact steps_stateObs_congr p (oracles H w) rest hswap.symm
         simpa [Exec.steps] using h1.trans h2
-      · simp only [hcb, Bool.false_eq_true, ite_false]
+      · simp only [hcs, Bool.false_eq_true, ite_false]
 
 private theorem steps_cons_obs {ω : Type} {p : Prims} {O : Exec.Oracles ω LedgerState} (st : Stmt)
     {rest rest' : List Stmt} {s : Exec.State ω LedgerState}
@@ -5433,6 +5435,66 @@ private theorem sinkGo_steps {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOra
           simp only [sinkGo]
           exact steps_cons_obs _ fun s' hs' =>
             sinkGo_steps H p w hw rest s' (step_preserves_wf H p w hw hs' hwf)
+
+private theorem asks_obs_congr {ω : Type} (p : Prims) (O : Exec.Oracles ω LedgerState) :
+    ∀ (xs : List Stmt) {s₁ s₂ : Exec.State ω LedgerState}, stateObs s₁ = stateObs s₂ →
+      Exec.asks p O xs s₁ = Exec.asks p O xs s₂
+  | [], _, _, _ => rfl
+  | st :: rest, s₁, s₂, h => by
+      simp only [stateObs, Prod.mk.injEq] at h
+      obtain ⟨he, hp, hpr, hl⟩ := h
+      have hs := step_stateObs_congr p O st he hp hpr hl
+      simp only [Exec.asks, Exec.Stmt.ask_env_congr p st he]
+      congr 1
+      cases h1 : Exec.step p O s₁ st <;> cases h2 : Exec.step p O s₂ st <;> simp [h1, h2] at hs ⊢
+      exact asks_obs_congr p O rest (by simpa [stateObs] using hs)
+
+/-- Sinking a ledger statement asks the same questions: it only moves past
+    statements that ask nothing (`canSink`), and the two orders fail together
+    and otherwise leave the same state (`swap_step_ledger`). -/
+private theorem bubbleLedger_asks {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState)
+    (hw : WitnessesOK w) (l : Stmt) (hl : l.asksWitness = false) :
+    ∀ (rest : List Stmt) (s : Exec.State ω LedgerState), s.ledger.WF →
+      Exec.asks p (oracles H w) (bubbleLedger l rest) s = Exec.asks p (oracles H w) (l :: rest) s
+  | [], _, _ => rfl
+  | b :: rest, s, hwf => by
+      unfold bubbleLedger
+      by_cases hcs : canSink l b = true
+      · simp only [hcs, ite_true]
+        have hcb : canFloatStmt l b = true := by
+          simp only [canSink, Bool.and_eq_true] at hcs; exact hcs.1
+        have hb : b.asksWitness = false := by
+          simp only [canSink, Bool.and_eq_true, Bool.not_eq_true'] at hcs; exact hcs.2
+        rw [Exec.asks_cons_congr (xs := bubbleLedger l rest) (ys := l :: rest) b
+          (fun s' hs' => bubbleLedger_asks H p w hw l hl rest s' (step_preserves_wf H p w hw hs' hwf))]
+        rw [Exec.asks_two_of_noAsk hb hl, Exec.asks_two_of_noAsk hl hb]
+        have hswap := swap_step_ledger H p w hw hcb s hwf
+        cases hbl : Exec.steps p (oracles H w) [b, l] s with
+        | none =>
+            cases hlb : Exec.steps p (oracles H w) [l, b] s <;> simp [hbl, hlb] at hswap ⊢
+        | some s₁ =>
+            cases hlb : Exec.steps p (oracles H w) [l, b] s with
+            | none => simp [hbl, hlb] at hswap
+            | some s₂ =>
+                simp only [hbl, hlb, Option.map_some, Option.some.injEq] at hswap
+                exact asks_obs_congr p (oracles H w) rest hswap.symm
+      · simp only [hcs, Bool.false_eq_true, ite_false]
+
+private theorem sinkGo_asks {ω : Type} (H : Hooks) (p : Prims) (w : WitnessOracle ω LedgerState)
+    (hw : WitnessesOK w) :
+    ∀ (l : List Stmt) (s : Exec.State ω LedgerState), s.ledger.WF →
+      Exec.asks p (oracles H w) (sinkGo l) s = Exec.asks p (oracles H w) l s
+  | [], _, _ => rfl
+  | st :: rest, s, hwf => by
+      have ih : ∀ s', Exec.step p (oracles H w) s st = some s' →
+          Exec.asks p (oracles H w) (sinkGo rest) s' = Exec.asks p (oracles H w) rest s' :=
+        fun s' hs' => sinkGo_asks H p w hw rest s' (step_preserves_wf H p w hw hs' hwf)
+      cases st with
+      | ledger g rs ops =>
+          simp only [sinkGo]
+          rw [bubbleLedger_asks H p w hw (.ledger g rs ops) rfl (sinkGo rest) s hwf]
+          exact Exec.asks_cons_congr _ ih
+      | _ => simp only [sinkGo]; exact Exec.asks_cons_congr _ ih
 
 private theorem bubbleLedger_mem (l : Stmt) :
     ∀ (rest : List Stmt) {s : Stmt}, s ∈ bubbleLedger l rest → s = l ∨ s ∈ rest
@@ -5503,6 +5565,16 @@ theorem Circuit.ledgerSink_soundLedger : Pass.SoundLedger Circuit.ledgerSink := 
         simp only [Option.bind_some, Option.pure_def]
         rw [he]
         cases evalOutputs p s2.env c.outputs <;> simp [Result.ledgerObservable, hp, hpr, hl]
+
+/-- `Circuit.ledgerSink` asks the user's witnesses and other contracts the
+    same questions, in a call that completes or fails: a ledger statement,
+    which the ledger may refuse, never sinks past a statement that asks one. -/
+theorem Circuit.ledgerSink_asksSameLedger : Pass.AsksSameLedger Circuit.ledgerSink := by
+  intro ω H p w hw c inputs private_ σ hσ
+  simp only [Exec.runAsks, Circuit.ledgerSink, List.toList_toArray]
+  cases bindInputs p (fun _ => .native 0) c.inputs inputs with
+  | none => rfl
+  | some env0 => exact LedgerSink.sinkGo_asks H p w hw c.body.toList _ hσ
 
 /-- `Circuit.ledgerSink` keeps ledger statements well formed (`Pass.KeepsLedger`). -/
 theorem Circuit.ledgerSink_checkLedger : Pass.KeepsLedger Circuit.ledgerSink := fun c h => by

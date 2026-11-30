@@ -1330,7 +1330,7 @@ theorem backwardCheckGo_exec (p : Prims) :
           · next hc =>
             simp only [canStrengthenGuard, Bool.and_eq_true, Bool.or_eq_true] at hc
             rw [htail (.const 1)]
-            rcases hc.2 with ⟨hd1, hl1⟩ | hm
+            rcases hc.2.2 with ⟨hd1, hl1⟩ | hm
             · exact ledger_strengthen_exec p hd1 hl1 (g := g) (rs := rs) (ops := ops) (st := st)
             · cases htgt : guardEqTarget? D g with
               | none => simp [htgt] at hm
@@ -1409,7 +1409,7 @@ theorem backwardCheckGo_steps {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ
           · next hc =>
             simp only [canStrengthenGuard, Bool.and_eq_true, Bool.or_eq_true] at hc
             rw [htail (.const 1)]
-            rcases hc.2 with ⟨hd1, hl1⟩ | hm
+            rcases hc.2.2 with ⟨hd1, hl1⟩ | hm
             · exact ledger_strengthen_steps p O hd1 hl1 (g := g) (rs := rs) (ops := ops) (st := st)
             · cases htgt : guardEqTarget? D g with
               | none => simp [htgt] at hm

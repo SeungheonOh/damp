@@ -57,10 +57,9 @@ theorem defaultPasses_sound : ∀ f ∈ defaultPasses, Pass.Sound f := by
 theorem fullPasses_sound : ∀ f ∈ fullPasses, Pass.Sound f := by
   intro f hf
   simp only [fullPasses, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
+  rcases hf with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h
   · exact Circuit.simplify_sound
   · exact Circuit.foldDivmod_sound
-  · exact Circuit.assertEq_sound
   · exact Circuit.asserts_sound
   · exact Circuit.mergeChecks_sound
   · exact Circuit.simplify_sound
@@ -71,7 +70,6 @@ theorem fullPasses_sound : ∀ f ∈ fullPasses, Pass.Sound f := by
   · exact Circuit.forwardAllOpt_sound
   · exact Circuit.boolNorm_sound
   · exact Circuit.assertSplit_sound
-  · exact Circuit.assertEq_sound
   · exact Circuit.simplify_sound
   · exact Circuit.commuteOpt_sound
   · exact Circuit.assertZero_sound

@@ -8,7 +8,8 @@
 # acceptance by the ZKIR checker. Then runs calls at all seven levels (with --ledger-opt
 # too), failing calls included, and compares each with --no-opt: that it completes or
 # fails alike, the witness questions asked before it fails, and the assertion message
-# reported (executor/test/fail-calls.mjs, on the examples and on test/FailCalls.lean).
+# reported (executor/test/fail-calls.mjs, on the examples and on test/FailCalls.lean). Last, the
+# six typed contracts at all seven levels (executor/test/crypto-levels.mjs).
 # OPT_OUT: output directory (default build/opt).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -46,3 +47,6 @@ find "$out" -name '*.bzkir' -delete   # written by mock-compile; the checker rea
 ln -sfn ../executor/node_modules build/node_modules
 (cd executor && node test/opt.mjs "../$out")
 (cd executor && node test/fail-calls.mjs "../$out" "../$out/failcalls")
+# The typed (cryptographic) contracts at all seven levels: their call table and adversarial
+# sequences, results, proof data and ledger state as at --no-opt, each level's ZKIR accepting.
+(cd executor && node test/crypto-levels.mjs "../$out")

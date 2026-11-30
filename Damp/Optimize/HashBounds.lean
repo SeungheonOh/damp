@@ -9,7 +9,9 @@ derived expression—for example `DeadPhash` emitting `constrain (select c 0 v)
 (.bits w)` after `v` was already hashed, or `ShareBranchPhash` merging two
 complementary arms into `phash _ al (zipSel c as bs)`, or self-comparisons
 `lt bits a a` on already-bounded variables—learning `(v, 2 ^ w - 1)` from
-`Stmt.hashSlots` (including `GuardZero`-selected arms of `.select` slots) lets
+`Stmt.hashSlots` (including `GuardZero`-selected arms of `.select` slots, with
+facts only from bindings of `select`s, `GuardZero.afterSelects`: the circuit
+does not force a guarded-off read to 0) lets
 standard value-range analysis drop those later checks and fold `lt bits a a` to 0.
 
 Like `Circuit.hashRanges`, this relies on `AlignChecked` (that persistent
@@ -82,7 +84,7 @@ def stmt (D : Defs) (GZ : GuardZero) (f : UB) (s : Stmt) : List Stmt × Defs × 
     | .constrain e r => if implied f e r then [] else [.constrain (tighten f e) r]
     | .witness .. | .ledger .. | .bindVal .. | .constrainEq .. | .unpack .. | .witnessTyped ..
     | .ledgerTyped .. => [s]
-  (out, D.after s, ShareBranchPhash.GuardZero.after GZ s, hashFacts D GZ s ++ f₁)
+  (out, D.after s, ShareBranchPhash.GuardZero.afterSelects GZ s, hashFacts D GZ s ++ f₁)
 
 /-- Rewrite a list of statements in order, returning `(stmts, endD, endGZ, endF)`. -/
 def stmts (D : Defs) (GZ : GuardZero) (f : UB) : List Stmt → List Stmt × Defs × GuardZero × UB

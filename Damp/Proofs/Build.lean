@@ -340,6 +340,18 @@ structure ShippedBase (circ s : Circuit) (src : Zkir.IrSource) : Prop where
     (∀ (p : Prims) (inputs priv pub : List Fr) (o : Outcome), src.run p inputs priv pub = some o → o.groups = []) ∧
     ∀ {ω σ : Type} (p : Prims) (O : Exec.Oracles ω σ) (inputs : List Fr) (w : ω) (l : σ)
       (r : Exec.Result ω σ), Exec.run p O s inputs w l = some r → r.groups = []
+  /-- (10) The ZKIR is what the emitter returns for the shipped circuit, so
+      every theorem about `Emit.circuit` applies to it. -/
+  emitted : Emit.circuit s = .ok src
+  /-- (11) The ZKIR binds a communications commitment exactly when the
+      original circuit asks for one (`Emit.circuit_commCommitment` and the
+      interface's `commCommitment`), with or without `--ledger-opt`. -/
+  commCommitment : src.commCommitment = circ.commCommitment
+  /-- (12) The shipped circuit needs a proof (a `.zkir` file, a verifier-key
+      slot, not a pure circuit) only if the original does
+      (`Circuit.SameInterface.needsProof`). Not conversely: a pass may remove
+      a circuit's last ledger statement when it can never run. -/
+  needsProof : s.needsProof = true → circ.needsProof = true
 
 /-- Everything proved about the ZKIR `src` shipped for the contract circuit
     `circ`, when the shipped circuit is `s` and the build ran without
@@ -489,6 +501,9 @@ theorem shippedBase_of {f : Pass} {circ : Circuit} {src : Zkir.IrSource}
   noProof hn := ⟨fun p inputs priv pub _ h =>
       Circuit.run_groups_of_needsProof hn ((Emit.circuit_exact p _ src he inputs priv pub).symm.trans h),
     fun _ _ _ _ _ _ h => Exec.run_groups_of_needsProof hn h⟩
+  emitted := he
+  commCommitment := (Emit.circuit_commCommitment _ src he).trans hi.commCommitment
+  needsProof := hi.needsProof
 
 /-- **Noninterference of the shipped ZKIR.** For a pass sound at `p` and a
     circuit that passes the disclosure check, two runs the ZKIR emitted for
@@ -592,14 +607,14 @@ theorem build_correct {c : Contract} {level : OptLevel} {ledgerOpt : Bool} {ship
     shipped = c.optimize level ledgerOpt ∧
     shipped.check = .ok () ∧
     (srcs.map (·.1) = c.allCircuits.map (buildPassWith level ledgerOpt) ∧
-      ∀ name text, (name, text) ∈ zkirFiles srcs → ∃ x ∈ srcs, x.1.needsProof = true ∧
+      ∀ name text, (name, text) ∈ zkirFiles srcs ↔ ∃ x ∈ srcs, x.1.needsProof = true ∧
         x.1.name ≠ "constructor" ∧ name = s!"{x.1.name}.zkir" ∧ text = x.2.toJson.pretty ++ "\n") ∧
     ∀ circ ∈ c.allCircuits, ∃ src, (buildPassWith level ledgerOpt circ, src) ∈ srcs ∧
       ShippedAs level.SoundAt ledgerOpt circ (buildPassWith level ledgerOpt circ) src := by
   obtain ⟨hs, hd, hl, hc, hm, he⟩ := buildCore_ok h
   subst hs
   rw [shipped_allCircuits c level ledgerOpt] at hl hm
-  refine ⟨rfl, hc, ⟨hm, fun _ _ hz => mem_zkirFiles.mp hz⟩, ?_⟩
+  refine ⟨rfl, hc, ⟨hm, fun _ _ => mem_zkirFiles⟩, ?_⟩
   intro circ hcirc
   have hmem : buildPassWith level ledgerOpt circ ∈ srcs.map (·.1) := by
     rw [hm]; exact List.mem_map_of_mem hcirc
@@ -619,7 +634,7 @@ theorem build_correct_sound {c : Contract} {level : OptLevel} {shipped : Contrac
     shipped = c.optimize level ∧
     shipped.check = .ok () ∧
     (srcs.map (·.1) = c.allCircuits.map (buildPass level) ∧
-      ∀ name text, (name, text) ∈ zkirFiles srcs → ∃ x ∈ srcs, x.1.needsProof = true ∧
+      ∀ name text, (name, text) ∈ zkirFiles srcs ↔ ∃ x ∈ srcs, x.1.needsProof = true ∧
         x.1.name ≠ "constructor" ∧ name = s!"{x.1.name}.zkir" ∧ text = x.2.toJson.pretty ++ "\n") ∧
     ∀ circ ∈ c.allCircuits, ∃ src, (buildPass level circ, src) ∈ srcs ∧
       ShippedOK level.SoundAt circ (buildPass level circ) src :=
@@ -632,7 +647,7 @@ theorem build_correct_ledgerOpt {c : Contract} {level : OptLevel} {shipped : Con
     shipped = c.optimize level true ∧
     shipped.check = .ok () ∧
     (srcs.map (·.1) = c.allCircuits.map (buildPassWith level true) ∧
-      ∀ name text, (name, text) ∈ zkirFiles srcs → ∃ x ∈ srcs, x.1.needsProof = true ∧
+      ∀ name text, (name, text) ∈ zkirFiles srcs ↔ ∃ x ∈ srcs, x.1.needsProof = true ∧
         x.1.name ≠ "constructor" ∧ name = s!"{x.1.name}.zkir" ∧ text = x.2.toJson.pretty ++ "\n") ∧
     ∀ circ ∈ c.allCircuits, ∃ src, (buildPassWith level true circ, src) ∈ srcs ∧
       ShippedLedgerOK level.SoundAt circ (buildPassWith level true circ) src :=

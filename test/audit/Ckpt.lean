@@ -15,6 +15,13 @@ and writes of the contract state (the other `ins`) in exactly the parts that hav
 (their number may drop: `--O3 --ledger-opt` batches the map inserts of `big`). Reads (`popeq`): never
 more than at `--no-opt` in any part (`--ledger-opt` answers one from another in the same part,
 `within`), and `after`'s read, written after the checkpoint, stays there.
+
+Content, not only counts (audit 3, N5): per part, the instructions that push a key, a value or a
+state literal, insert, or claim (`push`, `pushState`, `pushNull`, `ins`, `rem`, `concat`, `addi`,
+`subi`), each with its operands and registers abstracted to `v` (`absOp`) and the `cached` flags
+dropped, must be the same set as at `--no-opt`: which field is written, with which constant, and which
+claim is made, stay in their part. The paths read (`idx`, `popeq` alignments) in a part must be among
+`--no-opt`'s paths in the same part.
 Prints one line per circuit and level, and fails if any differs. -/
 namespace AuditCkpt
 
@@ -93,6 +100,43 @@ def parts (c : Damp.IR.Circuit) : List (List String) :=
     | p :: rest => (o :: p) :: rest
     | [] => [[o]]) [[]]
 
+/-- An instruction as JSON with every non-constant operand abstracted to `v` and the `cached`
+    flags dropped (registers are renamed between levels, caching is a cost choice). -/
+partial def absJson : Lean.Json → Lean.Json
+  | .obj kvs =>
+      match kvs.get? "kind" with
+      | some (.str "const") => .obj kvs
+      | some (.str k) =>
+          if ["var", "add", "mul", "neg", "lt", "eq", "select", "divmod", "hash", "phash", "zop"].contains k
+          then .str "v"
+          else .obj ((kvs.erase "cached").map fun _ j => absJson j)
+      | _ => .obj ((kvs.erase "cached").map fun _ j => absJson j)
+  | .arr js => .arr (js.map absJson)
+  | j => j
+
+def absOp (o : Damp.Impact.Op Damp.IR.Expr) : String := (absJson (Damp.Export.op o)).compress
+
+/-- The instructions of a circuit's ledger statements, cut at each `ckpt`. -/
+def opParts (c : Damp.IR.Circuit) : List (List (Damp.Impact.Op Damp.IR.Expr)) :=
+  let ops := c.body.toList.flatMap fun
+    | .ledger _ _ ops | .ledgerTyped _ _ ops => ops
+    | _ => []
+  ops.foldr (fun o acc => match o with
+    | .ckpt => [] :: acc
+    | _ => match acc with
+      | p :: rest => (o :: p) :: rest
+      | [] => [[o]]) [[]]
+
+/-- Per part: the writes and claims (as a sorted set of abstracted instructions) and the reads. -/
+def content (c : Damp.IR.Circuit) : List (List String × List String) :=
+  (opParts c).map fun p =>
+    let w := p.filter fun
+      | .push .. | .pushState .. | .pushNull .. | .ins .. | .rem .. | .concat .. | .concatCached ..
+      | .addi .. | .subi .. => true
+      | _ => false
+    let r := p.filter fun | .idx .. | .popeq .. => true | _ => false
+    ((w.map absOp).eraseDups.mergeSort (· ≤ ·), (r.map absOp).eraseDups)
+
 /-- Per part: claims, writes of the contract state, reads. -/
 def summary (c : Damp.IR.Circuit) : List (Nat × Nat × Nat) :=
   (parts c).map fun p =>
@@ -116,8 +160,26 @@ def main : IO UInt32 := do
         -- reads: never more than at --no-opt; `after`'s read stays after the checkpoint
         let reads := s.length == s0.length && (s.zip s0).all (fun (x, y) => x.2.2 ≤ y.2.2) &&
           (k.name != "after" || s.map (·.2.2) == s0.map (·.2.2))
-        let ok := same && reads
+        -- content: the same writes and claims in each part; reads among --no-opt's in that part
+        let ct := content k
+        let ct0 := content k0
+        let cont := ct.length == ct0.length &&
+          (ct.zip ct0).all (fun (x, y) => x.1 == y.1 && x.2.all y.2.contains)
+        unless cont do
+          for (x, y) in ct.zip ct0 do
+            unless x.1 == y.1 && x.2.all y.2.contains do
+              IO.println s!"  differs: {x} vs --no-opt {y}"
+        let ok := same && reads && cont
         unless ok do bad := bad + 1
         IO.println s!"{if ok then "ok  " else "FAIL"} {level} {k.name}: {" | ckpt | ".intercalate ((parts k).map " ".intercalate)}"
+  -- the comparison sees content: `claim` and `late` have the same counts per part with the claim
+  -- and the write on opposite sides, and `twice` writes 1 then 2, not 2 then 1
+  let find (n : String) := ref.circuits.find? (·.name == n)
+  match find "claim", find "late", find "twice" with
+  | some a, some b, some t =>
+      let swapped := (content t).reverse
+      unless content a != content b && content t != swapped do
+        IO.println "FAIL the content comparison does not tell a part from another"; bad := bad + 1
+  | _, _, _ => IO.println "FAIL circuits missing"; bad := bad + 1
   IO.println (if bad == 0 then "ckpt: every part as at --no-opt" else s!"ckpt: {bad} circuits differ from --no-opt")
   return (if bad == 0 then 0 else 1)

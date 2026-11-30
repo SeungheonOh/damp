@@ -9,7 +9,7 @@ mkdir -p "$log"
 fail=0
 # `audit` is test/audit/run.sh (docs/audit.md): it reads test/vm.sh's recorded states, so it runs after vm.
 for t in all golden executor semantics opt vm bench jsontext loader keygen-types ledger-opt calls-isolation prune-sound \
-         witness-effects o3-fold audit; do
+         witness-effects o3-fold incircuit audit; do
   start=$SECONDS
   script="./test/$t.sh"; [[ $t == audit ]] && script=./test/audit/run.sh
   if "$script" >"$log/$t.log" 2>&1; then r=ok; else r=FAIL; fail=1; fi

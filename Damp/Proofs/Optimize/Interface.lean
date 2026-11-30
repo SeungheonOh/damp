@@ -13,7 +13,9 @@ with exactly those). `Pass.KeepsInterface` says a pass changes none of them:
   of the original circuit, and so are the output types;
 * every witness call of the result has a name and shape (for a typed witness,
   also the types of its results) that some witness call of the original has
-  (`Circuit.WitnessesIn`). Not more in general: `simplify` drops a call
+  (`Circuit.WitnessesIn`), and the result has a ledger statement only if the
+  original has one (the mark `WSig.ledger`), so it needs a proof only if the
+  original does (`Circuit.SameInterface.needsProof`). Not more in general: `simplify` drops a call
   whose guard is the constant 0, so a signature may disappear. The pass that
   merges calls, `witnessIfMerge` (two calls of the same witness under
   complementary guards become one), keeps every signature the other way too
@@ -36,11 +38,22 @@ namespace Damp.IR
 
 /-! ## Witness signatures -/
 
-/-- What the JS executor uses of a witness call: its name and the shape of its
-    result, and for a typed call the types of its results. -/
-def Stmt.wsig : Stmt → Option (String × Shape × Option (List Zkir.IrType))
-  | .witness _ name _ _ shape => some (name, shape, none)
-  | .witnessTyped _ name _ outs shape => some (name, shape, some (outs.map (·.2.1)))
+/-- The signature of a statement the interface keeps. -/
+inductive WSig where
+  /-- A witness call: its name, the shape of its result, and for a typed call
+      the types of its results. -/
+  | call (name : String) (shape : Shape) (types : Option (List Zkir.IrType))
+  /-- A ledger statement: what makes a circuit need a proof (`Circuit.needsProof`). -/
+  | ledger
+
+/-- What the JS executor and the build use of a statement: for a witness call
+    its signature, for a ledger statement the mark `WSig.ledger`, so that a
+    pass that keeps every signature also keeps whether the circuit needs a
+    proof (`Circuit.SameInterface.needsProof`). -/
+def Stmt.wsig : Stmt → Option WSig
+  | .witness _ name _ _ shape => some (.call name shape none)
+  | .witnessTyped _ name _ outs shape => some (.call name shape (some (outs.map (·.2.1))))
+  | .ledger .. | .ledgerTyped .. => some .ledger
   | _ => none
 
 section
@@ -49,19 +62,20 @@ variable {v : Var} {hint name msg : String} {e g c a b : Expr} {r : Range} {read
 @[simp] theorem Stmt.wsig_bind : (Stmt.bind v hint e).wsig = none := rfl
 @[simp] theorem Stmt.wsig_assert : (Stmt.assert c msg).wsig = none := rfl
 @[simp] theorem Stmt.wsig_constrain : (Stmt.constrain e r).wsig = none := rfl
-@[simp] theorem Stmt.wsig_ledger : (Stmt.ledger g reads ops).wsig = none := rfl
+@[simp] theorem Stmt.wsig_ledger : (Stmt.ledger g reads ops).wsig = some .ledger := rfl
 @[simp] theorem Stmt.wsig_bindVal : (Stmt.bindVal v hint e).wsig = none := rfl
 @[simp] theorem Stmt.wsig_constrainEq : (Stmt.constrainEq a b).wsig = none := rfl
 @[simp] theorem Stmt.wsig_unpack : (Stmt.unpack op e vs).wsig = none := rfl
 @[simp] theorem Stmt.wsig_ledgerTyped {reads : List (Var × Zkir.IrType × List Var)} :
-    (Stmt.ledgerTyped g reads ops).wsig = none := rfl
+    (Stmt.ledgerTyped g reads ops).wsig = some .ledger := rfl
 @[simp] theorem Stmt.wsig_witness {outs : List (Var × Option Range)} :
-    (Stmt.witness g name args outs shape).wsig = some (name, shape, none) := rfl
+    (Stmt.witness g name args outs shape).wsig = some (.call name shape none) := rfl
 @[simp] theorem Stmt.wsig_witnessTyped {outs : List (Var × Zkir.IrType × Option Range)} :
-    (Stmt.witnessTyped g name args outs shape).wsig = some (name, shape, some (outs.map (·.2.1))) := rfl
+    (Stmt.witnessTyped g name args outs shape).wsig = some (.call name shape (some (outs.map (·.2.1)))) := rfl
 end
 
-/-- Every witness call of `l'` has the signature of some witness call of `l`. -/
+/-- Every witness call of `l'` has the signature of some witness call of `l`,
+    and `l'` has a ledger statement only if `l` has one (`WSig.ledger`). -/
 def WitIn (l' l : List Stmt) : Prop :=
   ∀ s ∈ l', ∀ w, s.wsig = some w → ∃ t ∈ l, t.wsig = some w
 
@@ -127,7 +141,8 @@ theorem cons_step {a b : List Stmt} {st : Stmt} {rest : List Stmt} (ha : WitIn a
 
 end WitIn
 
-/-- Every witness call of `c'` has the signature of some witness call of `c`. -/
+/-- Every witness call of `c'` has the signature of some witness call of `c`,
+    and `c'` has a ledger statement only if `c` has one. -/
 def Circuit.WitnessesIn (c' c : Circuit) : Prop := WitIn c'.body.toList c.body.toList
 
 /-! ## The interface -/
@@ -165,6 +180,23 @@ theorem Circuit.SameInterface.update (c : Circuit) (body : Array Stmt) (outputs 
 theorem Circuit.SameInterface.updateBody (c : Circuit) (body : Array Stmt) (hb : WitIn body.toList c.body.toList) :
     ({ c with body := body } : Circuit).SameInterface c :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb⟩
+
+/-- A circuit needs a proof exactly when it has a statement with the mark of a
+    ledger statement. -/
+theorem Circuit.needsProof_iff_wsig (c : Circuit) :
+    c.needsProof = true ↔ ∃ s ∈ c.body.toList, s.wsig = some .ledger := by
+  unfold Circuit.needsProof
+  rw [← Array.any_toList, List.any_eq_true]
+  constructor <;> rintro ⟨s, hs, h⟩ <;> refine ⟨s, hs, ?_⟩ <;> cases s <;> simp_all [Stmt.wsig]
+
+/-- A circuit with the interface of `c` needs a proof only if `c` does: a pass
+    never makes a circuit provable that was not (the converse is not asked: a
+    pass may remove a circuit's last ledger statement when it can never run). -/
+theorem Circuit.SameInterface.needsProof {c' c : Circuit} (h : c'.SameInterface c) :
+    c'.needsProof = true → c.needsProof = true := by
+  rw [Circuit.needsProof_iff_wsig, Circuit.needsProof_iff_wsig]
+  rintro ⟨s, hs, hw⟩
+  exact h.witnesses s hs _ hw
 
 /-- A pass that keeps the interface of every circuit. -/
 def Pass.KeepsInterface (f : Pass) : Prop := ∀ c, (f c).SameInterface c
@@ -284,7 +316,9 @@ theorem Circuit.ledgerDupRead_keepsInterface : Pass.KeepsInterface Circuit.ledge
     cases s <;> simp only [LedgerDupRead.dedupStmt] <;> (repeat' split) <;>
       first
         | exact WitIn.refl _
-        | exact WitIn.cons (WitIn.single_none rfl _) (fun t ht w hw => by
+        | exact WitIn.cons (fun u hu w hw => by
+              simp only [List.mem_singleton] at hu; subst hu
+              exact ⟨_, List.mem_singleton_self _, by simpa using hw⟩) (fun t ht w hw => by
             simp only [List.mem_map] at ht; obtain ⟨_, _, rfl⟩ := ht; simp at hw))
 
 /-- Statements each no witness call or a witness call with the signature of `s`. -/
@@ -666,6 +700,23 @@ theorem WitIn.setAt {set : List Stmt → Nat → Stmt → List Stmt}
   · simp [hv] at hw
   · exact ⟨u, hu, hw⟩
 
+/-- Replacing two statements of a list, each by one that is no witness call or
+    has the signature of a statement of the list. -/
+theorem WitIn.setAt2 {set : List Stmt → Nat → Stmt → List Stmt}
+    (hset : ∀ xs i v, ∀ u ∈ set xs i v, u = v ∨ u ∈ xs) {a b : Stmt} {l : List Stmt}
+    (ha : a.wsig = none ∨ ∃ t ∈ l, t.wsig = a.wsig) (hb : b.wsig = none ∨ ∃ t ∈ l, t.wsig = b.wsig)
+    (i j : Nat) : WitIn (set (set l i a) j b) l := by
+  intro u hu w hw
+  rcases hset _ j b u hu with rfl | hu
+  · rcases hb with h | ⟨t, ht, htw⟩
+    · simp [h] at hw
+    · exact ⟨t, ht, htw ▸ hw⟩
+  · rcases hset l i a u hu with rfl | hu
+    · rcases ha with h | ⟨t, ht, htw⟩
+      · simp [h] at hw
+      · exact ⟨t, ht, htw ▸ hw⟩
+    · exact ⟨u, hu, hw⟩
+
 theorem ShareBranchOp.setAt_mem : ∀ (xs : List Stmt) (i : Nat) (v : Stmt), ∀ u ∈ ShareBranchOp.setAt xs i v, u = v ∨ u ∈ xs
   | [], i, v, u, h => by cases i <;> simp [ShareBranchOp.setAt] at h
   | x :: rest, 0, v, u, h => by
@@ -703,20 +754,36 @@ theorem WitIn.foldl {α : Type} (g : List Stmt → α → List Stmt) (hg : ∀ a
   | p :: ps, l => (WitIn.foldl g hg ps (g l p)).trans (hg l p)
 
 theorem ShareBranchOp.rwGuardedStmt_wsig {pos : Bool} {old new : Expr} {s : Stmt} {k : ShareBranchOp.GuardedKind}
-    (h : ShareBranchOp.classifyGuarded s = some k) : (ShareBranchOp.rwGuardedStmt pos old new s).wsig = none := by
+    (h : ShareBranchOp.classifyGuarded s = some k) :
+    (ShareBranchOp.rwGuardedStmt pos old new s).wsig = none ∨ (ShareBranchOp.rwGuardedStmt pos old new s).wsig = s.wsig := by
   simp only [ShareBranchOp.rwGuardedStmt, h]
-  cases k <;> simp only [ShareBranchOp.GuardedKind.rwStmt] <;> (repeat' split) <;> rfl
+  cases k with
+  | ledger =>
+      right
+      cases s <;> simp only [ShareBranchOp.classifyGuarded] at h <;> (repeat' split at h) <;>
+        simp_all [Stmt.wsig, ShareBranchOp.GuardedKind.rwStmt]
+  | _ => left; simp only [ShareBranchOp.GuardedKind.rwStmt]; (repeat' split) <;> rfl
+
+theorem ShareBranchOp.stateAt_mem : ∀ {D f n l x}, ShareBranchOp.stateAt D f n l = some x → x.2.2 ∈ l
+  | _, _, _, [], _, h => by simp [ShareBranchOp.stateAt] at h
+  | _, _, 0, _ :: _, _, h => by
+      simp only [ShareBranchOp.stateAt, Option.some.injEq] at h; subst h; exact List.mem_cons_self ..
+  | _, _, _ + 1, _ :: _, _, h => by
+      simp only [ShareBranchOp.stateAt] at h
+      exact List.mem_cons_of_mem _ (ShareBranchOp.stateAt_mem h)
 
 theorem ShareBranchOp.validatePair_wsig {f0 : Bounds.UB} {p : ShareBranchOp.ThashPair} {l : List Stmt} {a b : Stmt}
-    (h : ShareBranchOp.validatePair f0 p l = some (a, b)) : a.wsig = none ∧ b.wsig = none := by
+    (h : ShareBranchOp.validatePair f0 p l = some (a, b)) :
+    (a.wsig = none ∨ ∃ t ∈ l, t.wsig = a.wsig) ∧ (b.wsig = none ∨ ∃ t ∈ l, t.wsig = b.wsig) := by
   unfold ShareBranchOp.validatePair at h
   split at h
   · cases h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨_, _, _, _, ki, hki, kj, hkj, h⟩ := h
+  obtain ⟨x1, hx1, x2, hx2, ki, hki, kj, hkj, h⟩ := h
   repeat (replace h := ite_none_some h)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ite_some_none h)
-  exact ⟨ShareBranchOp.rwGuardedStmt_wsig hki, ShareBranchOp.rwGuardedStmt_wsig hkj⟩
+  exact ⟨(ShareBranchOp.rwGuardedStmt_wsig hki).imp id fun e => ⟨_, ShareBranchOp.stateAt_mem hx1, e.symm⟩,
+    (ShareBranchOp.rwGuardedStmt_wsig hkj).imp id fun e => ⟨_, ShareBranchOp.stateAt_mem hx2, e.symm⟩⟩
 
 
 theorem ShareBranchOp.applyPair_wit (f0 : Bounds.UB) (p : ShareBranchOp.ThashPair) (l : List Stmt) :
@@ -725,7 +792,7 @@ theorem ShareBranchOp.applyPair_wit (f0 : Bounds.UB) (p : ShareBranchOp.ThashPai
   split
   · next a b h =>
     obtain ⟨ha, hb⟩ := ShareBranchOp.validatePair_wsig h
-    exact (WitIn.setAt ShareBranchOp.setAt_mem hb _ _).trans (WitIn.setAt ShareBranchOp.setAt_mem ha _ _)
+    exact WitIn.setAt2 ShareBranchOp.setAt_mem ha hb _ _
   · exact WitIn.refl l
 
 theorem ShareBranchOp.shareBranchThash_keepsInterface : Pass.KeepsInterface ShareBranchOp.shareBranchThash := fun c =>
@@ -780,21 +847,49 @@ theorem Circuit.shareBranchOp_keepsInterface : Pass.KeepsInterface Circuit.share
   (Circuit.SameInterface.updateBody _ _ (by simpa using ShareBranchOp.mergeCheckGo_wit _ _ _ _)).trans
     (ShareBranchOp.shareBranchThash_keepsInterface c)
 
+theorem ShareBranchPhash.classifyAddSelFrom_ne_ledger {x y : Expr} {left : Bool} {g : Expr} {rs : List Var}
+    {ops : List (Impact.Op Expr)} : ShareBranchPhash.classifyAddSelFrom x y left ≠ some (.ledger g rs ops) := by
+  unfold ShareBranchPhash.classifyAddSelFrom
+  split <;> (repeat' split) <;> simp
+
+theorem ShareBranchPhash.classifyAddSel_ne_ledger {x y : Expr} {g : Expr} {rs : List Var}
+    {ops : List (Impact.Op Expr)} : ShareBranchPhash.classifyAddSel x y ≠ some (.ledger g rs ops) := by
+  unfold ShareBranchPhash.classifyAddSel
+  split
+  · next k hk => intro h; cases h; exact ShareBranchPhash.classifyAddSelFrom_ne_ledger hk
+  · exact ShareBranchPhash.classifyAddSelFrom_ne_ledger
+
 theorem ShareBranchPhash.rwGuardedStmt_wsig {old new : Expr} {s : Stmt} {k : ShareBranchPhash.GuardedKind}
-    (h : ShareBranchPhash.classifyGuarded s = some k) : (ShareBranchPhash.rwGuardedStmt old new s).wsig = none := by
+    (h : ShareBranchPhash.classifyGuarded s = some k) :
+    (ShareBranchPhash.rwGuardedStmt old new s).wsig = none ∨ (ShareBranchPhash.rwGuardedStmt old new s).wsig = s.wsig := by
   simp only [ShareBranchPhash.rwGuardedStmt, h]
-  cases k <;> simp only [ShareBranchPhash.GuardedKind.rwStmt] <;> (repeat' split) <;> rfl
+  cases k with
+  | ledger =>
+      right
+      cases s <;> simp only [ShareBranchPhash.classifyGuarded] at h <;> (repeat' split at h) <;>
+        simp_all [Stmt.wsig, ShareBranchPhash.GuardedKind.rwStmt, ShareBranchPhash.classifyAddSel_ne_ledger]
+  | _ => left; simp only [ShareBranchPhash.GuardedKind.rwStmt]; (repeat' split) <;> rfl
+
+theorem ShareBranchPhash.stateAt_mem : ∀ {D f GZ n l x}, ShareBranchPhash.stateAt D f GZ n l = some x → x.2.2.2 ∈ l
+  | _, _, _, _, [], _, h => by simp [ShareBranchPhash.stateAt] at h
+  | _, _, _, 0, _ :: _, _, h => by
+      simp only [ShareBranchPhash.stateAt, Option.some.injEq] at h; subst h; exact List.mem_cons_self ..
+  | _, _, _, _ + 1, _ :: _, _, h => by
+      simp only [ShareBranchPhash.stateAt] at h
+      exact List.mem_cons_of_mem _ (ShareBranchPhash.stateAt_mem h)
 
 theorem ShareBranchPhash.validatePair_wsig {f0 : Bounds.UB} {p : ShareBranchPhash.BranchPair} {l : List Stmt}
-    {a b : Stmt} (h : ShareBranchPhash.validatePair f0 p l = some (a, b)) : a.wsig = none ∧ b.wsig = none := by
+    {a b : Stmt} (h : ShareBranchPhash.validatePair f0 p l = some (a, b)) :
+    (a.wsig = none ∨ ∃ t ∈ l, t.wsig = a.wsig) ∧ (b.wsig = none ∨ ∃ t ∈ l, t.wsig = b.wsig) := by
   unfold ShareBranchPhash.validatePair at h
   split at h
   · cases h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨_, _, _, _, ki, hki, kj, hkj, h⟩ := h
+  obtain ⟨x1, hx1, x2, hx2, ki, hki, kj, hkj, h⟩ := h
   repeat (replace h := ite_none_some h)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ite_some_none h)
-  exact ⟨ShareBranchPhash.rwGuardedStmt_wsig hki, ShareBranchPhash.rwGuardedStmt_wsig hkj⟩
+  exact ⟨(ShareBranchPhash.rwGuardedStmt_wsig hki).imp id fun e => ⟨_, ShareBranchPhash.stateAt_mem hx1, e.symm⟩,
+    (ShareBranchPhash.rwGuardedStmt_wsig hkj).imp id fun e => ⟨_, ShareBranchPhash.stateAt_mem hx2, e.symm⟩⟩
 
 
 theorem ShareBranchPhash.applyPair_wit (f0 : Bounds.UB) (p : ShareBranchPhash.BranchPair) (l : List Stmt) :
@@ -803,7 +898,7 @@ theorem ShareBranchPhash.applyPair_wit (f0 : Bounds.UB) (p : ShareBranchPhash.Br
   split
   · next a b h =>
     obtain ⟨ha, hb⟩ := ShareBranchPhash.validatePair_wsig h
-    exact (WitIn.setAt ShareBranchPhash.setAt_mem hb _ _).trans (WitIn.setAt ShareBranchPhash.setAt_mem ha _ _)
+    exact WitIn.setAt2 ShareBranchPhash.setAt_mem ha hb _ _
   · exact WitIn.refl l
 
 theorem Circuit.shareBranchPhash_keepsInterface : Pass.KeepsInterface Circuit.shareBranchPhash := fun c =>
@@ -839,6 +934,14 @@ theorem deadPhashChecks_wsig (f : Bounds.UB) (al : List Zkir.AlignAtom) (xs : Li
   obtain ⟨_, _, rfl⟩ := ht; rfl
 
 /-- Statements none of which is a witness call ask no witness. -/
+theorem WitIn.of_noneOrLedger {a l : List Stmt} (h : ∀ t ∈ a, t.wsig = none ∨ t.wsig = some .ledger)
+    (hl : ∃ t ∈ l, t.wsig = some .ledger) : WitIn a l := by
+  intro s hs w hw
+  obtain ⟨t, ht, htw⟩ := hl
+  rcases h s hs with h | h
+  · simp [h] at hw
+  · exact ⟨t, ht, htw.trans (h.symm.trans hw)⟩
+
 theorem WitIn.of_none {a : List Stmt} (h : ∀ t ∈ a, t.wsig = none) (l : List Stmt) : WitIn a l :=
   fun t ht w hw => by simp [h t ht] at hw
 
@@ -856,7 +959,7 @@ theorem ZeroLedger.zeroLedgerPhashGo_wit (D : Defs) (f : Bounds.UB) (l : List St
   fun_induction ZeroLedger.zeroLedgerPhashGo D f l <;> first
     | exact WitIn.nil _
     | exact WitIn.cons_one (Or.inr rfl) ‹_›
-    | refine WitIn.append (WitIn.of_none ?_ _) (WitIn.cons_one (t := .ledger _ _ _) (SigOf.none rfl) ‹_›)
+    | refine WitIn.append (WitIn.of_none ?_ _) (WitIn.cons_one (t := .ledger _ _ _) (Or.inr rfl) ‹_›)
       intro t ht
       obtain ⟨_, _, ht⟩ := List.mem_flatMap.mp ht
       exact ZeroLedger.zeroExprChecks_wsig _ _ _ t ht
@@ -1213,7 +1316,7 @@ theorem nextLedger_parts (n : Nat) (l : List Stmt) {p : List Stmt × Stmt × Lis
             · exact List.mem_cons_of_mem _ (hm u hu)
 
 theorem mergeInto_wsig {g : Expr} {rs : List Var} {ops : List (Impact.Op Expr)} {t m : Stmt}
-    (h : mergeInto g rs ops t = some m) : m.wsig = none := by
+    (h : mergeInto g rs ops t = some m) : m.wsig = some .ledger := by
   unfold mergeInto at h
   split at h
   · split at h
@@ -1233,7 +1336,7 @@ theorem lmergeGo_wit : ∀ (fuel : Nat) (l : List Stmt), WitIn (lmergeGo fuel l)
           split
           · split
             · next m hm' =>
-              refine (lmergeGo_wit fuel _).trans (WitIn.cons (WitIn.single_none (mergeInto_wsig hm') _)
+              refine (lmergeGo_wit fuel _).trans (WitIn.cons (WitIn.single_of (by rw [mergeInto_wsig hm']; rfl) (List.mem_cons_self ..))
                 (WitIn.of_subset ?_))
               intro u hu
               rcases List.mem_append.mp hu with hu | hu
@@ -1275,7 +1378,7 @@ theorem LedgerSink.sinkGo_wit (l : List Stmt) : WitIn (LedgerSink.sinkGo l) l :=
   · exact WitIn.nil _
   · intro u hu w hw
     rcases LedgerSink.bubbleLedger_mem _ _ u hu with rfl | hu
-    · simp at hw
+    · exact ⟨_, List.mem_cons_self .., hw⟩
     · obtain ⟨t, ht, htw⟩ := ‹WitIn _ _› u hu w hw
       exact ⟨t, List.mem_cons_of_mem _ ht, htw⟩
   · witStep
@@ -1284,7 +1387,12 @@ theorem Circuit.ledgerSink_keepsInterface : Pass.KeepsInterface Circuit.ledgerSi
   Circuit.SameInterface.updateBody c _ (by simpa using LedgerSink.sinkGo_wit c.body.toList)
 
 theorem LedgerEffectsMerge.mergeGo_wit (l : List Stmt) : WitIn (LedgerEffectsMerge.mergeGo l) l := by
-  fun_induction LedgerEffectsMerge.mergeGo l <;> witStep
+  fun_induction LedgerEffectsMerge.mergeGo l <;> first
+    | witStep
+    | exact (‹WitIn _ _›).trans (fun u hu w hw => by
+        rcases List.mem_cons.mp hu with rfl | hu
+        · exact ⟨_, List.mem_cons_self .., by simpa using hw⟩
+        · exact ⟨u, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hu), hw⟩)
 
 theorem Circuit.ledgerEffectsMerge_keepsInterface : Pass.KeepsInterface Circuit.ledgerEffectsMerge := fun c =>
   Circuit.SameInterface.updateBody c _ (by simpa using LedgerEffectsMerge.mergeGo_wit c.body.toList)
@@ -1294,6 +1402,7 @@ theorem LedgerCompMerge.mergeGo_wit (D : Defs) (f : Bounds.UB) (l : List Stmt) :
   fun_induction LedgerCompMerge.mergeGo D f l <;> first
     | witStep
     | exact WitIn.cons (WitIn.single_none rfl _) (WitIn.mono ‹WitIn _ _› (by simp_all))
+    | exact WitIn.cons (WitIn.single_of rfl (List.mem_cons_self ..)) (WitIn.mono ‹WitIn _ _› (by simp_all))
     | exact WitIn.refl _
 
 theorem Circuit.ledgerCompMerge_keepsInterface : Pass.KeepsInterface Circuit.ledgerCompMerge := fun c =>
@@ -1303,7 +1412,7 @@ theorem LedgerIfMerge.tryMergeLedgers_wsig {typed : List Var} {D : Defs} {f : Bo
     {g₁ : Expr} {rs₁ : List Var} {ops₁ : List (Impact.Op Expr)} {g₂ : Expr} {rs₂ : List Var}
     {ops₂ : List (Impact.Op Expr)} {block : List Stmt} {k : Nat}
     (h : LedgerIfMerge.tryMergeLedgers typed D f nextVar g₁ rs₁ ops₁ g₂ rs₂ ops₂ = some (block, k)) :
-    ∀ t ∈ block, t.wsig = none := by
+    ∀ t ∈ block, t.wsig = none ∨ t.wsig = some .ledger := by
   unfold LedgerIfMerge.tryMergeLedgers at h
   repeat' (first | split at h | dsimp only at h)
   all_goals first
@@ -1311,19 +1420,19 @@ theorem LedgerIfMerge.tryMergeLedgers_wsig {typed : List Var} {D : Defs} {f : Bo
     | (obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj h)
        intro t ht
        simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map] at ht
-       rcases ht with rfl | (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) <;> rfl)
+       rcases ht with rfl | (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) <;> simp)
 
 theorem LedgerIfMerge.findPartner_spec (typed : List Var) (D₀ : Defs) (f₀ : Bounds.UB) (nextVar : Var)
     (g₁ : Expr) (rs₁ : List Var) (ops₁ : List (Impact.Op Expr)) :
     ∀ (w : Nat) (l revMid : List Stmt) {pa : Bool} {block : List Stmt} {k : Nat} {mid tail : List Stmt},
       LedgerIfMerge.findPartner typed D₀ f₀ nextVar g₁ rs₁ ops₁ w l revMid = some (pa, block, k, mid, tail) →
-      (∀ t ∈ block, t.wsig = none) ∧ (∀ u ∈ mid, u ∈ revMid ∨ u ∈ l) ∧ ∀ u ∈ tail, u ∈ l
+      (∀ t ∈ block, t.wsig = none ∨ t.wsig = some .ledger) ∧ (∀ u ∈ mid, u ∈ revMid ∨ u ∈ l) ∧ ∀ u ∈ tail, u ∈ l
   | _, [], _, _, _, _, _, _, h => by simp [LedgerIfMerge.findPartner] at h
   | 0, _ :: _, _, _, _, _, _, _, h => by simp [LedgerIfMerge.findPartner] at h
   | w + 1, t :: ts, revMid, pa, block, k, mid, tail, h => by
       have found : ∀ {pa' block' k' mid' tail'}, (pa', block', k', mid', tail') = (pa, block, k, mid, tail) →
-          mid' = revMid.reverse → tail' = ts → (∀ t ∈ block', t.wsig = none) →
-          (∀ t ∈ block, t.wsig = none) ∧ (∀ u ∈ mid, u ∈ revMid ∨ u ∈ t :: ts) ∧ ∀ u ∈ tail, u ∈ t :: ts := by
+          mid' = revMid.reverse → tail' = ts → (∀ t ∈ block', t.wsig = none ∨ t.wsig = some .ledger) →
+          (∀ t ∈ block, t.wsig = none ∨ t.wsig = some .ledger) ∧ (∀ u ∈ mid, u ∈ revMid ∨ u ∈ t :: ts) ∧ ∀ u ∈ tail, u ∈ t :: ts := by
         intro pa' block' k' mid' tail' he hm ht hb
         cases he; subst hm; subst ht
         exact ⟨hb, fun u hu => .inl (List.mem_reverse.mp hu), fun u hu => List.mem_cons_of_mem _ hu⟩
@@ -1364,9 +1473,9 @@ theorem LedgerIfMerge.mergeGo_wit (typed : List Var) :
             · exact List.mem_cons_of_mem _ hu
           have ht' : ∀ u ∈ tail, u ∈ Stmt.ledger g₁ rs₁ ops₁ :: rest := fun u hu => List.mem_cons_of_mem _ (ht u hu)
           split
-          · exact WitIn.append (WitIn.append (WitIn.of_subset hm') (WitIn.of_none hb _))
+          · exact WitIn.append (WitIn.append (WitIn.of_subset hm') (WitIn.of_noneOrLedger hb ⟨_, List.mem_cons_self .., rfl⟩))
               (WitIn.mono (LedgerIfMerge.mergeGo_wit typed fuel _ _ _ tail) ht')
-          · refine WitIn.append (WitIn.of_none hb _)
+          · refine WitIn.append (WitIn.of_noneOrLedger hb ⟨_, List.mem_cons_self .., rfl⟩)
               (WitIn.mono (LedgerIfMerge.mergeGo_wit typed fuel _ _ _ (mid ++ tail)) ?_)
             intro u hu
             rcases List.mem_append.mp hu with hu | hu
@@ -1454,11 +1563,11 @@ theorem LedgerInterleave.splitComplementary_mem {D : Defs} {g : Expr} {l : List 
     simp only [List.not_mem_nil, false_or] at h2
     simpa using h1 u (.inr h2)
 
-theorem LedgerInterleave.interleaveGo_wit : ∀ (fuel : Nat) (D : Defs) (l : List Stmt),
-    WitIn (LedgerInterleave.interleaveGo fuel D l) l
-  | 0, _, l => by simp only [LedgerInterleave.interleaveGo]; exact WitIn.refl l
-  | _ + 1, _, [] => by simp only [LedgerInterleave.interleaveGo]; exact WitIn.nil _
-  | fuel + 1, D, s :: rest => by
+theorem LedgerInterleave.interleaveGo_wit : ∀ (fuel : Nat) (D : Defs) (f : Bounds.UB) (l : List Stmt),
+    WitIn (LedgerInterleave.interleaveGo fuel D f l) l
+  | 0, _, _, l => by simp only [LedgerInterleave.interleaveGo]; exact WitIn.refl l
+  | _ + 1, _, _, [] => by simp only [LedgerInterleave.interleaveGo]; exact WitIn.nil _
+  | fuel + 1, D, f, s :: rest => by
       simp only [LedgerInterleave.interleaveGo]
       split
       · next A B afterB hc =>
@@ -1474,14 +1583,14 @@ theorem LedgerInterleave.interleaveGo_wit : ∀ (fuel : Nat) (D : Defs) (l : Lis
               fun u hu => hm u (.inr (.inr hu))⟩
         obtain ⟨hA, hB, hT⟩ := hparts
         refine WitIn.append (WitIn.of_subset fun u hu => ?_)
-          (WitIn.mono (LedgerInterleave.interleaveGo_wit fuel _ afterB) hT)
+          (WitIn.mono (LedgerInterleave.interleaveGo_wit fuel _ _ afterB) hT)
         rcases LedgerInterleave.interleaveAtPhash_mem A B u hu with hu | hu
         · exact hA u hu
         · exact hB u hu
-      · exact WitIn.cons_one (Or.inr rfl) (LedgerInterleave.interleaveGo_wit fuel _ rest)
+      · exact WitIn.cons_one (Or.inr rfl) (LedgerInterleave.interleaveGo_wit fuel _ _ rest)
 
 theorem Circuit.ledgerInterleave_keepsInterface : Pass.KeepsInterface Circuit.ledgerInterleave := fun c =>
-  Circuit.SameInterface.updateBody c _ (by simpa using LedgerInterleave.interleaveGo_wit _ _ c.body.toList)
+  Circuit.SameInterface.updateBody c _ (by simpa using LedgerInterleave.interleaveGo_wit _ _ _ c.body.toList)
 
 /-! ### `witnessIfMerge` merges only calls with the same signature
 
@@ -1537,7 +1646,7 @@ theorem WitnessIfMerge.tryMergeWitnesses_same {D : Defs} {f : Bounds.UB} {nextVa
     {block : List Stmt} {k : Nat}
     (h : WitnessIfMerge.tryMergeWitnesses D f nextVar g₁ name₁ args₁ outs₁ sh₁ g₂ name₂ args₂ outs₂ sh₂ =
       some (block, k)) :
-    name₁ = name₂ ∧ sh₁ = sh₂ ∧ ∃ b ∈ block, b.wsig = some (name₁, sh₁, none) := by
+    name₁ = name₂ ∧ sh₁ = sh₂ ∧ ∃ b ∈ block, b.wsig = some (.call name₁ sh₁ none) := by
   unfold WitnessIfMerge.tryMergeWitnesses at h
   split at h
   · next hc =>
@@ -1554,15 +1663,15 @@ theorem WitnessIfMerge.findPartnerWith_cover (ledgerMode : Bool) (D₀ D₁ : De
     ∀ (w : Nat) (l revMid : List Stmt) {pa : Bool} {block : List Stmt} {k : Nat} {mid tail : List Stmt},
       WitnessIfMerge.findPartnerWith ledgerMode D₀ D₁ f₀ nextVar g₁ name₁ args₁ outs₁ sh₁ w l revMid =
         some (pa, block, k, mid, tail) →
-      (∃ b ∈ block, b.wsig = some (name₁, sh₁, none)) ∧
-        ∀ u, u ∈ revMid ∨ u ∈ l → u ∈ mid ∨ u.wsig = some (name₁, sh₁, none) ∨ u ∈ tail
+      (∃ b ∈ block, b.wsig = some (.call name₁ sh₁ none)) ∧
+        ∀ u, u ∈ revMid ∨ u ∈ l → u ∈ mid ∨ u.wsig = some (.call name₁ sh₁ none) ∨ u ∈ tail
   | _, [], _, _, _, _, _, _, h => by simp [WitnessIfMerge.findPartnerWith] at h
   | 0, _ :: _, _, _, _, _, _, _, h => by simp [WitnessIfMerge.findPartnerWith] at h
   | w + 1, t :: ts, revMid, pa, block, k, mid, tail, h => by
       have cont : WitnessIfMerge.findPartnerWith ledgerMode D₀ D₁ f₀ nextVar g₁ name₁ args₁ outs₁ sh₁ w ts
           (t :: revMid) = some (pa, block, k, mid, tail) →
-          (∃ b ∈ block, b.wsig = some (name₁, sh₁, none)) ∧
-            ∀ u, u ∈ revMid ∨ u ∈ t :: ts → u ∈ mid ∨ u.wsig = some (name₁, sh₁, none) ∨ u ∈ tail := by
+          (∃ b ∈ block, b.wsig = some (.call name₁ sh₁ none)) ∧
+            ∀ u, u ∈ revMid ∨ u ∈ t :: ts → u ∈ mid ∨ u.wsig = some (.call name₁ sh₁ none) ∨ u ∈ tail := by
         intro h
         obtain ⟨hb, hc⟩ := WitnessIfMerge.findPartnerWith_cover ledgerMode D₀ D₁ f₀ nextVar g₁ name₁ args₁ outs₁ sh₁
           w ts (t :: revMid) h
@@ -1614,7 +1723,7 @@ theorem WitnessIfMerge.mergeGoWith_keepsCalls (ledgerMode : Bool) :
         · next pa block k mid tail hp =>
           obtain ⟨⟨b, hb, hbw⟩, hc⟩ := WitnessIfMerge.findPartnerWith_cover ledgerMode _ _ _ _ _ _ _ _ _ _ _ [] hp
           have key : ∀ u ∈ Stmt.witness g₁ name₁ args₁ outs₁ sh₁ :: rest,
-              u ∈ mid ∨ u.wsig = some (name₁, sh₁, none) ∨ u ∈ tail := by
+              u ∈ mid ∨ u.wsig = some (.call name₁ sh₁ none) ∨ u ∈ tail := by
             intro u hu
             rcases List.mem_cons.mp hu with rfl | hu
             · exact .inr (.inl rfl)
@@ -1658,11 +1767,11 @@ theorem defaultPasses_keepsInterface : ∀ f ∈ defaultPasses, Pass.KeepsInterf
 theorem fullPasses_keepsInterface : ∀ f ∈ fullPasses, Pass.KeepsInterface f := by
   simp only [fullPasses, List.forall_mem_cons, List.not_mem_nil, false_implies, forall_const,
     and_true]
-  exact ⟨Circuit.simplify_keepsInterface, Circuit.foldDivmod_keepsInterface, Circuit.assertEq_keepsInterface,
+  exact ⟨Circuit.simplify_keepsInterface, Circuit.foldDivmod_keepsInterface,
     Circuit.asserts_keepsInterface, Circuit.mergeChecks_keepsInterface, Circuit.simplify_keepsInterface,
     Circuit.bounds2_keepsInterface, Circuit.simplify_keepsInterface, Circuit.algebra_keepsInterface,
     Circuit.forwardOpt_keepsInterface, Circuit.forwardAllOpt_keepsInterface, Circuit.boolNorm_keepsInterface,
-    Circuit.assertSplit_keepsInterface, Circuit.assertEq_keepsInterface, Circuit.simplify_keepsInterface,
+    Circuit.assertSplit_keepsInterface, Circuit.simplify_keepsInterface,
     Circuit.commuteOpt_keepsInterface, Circuit.assertZero_keepsInterface⟩
 
 theorem maxPassesWith_keepsInterface (p : Zkir.Prims) : ∀ f ∈ maxPassesWith p, Pass.KeepsInterface f := by

@@ -137,7 +137,8 @@ def Pass.SoundPruned (p : Prims) (f : Pass) : Prop :=
     ((Emit.pruned (f c)).run p inputs priv pub).map Outcome.observable =
       ((Emit.pruned c).run p inputs priv pub).map Outcome.observable
 
-/-- What the user needs: whatever the shipped ZKIR accepts, the ZKIR of the circuit as written accepts. -/
+/-- What the user needs: whatever the shipped ZKIR accepts, the ZKIR of the circuit as written accepts.
+    (A proposal: no theorem of this name exists; `build_correct` states what is proved.) -/
 theorem compile_sound (lvl) (c : Circuit) (src src₀ : Zkir.IrSource)
     (h : Emit.circuit (buildPass lvl c) = .ok src) (h₀ : Emit.circuit c = .ok src₀)
     (inputs priv pub) (o) (hr : src.run p inputs priv pub = some o) :
@@ -317,8 +318,8 @@ Thin or missing edges:
   recorded answers, so it cannot see that an answer depended on σ.
 - **`--O3` folded constants ↔ runtime (F3): thin.**
 - **`zkir-v3 check` (off-circuit `preprocess`) ↔ the constraint system the prover uses:
-  trusted.** No test here runs a real proof of a forged witness; `audit-o3-range.mjs` uses
-  `check`.
+  they differ** (third audit, below). Now guarded by `IrSource.checkInCircuit` on every emitted
+  circuit, and by a by-hand malicious-prover run (`test/forge/`).
 - **`ledgerView` / JS value conversion ↔ field elements: tested only through calls.**
 
 ## 3. Hypotheses of the top theorems
@@ -391,8 +392,15 @@ believe the following.
 - that the IR value is the program the user meant (the surface → IR step is covered by the
   Interface theorems only for what they state);
 - `Damp/Zkir/Semantics.lean` = zkir-v3 `check` (tested: 2,774 + 115 vectors);
-- zkir-v3 `check` = the constraint system and prover (upstream; the Agda proof covers ZKIR 3.0 and
-  is not 3.2);
+- zkir-v3 `check` (off-circuit `preprocess`, which `Damp/Zkir/Semantics.lean` models) is NOT the
+  constraint system: the synthesized circuit enforces less for `assert`, guarded
+  `private_input`/`public_input`, `impact` without inputs, `less_than` of odd or small widths and
+  the bit-width bounds (third audit, below). That the circuit accepts only what the model accepts
+  rests on `IrSource.checkInCircuit`, run on every emitted circuit, and on the table of
+  `docs/zkir-semantics.md` (read from upstream's source: the in-circuit meaning of the other
+  instructions is trusted to be `check`'s); `Damp/Proofs/InCircuit.lean` proves the step from an
+  in-circuit run to a model run for `assert` and guarded native reads under side conditions the
+  check is meant to give, not that the check gives them; the prover itself is upstream's;
 - Lean core's `Json.pretty` writes text that lexes as `Text.toks` (tested, `jsontext.sh`);
 - Midnight's Rust loader reads the `.zkir` as Damp's reader does (tested, `loader.sh`);
 - the pinned versions: compactc 0.36.1, runtime 0.21.0, zkir 3.2.x.
@@ -532,7 +540,9 @@ what constrains it now and what is still trusted.
 **Short answer.** Without `--ledger-opt` the notions of correctness (`Pass.Sound`,
 `Pass.SoundFor`) are sound for what they cover: they are unconditional equalities over every
 circuit, input, transcript and oracle, and 72 planted bugs in passes, emitter, pruning, executor
-definition, IR semantics, exporter, disclosure check and ledger check all break the build. What
+definition, IR semantics, exporter, disclosure check and ledger check all break the build (that
+round's 72; of the mutants that first survived, S4 and H1 still do, by design, see "Mutation
+testing"; the third audit's round is in "Residual findings" at the end). What
 they do not look at: everything about a call that fails (M1), the circuit's interface (M2), which
 circuits are provable (M4), assertion messages (M6). With `--ledger-opt`, `Pass.SoundLedger`
 compares completed executor runs against the VM model, in which `Kernel.checkpoint` does nothing,
@@ -541,7 +551,8 @@ so where a checkpoint cuts the transaction is not part of "same behaviour" (C1).
 **After the fixes.** The model records every checkpoint, so `Pass.SoundLedger` now pins the ledger
 state and effects at each one (C1). Every pass keeps the circuit's interface and the commitment
 flag, and the set of provable circuits is stated (M2–M4), all in `build_correct`. Failing calls are
-compared by a new notion, proved for one pass and tested for the rest (M1). Merged assertions keep
+compared by a new notion, proved for `hashRanges` and `ledgerSink` and tested for the rest (M1;
+after the third audit, see below). Merged assertions keep
 both messages (M6).
 
 ## Findings
@@ -599,8 +610,13 @@ all seven configurations.
 - Which checkpoint Midnight cuts at: the log pins every possible cut, not the choice.
 - That the effects of the part after a cut equal those counted from empty: the log holds
   accumulated effects; no shipped pass adds or drops a claim, but that is not a theorem.
-- On which side of a checkpoint a read's check is made (a `popeq` changes neither state nor
-  effects).
+- On which side of a checkpoint an operation that changes neither state nor effects stands: a
+  read's check (`popeq`), and every such operation that can fail (a missing map key, an `idx` out
+  of range, the checks inside a mint). `Pass.SoundLedger` compares completed calls, so
+  `[write; ckpt; failing op]` and `[write; failing op; ckpt]` are the same to it, while on chain the
+  first keeps its guaranteed part and the second is rejected whole. `Pass.CkptsSameLedger`
+  (the log a call reaches, completed or not) is proved for `ledgerHoist` only; `lo_ckpt` tests
+  failing calls (third audit, N4, at the end).
 
 ### M1 (medium). A call that fails is outside every soundness notion
 
@@ -614,20 +630,30 @@ unoptimized circuit never asks:
 - `hashRanges` dropped a range check that a later hash implies, with a witness call between. It now
   keeps the check when a user witness or `call:` statement lies between.
 - `BackwardCheck` strengthened a witness's guard to 1 from a later check. It no longer strengthens
-  witness guards; it still strengthens ledger guards.
+  witness guards, nor (since the third audit, F3-4) the guard of a ledger statement with a program,
+  which the ledger could refuse in a branch not taken.
 - `witnessIfMerge` moved the second of two complementary calls above statements that can fail. It
   now moves it only past statements that certainly succeed when the first guard is 0 (`midSafe`).
 
-Built-in witnesses (`ownPublicKey`, `createZswapInput`, `createZswapOutput`) and ledger statements
-are not barriers: in a failing call they act on the call's own copy of the context.
+Built-in witnesses (`ownPublicKey`, `createZswapInput`, `createZswapOutput`) are not barriers: in a
+failing call they act on the call's own copy of the context. Ledger statements are not questions,
+but they can fail (the ledger refuses a decrement below zero, a mint past 2^64): the third audit
+found ledger passes that moved one below a user witness or a cross-contract call (F3-1..F3-3,
+below), now fixed.
 
 The notion (`Damp/Proofs/Optimize/Asks.lean`): `Exec.runAsks` lists the questions put to user and
 `call:` witnesses up to and including the failing statement. `Pass.AsksPrefix p f` says the
 optimized run's list is an initial segment of the original's; `Pass.AsksSame` says they are equal.
-Proved: `Circuit.hashRanges_asksSame`. Not proved for the other passes; they are covered by
-`executor/test/fail-calls.mjs` with `test/FailCalls.lean`, run from `test/opt.sh`: 866 comparisons
-at seven levels. Each call must fail alike, ask the witness questions in an initial segment of
-`--no-opt`'s, and report a message equal to `--no-opt`'s or a `|` merge naming it.
+Proved: `Circuit.hashRanges_asksSame`, and against the modelled ledger (`Pass.AsksSameLedger`,
+`Damp/Proofs/Optimize/LedgerSound.lean`: witnesses meeting `WitnessesOK`, a well-formed state)
+`Circuit.ledgerSink_asksSameLedger`. Not proved for the other passes; they are covered by
+`executor/test/fail-calls.mjs` with `test/FailCalls.lean`, run from `test/opt.sh`: 1,815
+comparisons at seven levels, cross-contract callers included (in a simulated chain, where every
+run of a callee is a question), and programs aimed at each pass of `--O3 --ledger-opt` (the
+generator checks that every pass but five clean-ups changes one of them). Each call must fail
+alike, ask the questions in an initial segment of `--no-opt`'s, fail with the same kind of failure
+(a ledger refusal only where `--no-opt` is refused; a failed assertion with `--no-opt`'s message or
+a `|` merge naming it), as the README's `opt.sh` row says.
 `Exec.optimize_asks_same` stays a statement about completed calls at the default level.
 
 Cost: the `--O3` benchmark rows grow from 453,511 to 465,578 (+2.66%) and `--O3 --ledger-opt` from
@@ -635,9 +661,8 @@ Cost: the `--O3` benchmark rows grow from 453,511 to 465,578 (+2.66%) and `--O3 
 coracle's `concede`, `guess` and `withdraw`, whose two complementary witness calls no longer merge.
 The statements between them succeed when the first guard is 0 only because an unasked witness's
 results are 0, and 0 fits every alignment. Merging them again needs a theorem that the persistent
-hash succeeds on every in-range input, which is open. Also open: ledger passes that move a ledger
-statement past a user witness are covered by the same test at the `--ledger-opt` levels, not by a
-proof.
+hash succeeds on every in-range input, which is open. The ledger passes other than `ledgerSink`
+are covered by the same test at the `--ledger-opt` levels, not by a proof.
 
 ### M2 (medium). The soundness notions do not constrain a circuit's interface
 
@@ -664,8 +689,11 @@ interface (M6).
 `Pass.KeepsComm`: a ledger pass that clears the flag builds green (mutant S5).
 
 *Status: fixed, proved.* The commitment flag is part of `Pass.KeepsInterface` (M2), which
-`ShippedBase` carries, so it is constrained under `--ledger-opt` too. Mutant S5 now breaks a
-proof.
+`ShippedBase` carries, so the shipped IR circuit's flag is the original's under `--ledger-opt` too.
+Mutant S5 now breaks a proof. That pinned the IR circuit, not the emitted ZKIR (third audit, F2-2):
+`ShippedBase` now also states that the ZKIR is what `Emit.circuit` returns for the shipped circuit
+(`emitted`) and that its flag is the original circuit's (`commCommitment`), so `build_correct` and
+`build_correct_ledgerOpt` say both.
 
 ### M4 (medium). Which circuits are provable depends on the level; no theorem mentions `needsProof`
 
@@ -676,12 +704,15 @@ and not at the other levels. A mutant of `needsProof` that ignores typed ledger 
 green (S1).
 
 *Status: stated, proved.* The `.zkir` files written are exactly those of the shipped circuits
-that need a proof (`mem_zkirFiles`, the third conjunct of `build_correct`). A shipped circuit that
+that need a proof (`mem_zkirFiles`, an iff, which is the third conjunct of `build_correct` since the
+third audit; that the command line writes `zkirFiles srcs` is the untrusted `IO` of `Contract.build`).
+A shipped circuit needs a proof only if the original does (`ShippedBase.needsProof`, from
+`Circuit.SameInterface.needsProof`: every pass keeps the mark of a ledger statement, F2-1). A shipped circuit that
 needs none has no public inputs, neither in its ZKIR runs nor in the executor
 (`Circuit.run_groups_of_needsProof`, `Exec.run_groups_of_needsProof`, `ShippedBase.noProof`). A
 pass may still remove a circuit's last ledger statement when that statement can never run, as
-compactc does, so the provable set may be smaller than at `--no-opt`. Mutant S1 now breaks a
-proof.
+compactc does, so the provable set may be smaller than at `--no-opt`, never larger. Mutant S1 now
+breaks a proof.
 
 ### M5 (medium). The typed IR was outside the test suite
 
@@ -727,7 +758,9 @@ and keeps the first message.
 *Status: fixed for merging.* `MergeChecks.mergePair` was the only place that picks a message when
 merging. It now uses `joinMsg`: equal messages stay, different ones become `"A | B"` in source
 order, and an empty one gives no message. `Circuit.mergeChecks_msg`: every assert message of
-`c.mergeChecks` is one of `c`'s, or `joinMsg` of two of them. Asserts that `AssertEq` and
+`c.mergeChecks` is one of `c`'s, or `joinMsg` of two of them, and `joinMsg_eq` spells `joinMsg` out
+(the common message, `""` if either is empty, `"A | B"` otherwise), so a `joinMsg` that drops a
+message breaks a proof (third audit, N1). Asserts that `AssertEq` and
 `AssertZero` turn into constraints report no user message (only "value … out of range"), as
 before. No theorem relates messages across the other passes: a pass that erased every message
 would still be proved sound (mutant S4). The failing-calls test of `test/opt.sh` compares messages
@@ -845,11 +878,15 @@ accepts under `preprocess` (`shipped_preprocessFor`); the JSON and text round tr
 of `contract.json`; what the executor's definition records is accepted by the emitted ZKIR
 (`run_accepted_by_emitted`); the encoding of in-range packed Impact operands is injective
 (`Impact.Op.packed_of_opcode`); under `--ledger-opt`, the state, effects and context at every
-checkpoint (C1); every pass keeps the interface and the commitment flag (`Pass.KeepsInterface`);
-the `.zkir` files written are those of the shipped circuits that need a proof, and the others have
-no public inputs (M4); `hashRanges` asks a failing call's witnesses the same questions
-(`Circuit.hashRanges_asksSame`); merged assertion messages are among the original's
-(`Circuit.mergeChecks_msg`). `build_correct` collects these for every successful build.
+checkpoint (C1); every pass keeps the interface and the commitment flag (`Pass.KeepsInterface`),
+and the emitted ZKIR is `Emit.circuit` of the shipped circuit with the original's commitment flag
+(F2-2); the `.zkir` files written are exactly those of the shipped circuits that need a proof, a
+shipped circuit needs a proof only if the original does, and the others have no public inputs
+(M4, F2-1); `hashRanges` asks a failing call's witnesses the same questions
+(`Circuit.hashRanges_asksSame`), and so does `ledgerSink` against the modelled ledger
+(`Circuit.ledgerSink_asksSameLedger`); `ledgerHoist` reaches the same checkpoint log in a call
+that completes or fails (`Circuit.ledgerHoist_ckptsSameLedger`); merged assertion messages are
+among the original's or their `"A | B"` merge (`Circuit.mergeChecks_msg`, `joinMsg_eq`). `build_correct` collects these for every successful build.
 
 **Only tested**, link by link:
 
@@ -882,14 +919,342 @@ no public inputs (M4); `hashRanges` asks a failing call's witnesses the same que
     ledger statement = the chain's replay of each partition (F4); gas. *Checkpoints* (C1): which
     `ckpt` Midnight cuts at (every possible cut is pinned, not the choice); that the effects of the
     part after a cut equal those counted from empty (the log holds accumulated effects); on which
-    side of a checkpoint a read's check is made. The runtime cut is tested by `lo_ckpt`.
-11. *Failing calls* (M1): `Pass.AsksPrefix` is proved for `hashRanges` only (`AsksSame`); for every
-    other pass, the ledger passes that move a statement past a user witness included, that a
-    failing call asks an initial segment of `--no-opt`'s witness questions is tested
-    (`test/opt.sh`, 866 comparisons). The guarantee costs `--O3` 2.66% of the benchmark rows and
-    `--O3 --ledger-opt` 0.19%; getting it back needs a theorem that the persistent hash succeeds
-    on every in-range input (open).
+    side of a checkpoint an operation that changes neither state nor effects stands, a read's
+    check or an operation that can fail (N4): proved for `ledgerHoist`
+    (`Pass.CkptsSameLedger`), held by the passes' own rules otherwise. The runtime cut is tested by
+    `lo_ckpt`: the content of each part at all seven configurations, and calls that fail after and
+    before a checkpoint.
+11. *Failing calls* (M1): `Pass.AsksPrefix` is proved for `hashRanges` (`AsksSame`) and, against
+    the modelled ledger, `ledgerSink` (`Pass.AsksSameLedger`); for every other pass, the other
+    ledger passes included, that a failing call asks an initial segment of `--no-opt`'s questions
+    (user witnesses, cross-contract calls and the callees' runs) and fails with the same kind of
+    failure is tested (`test/opt.sh`, 1,815 comparisons). What "certainly succeeds" means for
+    `witnessIfMerge`'s `midSafe` and `ledgerInterleave`'s `blockSafe` (a persistent hash of
+    operands known to fit, or of the zero results of a witness not asked and of values that are 0
+    with them) is tested, not proved.
+    The guarantee costs `--O3` 2.66% of the benchmark rows (second audit) and `--O3 --ledger-opt` 1.14% (352,714 to 356,723) at the
+    third audit (356,785 with the masks the in-circuit fix keeps, I2); getting the second audit's
+    cost back needs a theorem that the persistent hash succeeds on every in-range input (open).
 12. *Impact operands.* That every pass keeps packed operands in range is checked on each build
     (`Contract.check`), not proved (L4).
 13. *Assertion messages* (M6): only `mergeChecks` is constrained (`Circuit.mergeChecks_msg`); the
     other passes are covered by the failing-calls test.
+
+# Third audit: does the circuit enforce what the model checks?
+
+Every theorem is about `Zkir.IrSource.run`, the Lean model of Midnight's off-circuit checker
+(`preprocess`). The verifier key is built from the constraint system that key generation
+synthesizes from the same file, and that constrains less in five places
+(`docs/zkir-semantics.md` §9). Two passes relied on exactly those places.
+
+## Findings
+
+**I1 [critical, `--O2`, `--O3`, every `--ledger-opt` level] `assert` of a non-boolean.**
+Off-circuit `assert c` requires `c = 1`; the circuit only `c ≠ 0`. `Circuit.assertEq` rewrote
+`assert (e == 1)` to `assert e` for any `e`, true only off-circuit. Demonstrated with the real
+prover (upstream's `prove_unchecked` + `verify`): for `require (x * i ==. 1)` the `--O2`/`--O3`
+verifier keys accepted `x = 2, i = 3`; `--no-opt` refused.
+
+**I2 [critical, `--O3`] a guarded read unmasked.** A `private_input`/`public_input` whose guard
+is 0 is 0 off-circuit and a free cell in the circuit. `GuardSelect.gzAfter` recorded "every
+result of a guarded witness call or ledger read is 0 when the guard is 0", and `rwGuard` removed
+the `select g v 0` that masked it. Demonstrated: at `--O3` a ledger write of a prover-chosen value
+verified with `g = 0`, for a witness result and for a ledger read. Shipped instance:
+`test/golden-levels/O3/step/step.zkir` (and `O3-ledger-opt`).
+
+Same root, latent: `HashBounds` turned "0 when the guard is 0" facts about guarded reads into
+bounds the circuit does not enforce (an `Examples/OptHashBounds.lean` check pinned one: `lt 64 v
+v` folded to 0 for a guarded witness result `v`).
+
+## Fixes
+
+* **The emitter** (`Emit.stmt`, `.assert`): the IR's `assert c` means `c = 1`. It is emitted as
+  `assert` when `c`'s register is 0 or 1 in the circuit (`Emit.inCircuitBool` over
+  `Emit.boolVars`: comparisons, `not`, boolean operations, selects between such values, constants
+  0/1, Boolean inputs and reads, variables range-checked to a bit), otherwise as `constrain_eq c 1`
+  (`Emit.assertOne`; `Emit.step_assertOne`: the same meaning in `Instr.step`, so
+  `circuitCore_correct` keeps its statement). The default level's goldens are unchanged; one
+  benchmark circuit at the default level (`election_core.advance`, an asserted Boolean ledger read)
+  now emits `constrain_eq`, one row fewer.
+* **`assertEq`** is sound again with the emitter fixed but buys nothing (`assertZero` gives the
+  same `constrain_eq`; benchmark totals identical with and without): removed from `fullPasses`.
+* **`GuardSelect.gzAfter`** records nothing for the results of witness calls and ledger
+  statements; only bindings of `select`s (whose `cond_select` the circuit enforces) add facts.
+* **`HashBounds`** uses `GuardZero.afterSelects`, the same without witness/ledger facts.
+  `ShareBranchPhash` keeps its facts: it uses them only to show the merged hash fails where the
+  two did, and keeps the active arm hashed.
+* Every other use of "an inactive read is 0" was checked (below); none drops a mask the circuit
+  needs.
+
+| Place | Verdict |
+|---|---|
+| `GuardSelect.gzAfter` (`readAll_false_zeros`, `assign_zeros_mem`) | not enforced: fixed (facts removed) |
+| `HashBounds.hashFacts` via `GuardZero` | not enforced: fixed (`afterSelects`) |
+| `ShareBranchPhash` (`GuardZero.after`, `checkGuardZeroVar`) | completeness only; the merged hash still range-checks the selected arm, the guarded read reaches the verifier only masked (checked by `checkInCircuit`): kept |
+| `Simplify.witnessSkipped` / `ledgerSkipped` (`readAll_inactive`, `known := reads.map (·, const 0)`) | statement deleted, variables replaced by the constant 0: enforced |
+| `Bounds.witnessBounds` | the range check is emitted unguarded on the cell: enforced (only a bound) |
+| `WitnessIfMerge`, `LedgerIfMerge` | keep `select g fv 0`: enforced |
+| `LedgerMerge`, `LedgerDupRead` (`assign_zeros`) | reads stay under the same guard, no mask removed |
+| `LedgerReuse`, `LedgerQueryReuse` hits | bind `select g v₁ 0` (or the same guard's read): enforced |
+| `ZeroLedger` | statically-0 guard; `impact` under 0 hands the verifier 0 |
+| `BackwardCheck` | the later check it relies on is an `assert`/`constrain`, exact in the circuit after the emitter fix |
+| `AssertSplit` | each conjunct becomes an `assert` meaning `= 1` exactly in the circuit: sound after the emitter fix |
+| `Asserts.assumeConst` ("`c = 1` after `assert c`") | sound after the emitter fix |
+| `Executor`, `ExecutorComplete`, `SimplifyExecutor` | about the executor's model, not the circuit |
+
+## What constrains it now
+
+`Zkir.IrSource.checkInCircuit` (`Damp/Zkir/Checks.lean`), in `checkProducer`, so every emitted
+circuit at every level is refused unless (a) every `assert` operand is 0 or 1 in the circuit,
+(b) every value depending on a guarded-off read reaches the verifier only masked by a guard that
+implies the read's (a taint analysis with guard implication through `cond_select`, products,
+negations and guarded equalities), (c) no `impact` without inputs has a non-constant guard, (d)
+every `less_than` operand whose width differs from its circuit bound is bounded in the circuit (an
+in-circuit bound analysis through arithmetic without wrapping, selects, casts and `Uint.sub`'s
+asserted `a ≥ b`), or is computed from ledger reads, which the transcript pins to the on-chain
+state (trusted: the state holds only values the contract's own checked writes produced; compactc
+emits no range check there either). `Examples/InCircuitAccept.lean` keeps 46 ordinary circuits
+that must be accepted at all seven flag sets; the first version of this rule refused 16 of them.
+compactc's 191 circuits for `test/oracle/` pass it (`test/incircuit.sh`). The audit's scanner
+finds no flagged site in the new outputs beyond those compactc has. The real-prover harness
+(`test/forge/`, by hand): every forged witness is now refused at `--no-opt`, default, `--O2`,
+`--O3`; the honest one verifies.
+
+## Still trusted
+
+That the table of `docs/zkir-semantics.md` §9 is complete (read from upstream's source): the
+in-circuit meaning of the other instructions is taken to be `check`'s. `Damp/Proofs/InCircuit.lean`
+proves only that an in-circuit run of `assert` and guarded native reads is a model run when the
+asserted values are bits and the guarded-off reads are 0; that `checkInCircuit` guarantees this
+(or that zeroing such reads gives a run with the same public inputs) is enforced by the decidable
+check, not proved. `checkInCircuit` is a sufficient syntactic condition: a sound circuit it cannot
+see through would be refused at build time, not shipped.
+
+## Also in the third audit: failing calls under `--ledger-opt`, and what `build_correct` says about the build
+
+Findings F3-1..F3-4 (failing calls), F2-1 and F2-2 (the statement of `build_correct`), and the
+documentation mismatches D1–D5 of the third audit, with what was done.
+
+### F3-1, F3-2, F3-3 (high, `--O3 --ledger-opt`). A failing call asked questions `--no-opt` never asks
+
+M1 says a failing call asks an initial segment of `--no-opt`'s questions. Three ledger passes broke
+it, shown through the executor and, for F3-1, against the VM model in Lean
+(`AsksPrefix Crypto.prims (buildPassWith .max true)` false):
+
+- F3-1: `ledgerSink` sank a ledger statement the ledger can refuse (a decrement of a counter at 0)
+  below a cross-contract call, so the callee ran in a call that `--no-opt` refuses first.
+- F3-3: `ledgerSink` sank an effects-only statement the ledger can refuse (a mint past 2^64) below a
+  user witness.
+- F3-2: `ledgerInterleave` placed statements of the first of two complementary blocks (a failing
+  cast, a `require`) after the second block's witness; once with an argument that was not the value
+  of the call (an earlier pass had replaced it by the constant the moved `require` implies).
+
+*Status: fixed; `ledgerSink` proved, the others tested.* A ledger statement no longer sinks past a
+statement that asks a user's witness or makes a cross-contract call (`LedgerSink.canSink`,
+`Stmt.asksWitness`); the built-in witnesses are still passed. `Circuit.ledgerSink_asksSameLedger`:
+against the modelled ledger, with witnesses meeting `WitnessesOK` and a well-formed state, the
+sunk circuit asks the same questions in the same order, completed or not (`Pass.AsksSameLedger`, a
+ledger form of `Pass.AsksSame`; against an arbitrary ledger oracle no pass that moves a ledger
+statement can have it). Two blocks are interleaved only if the second asks nothing, or every
+statement of the first certainly succeeds where the first guard is 0
+(`LedgerInterleave.interleaveSafe`, `blockSafe`: `midSafe`'s cases, and a persistent hash of
+operands known to fit their slots or that are the zero results of a witness of the block, which is
+not asked there, or values the block computes that are 0 with them, `zeroE`). `ledgerDeadStore` no longer drops a write across a cross-contract call: had the
+ledger refused the write, the call would never have been made.
+
+The sweep of the other passes. `ledgerHoist` and `ledgerMerge` move ledger statements up (a refusal
+then comes earlier, asking less); `ledgerIfMerge` and `witnessIfMergeLedger` move the second
+statement up, the witness only past what `midSafe` admits; `ledgerCompMerge` and
+`ledgerEffectsMerge` merge adjacent statements; `ledgerQueryReuse`, `ledgerReuse`, `ledgerDupRead`
+and `deadZeroLedger` drop statements that cannot fail where they stood; the passes inside one
+ledger statement move nothing past a witness. None needed a change.
+
+Tested: `executor/test/fail-calls.mjs` now runs the contracts that call others (the examples'
+`caller`, `top`, `relay`, `picker`, and `fail_via` of `test/FailCalls.lean`) in a simulated chain
+per level, where every run of a callee (contract, circuit, inputs, its own questions) is a question;
+`test/FailCalls.lean` holds the auditor's programs and programs aimed at each pass of `--O3
+--ledger-opt` (a refused decrement, a mint overflow, a failing cast or `require` before a user
+witness or a cross-contract call, with and without guards), and fails if a pass of
+`ledgerMaxPasses` changes none of them (five clean-ups that no program, and no benchmark circuit,
+makes change anything are listed with the reason). Run against the unfixed compiler's output, the
+test reports F3-1 (`via`, `viaIf`, `viaReq`, `pick`), F3-2 (`h1`, `h2`, `h3`), F3-3 (`m`, `mints`)
+and F3-4 (`bw`). Cost, on the benchmark: `--O3 --ledger-opt`
+rows grow from 352,714 to 356,723 (+1.14%; instructions 3,553 to 3,618); the other levels are
+unchanged. All of it is coracle: `guess` (+3,916 rows), whose first branch checks the requested
+position (`pos - 1 < 9`), a check that fails on a bad argument and that interleaving placed after
+the other branch's witness, exactly the F3-2 pattern; and `start` (+93). `blockSafe` was widened,
+until the rest of coracle interleaved again, with what holds where the guard is 0: the results of
+a witness not asked and the reads of a ledger statement not run are 0 (`Exec.step`), so are sums,
+negations, products and copies of them, `g' * e = 0` and `select g' x y - y = 0` hold, and only
+the statements of the first block placed after the second block's first question are
+required to succeed. These cases are tested, not proved.
+
+With the in-circuit fix (I2) a branch keeps the mask `select g v 0` around what it computes from
+its guarded reads, and the figure is 356,785 rows (3,646 instructions): over 356,723, the 62 rows
+that fix costs at this level by itself (352,714 to 352,776), the cost of the guarantee unchanged.
+One more case of "0 where the guard is 0" was needed for that (`LedgerInterleave.zeroE`): a
+conditional on a bit that certainly evaluates, both of whose branches are 0 there, is 0 there,
+since `select` evaluates its condition and both branches and gives one of the branches
+(`Expr.evalVal`). The shape is `Uint.sub`'s
+`select g (a - b) 0` with `a` and `b` reads of the branch: the change of `sendShielded`, which the
+branch then hashes in a 16-byte slot. Without the case `coracle.concede` and `coracle.withdraw`
+were not interleaved (38,410 and 61,178 rows for 23,037 and 34,479; 398,857 in all). A conditional
+with a branch that is not 0 there is not recognised, whatever its condition. Tested by `fail_il3`
+of `test/FailCalls.lean`: `sub`, `subTwo` and `either` have the shape and must be interleaved
+(the generator checks the list of circuits `ledgerInterleave` changes); `mix` and `alt` put an
+unchecked argument in one branch, so that the hash fails on 1000 where the guard is 0, and must
+not ask the second branch's witness first (with "one branch is 0" as the rule, the test reports
+both). `Examples/OptLedgerInterleave.lean` holds the same shapes as IR.
+
+### F3-4 (low, `--O3`). A ledger refusal replaced an assertion's message
+
+`BackwardCheck` set to 1 the guard of a ledger statement that a later check requires, so where the
+guard was 0 the ledger ran the statement of a branch not taken and its refusal was reported
+instead of the failed assertion. It now strengthens only the guard of a ledger statement with no
+program. `fail-calls.mjs` compares the kind of failure: where `--no-opt` fails at an assertion, the
+optimized call fails at an assertion naming its message or at a check without a message, never at
+a ledger refusal; where `--no-opt` is refused by the ledger, at a refusal or at a check (a check
+moved up).
+
+### F2-1 (medium). Nothing tied the shipped circuit's `needsProof` to the original's
+
+A pass that prepends an empty ledger statement made every circuit provable and satisfied every
+clause. *Status: fixed, proved.* The interface marks ledger statements (`WSig.ledger` in
+`Stmt.wsig`), so every pass that keeps the interface keeps "has a ledger statement" one way:
+`Circuit.SameInterface.needsProof`, and the clause `ShippedBase.needsProof : s.needsProof = true →
+circ.needsProof = true`, in `build_correct` and `build_correct_ledgerOpt`. The converse is not
+stated: a pass may remove the last ledger statement of a circuit when it can never run. The
+auditor's `evilProvable_keepsInterface` no longer goes through.
+
+### F2-2 (medium). Under `--ledger-opt` no clause tied the emitted ZKIR's commitment flag to the circuit's
+
+*Status: fixed, proved.* `ShippedBase.emitted : Emit.circuit s = .ok src` (every theorem about
+`Emit.circuit` applies to the shipped ZKIR) and `ShippedBase.commCommitment : src.commCommitment =
+circ.commCommitment`. The auditor's `flipComm_shippedLedgerOK` no longer goes through. The third
+conjunct of `build_correct` is now the iff of `mem_zkirFiles` (D3).
+
+### Documentation (D1–D5)
+
+`DESIGN.md` says that `mkCircuit_run` and `select_is` are about native values (`mkCircuit_runTyped`,
+`select_wire_is` for typed ones); the `compile_sound` of the first audit is marked as a proposal;
+`docs/ledger-model.md` says that the `XRuns` rules need native values; M1, M3, M4 and the trusted
+base above say what is now proved and tested. `Circuit.mergeChecks_msg` states the merged message
+explicitly (`"A | B"` when the two differ and neither is empty) instead of through `joinMsg`.
+
+## Residual findings of the third audit's specification round (N1–N5) and its mutation table
+
+The third audit also red-teamed the specifications again (findings N1–N5) and planted 30 new
+mutants (m04–m35; m22 unused, m25 a no-op). F4-1 of that round is I1 above; F2-1, F2-2 and
+F3-1..F3-4 are the sections above.
+
+### N1 (low). `Circuit.mergeChecks_msg` held only through `joinMsg`'s definition
+
+The theorem concluded `m = joinMsg m1 m2`, so a `joinMsg` that dropped the second message (m09) or
+glued an empty one to the other (m34) built green. *Fixed, proved:* `joinMsg_eq` spells the three
+cases out. *Holds it now:* both mutants, applied one at a time, fail `lake build
+Damp.Proofs.Optimize.MergeChecks` (`joinMsg_eq`). *Trusted:* messages through the other passes
+(S4, item 13).
+
+### N2 (medium). `witnessIfMerge`'s `midSafe` is held by no theorem
+
+Unchanged: m10 (the ledger case of `midSafe` without `guardImplies`) builds the proofs green and
+is killed by the `#guard` at `Examples/OptWitnessIfMerge.lean` and by `fail-calls.mjs`. What
+"certainly succeeds" means is tested, not proved (item 11).
+
+### N3 (low). The executor's range check on a typed witness result was held by no test (m23)
+
+`assignTyped` and `zeroTyped` in `executor/src/executor.mjs` refuse a range on a result that is
+not native, as `Exec.assignTyped` does (only a native value can pass a range). No test had such a
+result. *Fixed, tested:* four synthetic cases of `Test/Executor.lean` (a `witnessTyped` with a
+`Bytes<1>` result and a range, asked and not asked; the same without a range), so `Exec.run` and
+the JS are compared on them. *Holds it now:* deleting the check in `assignTyped` (m23) or in
+`zeroTyped` each makes `./test/executor.sh` report one disagreement. A typed ledger read has no
+range in the IR (`Stmt.ledgerTyped`'s reads carry none), so there is no ledger counterpart.
+*Trusted:* the executor is tested against `Exec.run`, not proved (item 7).
+
+### N4 (medium, scope). A failing operation may change sides of a checkpoint unnoticed
+
+`Pass.SoundLedger` compares completed calls: `[write; ckpt; failing op]` and `[write; failing op;
+ckpt]` both fail, while on chain the first keeps its guaranteed part and the second is rejected
+whole. The documents said this only of reads; it holds for every operation that changes neither
+state nor effects and can fail.
+
+*Done.* `Exec.runCkpts` (`Damp/Proofs/Optimize/LedgerSound.lean`) is the checkpoint log a run
+reaches on the modelled ledger up to and including the statement that fails, the checkpoints the
+failing statement's own program executed before failing included (`ckptsR`).
+`Pass.CkptsSameLedger f`: for every well-formed state and witnesses meeting `WitnessesOK`, `f c`
+reaches the same log as `c`, whether or not the call completes; it composes
+(`runPasses_ckptsSameLedger`). `Damp/Proofs/Optimize/Ckpts.lean`: a statement that records no
+checkpoint leaves the log as it is, completed or failed, so a block of them reaches the log it
+starts with wherever it fails (`ckptsTo_append`). Proved for `ledgerHoist`
+(`Circuit.ledgerHoist_ckptsSameLedger`): a context read and every statement it moves above
+record no checkpoint (`findCtxRead_noCkpt`). Not proved for `ledgerSink`, and false for it:
+`canFloatStmt` lets a ledger statement holding a `ckpt` sink below a binding, a requirement or an
+isolated witness, so a requirement that fails after the checkpoint fails before it once optimized
+(`Examples/OptLedgerSink.lean`, `reqAfter`). That move is not seen on chain: a requirement or a
+cast is checked in the circuit, and a call that fails one sends no transaction. What a proof for
+the other ledger passes needs is the same block argument with the passes' own barriers
+(`ledgerMerge` merges across a gap of statements that may fail).
+
+*Tested, all passes, at all seven configurations* (`lo_ckpt` of `test/ledger-opt.sh`,
+`executor/test/ledger-opt.mjs`): calls that fail after a checkpoint (a refused decrement, a failing
+`require` on an argument, a failing cast, a mint past 2^64) and before one (a refused decrement).
+The requests the runtime ran are recorded, the checkpoints passed counted (in the refused request
+too, by running it again up to each `ckpt`), and the transcript up to each replayed from the state
+the call started in. A call refused by the ledger must be refused after the same checkpoints, with
+`--no-opt`'s state and effects at each; a call that fails in the circuit may fail before a
+checkpoint `--no-opt` passes (the `ledgerSink` move above: `reqAfter` and `castAfter` at `--O3
+--ledger-opt`), and must agree at those it passes.
+
+*Still trusted:* on which side of a checkpoint a non-mutating operation stands, for every pass but
+`ledgerHoist` (their own rules, `test/ledger-opt.sh`).
+
+### N5 (medium). `test/audit/Ckpt.lean` compared counts, not content
+
+*Fixed, tested.* Per part (the instructions between two `ckpt`s), the instructions that push,
+insert, remove or claim, with every operand that is not a constant abstracted (registers are
+renamed between levels) and the `cached` flags dropped, must be the same set as at `--no-opt`, and
+the paths read must be among `--no-opt`'s in that part; the test checks that the comparison tells
+`claim` from `late` and `twice` from its parts reversed. `test/ledger-opt.sh`'s static check of
+`lo_ckpt` does the same.
+
+### m30. `ledgerHoist`'s checkpoint barrier and typed ledger statements
+
+`Stmt.hasCkpt` covers typed ledger statements; removing that case (m30) built every proof. It is
+an equivalent mutant in behaviour (`lcommutes` refuses every typed statement, so a context read
+never moves above one anyway). The other barriers already stop at any typed ledger statement:
+`ledgerSink`'s `canFloatStmt` (no case for one), `ledgerReuse` and `ledgerQueryReuse` (forget every
+fact there), `ledgerDupRead` (keeps a typed statement as it is). None needed a change. *Holds it
+now:* `findCtxRead_noCkpt` states the barrier on the programs of plain and typed ledger statements,
+and `#guard`s in `Examples/OptLedgerHoist.lean`; with m30 both fail.
+
+### The mutation table, after the fixes
+
+| | mutants | now |
+|---|---|---|
+| killed by a proof | 21 (m04–m08, m11–m20, m26–m29, m31–m33, m35) | unchanged |
+| killed by a test only | 4: m09 (`opt.sh`), m10 (`#guard`), m21 (`keygen-types.sh`), m24 (`executor.sh`) | m09 now by a proof (`joinMsg_eq`); m10, m21, m24 unchanged |
+| survived | 3: m23, m30, m34 | m23 killed by `executor.sh`; m30 by a proof (`findCtxRead_noCkpt`) and a `#guard`; m34 by a proof (`joinMsg_eq`) |
+
+Not attempted by the auditor (all in the trusted base, killable by tests at best): the curves'
+subgroup and compression checks, the surface crypto (ECDSA, Schnorr, `ecMul` order,
+`Bytes.toField`), `Value.encode`, `Ty.slots`, the emitter's order of ledger reads.
+
+### What is proved, tested and trusted, as it now stands
+
+**Proved** (no `sorry`, no `axiom` beyond the standard three): every pass's soundness notion
+(`Pass.Sound`, `SoundFor`, and under `--ledger-opt` `SoundLedger`: completed runs from any
+well-formed state, with the checkpoint log); the interface, the commitment flag of the IR circuit
+and of the emitted ZKIR, and `needsProof` one way (`build_correct`); emission exact, the round
+trips; `shipped_preprocessFor` without `--ledger-opt`; failing calls: `hashRanges_asksSame`,
+`ledgerSink_asksSameLedger`, `ledgerHoist_ckptsSameLedger`; merged messages (`joinMsg_eq`).
+
+**Tested, not proved:** the JS executor against `Exec.run` (`test/executor.sh`); the evaluator
+against Midnight's checker; `checkTyped` against key generation; the VM model against the
+runtime; checkpoint parts (content per part, and failing calls) at every configuration; failing
+calls' questions and kinds of failure for every pass but `hashRanges` and `ledgerSink` (`opt.sh`);
+`midSafe` and `blockSafe`; that `checkInCircuit` implies the in-circuit run is a model run.
+
+**Trusted:** the in-circuit meaning table (`docs/zkir-semantics.md` §9); the primitives and curves;
+the `witnessClass` table; gas and which checkpoint Midnight cuts at; on which side of a checkpoint
+a non-mutating operation stands, for the passes other than `ledgerHoist`.

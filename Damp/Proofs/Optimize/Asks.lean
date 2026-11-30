@@ -91,6 +91,43 @@ theorem asks_cons_of_ask_none {p : Prims} {O : Oracles ω σ} {s : Stmt} {rest :
       | some st' => asks p O rest st' := by
   simp [asks, h]
 
+/-- A statement that asks neither a user's witness nor another contract
+    (`Stmt.asksWitness`) asks nothing. -/
+theorem Stmt.ask_eq_none {p : Prims} {s : State ω σ} {st : Stmt} (h : st.asksWitness = false) :
+    Stmt.ask p s st = none := by
+  cases st <;> simp_all [Stmt.ask, Damp.IR.Stmt.asksWitness]
+
+/-- What a statement asks depends on the environment only. -/
+theorem Stmt.ask_env_congr (p : Prims) {s₁ s₂ : State ω σ} (st : Stmt) (he : s₁.env = s₂.env) :
+    Stmt.ask p s₁ st = Stmt.ask p s₂ st := by
+  cases st <;> simp only [Stmt.ask, he]
+
+/-- Statements past which the questions agree: if the rests ask the same from
+    every state the first statement can leave, the lists ask the same. -/
+theorem asks_cons_congr {p : Prims} {O : Oracles ω σ} (st : Stmt) {xs ys : List Stmt} {s : State ω σ}
+    (h : ∀ s', step p O s st = some s' → asks p O xs s' = asks p O ys s') :
+    asks p O (st :: xs) s = asks p O (st :: ys) s := by
+  simp only [asks]
+  congr 1
+  cases hs : step p O s st with
+  | none => rfl
+  | some s' => exact h s' hs
+
+/-- Two statements that ask nothing: the questions are those of the rest, from
+    the state the two leave, or none if one of them fails. -/
+theorem asks_two_of_noAsk {p : Prims} {O : Oracles ω σ} {a b : Stmt}
+    (ha : a.asksWitness = false) (hb : b.asksWitness = false) (rest : List Stmt) (s : State ω σ) :
+    asks p O (a :: b :: rest) s = match steps p O [a, b] s with
+      | none => []
+      | some t => asks p O rest t := by
+  simp only [asks, Stmt.ask_eq_none ha, Stmt.ask_eq_none hb, Option.toList_none, List.nil_append,
+    steps, Option.bind_eq_bind]
+  cases step p O s a with
+  | none => rfl
+  | some s' =>
+      simp only [Option.bind_some]
+      cases step p O s' b <;> rfl
+
 end Damp.Exec
 
 namespace Damp.IR

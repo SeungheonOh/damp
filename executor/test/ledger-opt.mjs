@@ -22,6 +22,9 @@
 //      from the state the call started in, and the contract state and the effects there must be the
 //      same at every level, as must the number of checkpoints, the result and the final state. That
 //      is what Midnight's guaranteed part leaves when it cuts the transaction at that checkpoint.
+//      Calls of it that fail (`ckptFailCalls`: after a checkpoint, and before one) must fail at every
+//      level, in a ledger request or in the circuit as at --no-opt, after the same checkpoints, with
+//      the same state and effects at each.
 // It also reports the gas the runtime charged each build (`gasCost` of the call): o2 -> lo summed
 // over the calls of the circuits the passes changed, and nm -> lo over those `ledgerMerge` changed
 // (whose ledger statements differ between nm and lo).
@@ -42,6 +45,23 @@ let queries = 0;
 {
   const q = rt.QueryContext.prototype.query;
   rt.QueryContext.prototype.query = function (...a) { queries++; return q.apply(this, a); };
+}
+// While a call of the checkpoint contract that fails is made: every request the runtime runs, its
+// instructions and whether it completed.
+let queryLog = null;
+{
+  const q = rt.QueryContext.prototype.query;
+  rt.QueryContext.prototype.query = function (...a) {
+    if (queryLog === null) return q.apply(this, a);
+    try {
+      const r = q.apply(this, a);
+      queryLog.push({ ops: a[0], ok: true });
+      return r;
+    } catch (e) {
+      queryLog.push({ ops: a[0], ok: false });
+      throw e;
+    }
+  };
 }
 const COIN_PK = '3c'.repeat(32);
 
@@ -308,6 +328,18 @@ function ckptCalls() {
   ];
 }
 
+// The calls of the checkpoint contract that fail: after the checkpoint (a refused decrement, a failing
+// requirement, a failing cast, a mint past 2^64) and before it (a refused decrement).
+function ckptFailCalls() {
+  return [
+    ['decAfter', []],
+    ['decBefore', []],
+    ['reqAfter', [1n]],
+    ['castAfter', [1000n]],
+    ['mintAfter', [1n << 63n]],
+  ];
+}
+
 const exists = async (p) => { try { await fs.access(p); return true; } catch { return false; } };
 const LEVELS = ['o2', ...((await exists(path.join(root, 'nm'))) ? ['nm'] : []), 'lo'];
 const OTHERS = LEVELS.filter((l) => l !== 'o2');
@@ -531,6 +563,74 @@ if (await exists(path.join(root, 'ckpt', 'noopt', 'lo_ckpt', 'contract.json'))) 
     }
   }
   console.log(`checkpoints: ${ckptCalls().length} calls at ${CK_LEVELS.length} levels, ${cuts} checkpoints passed at --no-opt`);
+
+  // Calls that fail (audit 3, N4). `Pass.SoundLedger` compares completed calls only; here, for each
+  // call that fails, at every level: the requests the runtime ran before the failure (recorded from
+  // `QueryContext.query`), the checkpoints passed (those in the requests that completed, and those of
+  // the refused request before the instruction that fails, found by running it again one
+  // instruction longer at a time), the state and effects at each (the transcript up to it replayed
+  // from the state the call started in), and whether the call failed in a ledger request or in the
+  // circuit. All must be as at --no-opt: a call fails at every level, after the same checkpoints.
+  let failCuts = 0, inCircuitEarlier = 0;
+  for (const [circuit, args] of ckptFailCalls()) {
+    const label = `lo_ckpt.${circuit}(${args.map((a) => toJson(a, 0)).join(', ')})`.replaceAll('"', '').slice(0, 90);
+    const seen = {};
+    for (const level of CK_LEVELS) {
+      const im = impl[level];
+      const before = circuitContext(circuit, im);
+      const log = [];
+      queryLog = log;
+      const run = await attempt(() => im.contract.circuits[circuit](circuitContext(circuit, im), ...args));
+      queryLog = null;
+      if (!run.error) { seen[level] = { completed: true }; continue; }
+      const done = log.filter((q) => q.ok).flatMap((q) => q.ops);
+      const refused = log.find((q) => !q.ok);
+      const replay = (ops) => attempt(() => before.callContext.currentQueryContext.query(ops.map(gather), before.costModel));
+      // the part of the refused request up to its last checkpoint that runs: a `ckpt` stands at the
+      // end of a statement of the original program, so the request up to it is a program of its own
+      let ran = [];
+      if (refused) {
+        for (let j = 0; j < refused.ops.length; j++) {
+          if (!isCkpt(refused.ops[j])) continue;
+          if ((await replay([...done, ...refused.ops.slice(0, j + 1)])).error) break;
+          ran = refused.ops.slice(0, j + 1);
+        }
+      }
+      const prog = [...done, ...ran];
+      const snaps = [];
+      for (let i = 0; i < prog.length; i++) {
+        if (!isCkpt(prog[i])) continue;
+        const r = await replay(prog.slice(0, i + 1));
+        snaps.push(r.error ? `replay failed: ${r.error}` : `${encodeState(r.value.context.state)} ${toJson(r.value.context.effects, 0)}`);
+      }
+      seen[level] = { completed: false, inLedger: !!refused, snaps,
+        ops: prog.map((op) => (typeof op === 'string' ? op : Object.keys(op)[0])) };
+    }
+    const ref = seen.noopt;
+    report(!ref.completed, `${label}: fails at --no-opt`);
+    if (ref.completed) continue;
+    failCuts += ref.snaps.length;
+    for (const level of CK_LEVELS.slice(1)) {
+      const s = seen[level];
+      report(!s.completed, `${label}: fails (${level})`);
+      if (s.completed) continue;
+      report(s.inLedger === ref.inLedger, `${label}: fails ${ref.inLedger ? 'in a ledger request' : 'in the circuit'} (${level})`);
+      // A call refused by the ledger must be refused after the same checkpoints: on chain the part
+      // before the last one stands. A call that fails in the circuit (a requirement, a cast) sends no
+      // transaction, so where its failure stands is not seen on chain; `ledgerSink` may sink a
+      // statement with a checkpoint below such a check (`Examples/OptLedgerSink.lean`), and then the
+      // optimized call fails before checkpoints `--no-opt` passes. Those it passes must agree.
+      const same = ref.inLedger ? s.snaps.length === ref.snaps.length : s.snaps.length <= ref.snaps.length;
+      report(same, `${label}: fails after the same checkpoints${ref.inLedger ? '' : ' or fewer'} (${level})`,
+        `${ref.snaps.length} -> ${s.snaps.length}; transcript: ${s.ops.join(' ').slice(0, 160)}`);
+      if (!ref.inLedger && s.snaps.length < ref.snaps.length) inCircuitEarlier++;
+      s.snaps.forEach((snap, k) => report(!snap.startsWith('replay failed') && snap === ref.snaps[k],
+        `${label}: same state and effects at checkpoint ${k + 1} before the failure (${level})`,
+        `transcript: ${s.ops.join(' ').slice(0, 160)}`));
+      if (ref.inLedger) report(ref.snaps.every((snap) => !snap.startsWith('replay failed')), `${label}: --no-opt's checkpoints replay`);
+    }
+  }
+  console.log(`checkpoints of failing calls: ${ckptFailCalls().length} calls at ${CK_LEVELS.length} levels, ${failCuts} checkpoints passed at --no-opt before failing; ${inCircuitEarlier} failures in the circuit before a checkpoint --no-opt passes`);
 }
 
 console.log(failures === 0 ? `ledger-opt: ${checks} checks passed` : `ledger-opt: ${failures} of ${checks} checks FAILED`);
